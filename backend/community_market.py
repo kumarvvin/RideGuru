@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from threading import RLock
 import uuid
 import re
+from hashlib import sha256
 
 from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
@@ -199,7 +200,14 @@ class CommunityMarket:
             return
         # Real dispatch must use indexed, consented availability and location scope.
         # Synthetic drivers are Houston-local and available unless schedule conflicts.
-        for driver in self._invitation_candidates(ride,self._dispatch_state[rid]["rounds"])[:MAX_INVITES]:
+        candidates=self._invitation_candidates(ride,self._dispatch_state[rid]["rounds"])
+        # Prefer not-yet-invited eligible drivers. Stable per-request hash ordering
+        # avoids repeatedly excluding higher-sorted account IDs. No price or
+        # protected-trait ranking. Preferred-only/first candidates remain scoped
+        # by the subclass; every candidate still undergoes eligibility checks.
+        seen={i["driver"] for i in self._invites.values() if i["request"]==rid}
+        candidates=sorted(candidates,key=lambda d:(d in seen,sha256((rid+":"+d).encode()).digest()))
+        for driver in candidates[:MAX_INVITES]:
             if self._available(driver,ride):
                 iid=new_id()
                 self._invites[iid]={"id":iid,"driver":driver,"request":ride["id"],
