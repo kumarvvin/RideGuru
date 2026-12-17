@@ -16,6 +16,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q backend local.py community_local.py pilot_local.py scripts governance
+      - run: node scripts/review_ui_logic.cjs
       - run: python scripts/community_smoke.py
       - run: python scripts/community_journey_smoke.py
       - run: python scripts/pilot_first_ride_smoke.py
@@ -37,3 +38,17 @@ jobs:
         env:
           AERO_REQUIRE_OPT_DEPS: '1'
       - run: python scripts/return_assignment_benchmark.py
+  browser-ux:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/review_browser_smoke.py
