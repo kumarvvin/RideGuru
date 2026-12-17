@@ -19,3 +19,7 @@ AeroLoop optimizes complementary trips, reducing empty vehicle miles while prese
 All requirements are targets unless marked implemented in the [release status](COMMUNITY_RELEASE_V0.6.md).
 No real operations before licensing, insurance, legal, staffing, security, incident response, configuration,
 and community approval gates; the source license is separate from those operational responsibilities.
+
+## External reference and parity
+
+Apply the [mobility reference review and parity plan](MOBILITY_REFERENCE_REVIEW.md), including its capability IDs and negative scenarios. Namma Yatri is the primary source-level implementation reference; Colorado DCC is an operational reference and Vision 2030 informs long-term mobility impact. No parity is claimed until the implementation and tests are recorded. Launch scope remains airport-first.
