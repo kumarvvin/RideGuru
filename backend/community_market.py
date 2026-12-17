@@ -111,6 +111,9 @@ class CommunityMarket:
         self._journeys={}
         self._cases={}
 
+    def _role(self,uid):
+        return DEMO_ACTORS.get(uid,(None,None))[1]
+
     def _event(self, kind, subject, actor):
         self._events.append({"event_id":new_id(),"type":kind,"subject":subject,"actor":actor,"at":self.clock().isoformat()})
 
@@ -471,9 +474,9 @@ class CommunityMarket:
         r=self._requests.get(rid)
         if not r:
             raise Problem(404,"Ride not found")
-        if DEMO_ACTORS[uid][1]=="passenger" and r["passenger"]!=uid:
+        if self._role(uid)=="passenger" and r["passenger"]!=uid:
             raise Problem(404,"Ride not found")
-        if DEMO_ACTORS[uid][1]=="driver" and not action.startswith("replacement:") and r.get("driver")!=uid:
+        if self._role(uid)=="driver" and not action.startswith("replacement:") and r.get("driver")!=uid:
             raise Problem(404,"Ride not found")
         if integer(body["expected_version"],1,1000000,"expected_version")!=r["version"]:
             raise Problem(409,"Ride changed; refresh and retry")
@@ -862,7 +865,7 @@ class CommunityMarket:
         with self._lock:
             if path=="/health" and method=="GET":
                 return 200,{"status":"ok","mode":"synthetic-community-only","policy":POLICY_VERSION}
-            if not actor or actor[0] not in DEMO_ACTORS or DEMO_ACTORS[actor[0]]!=actor:
+            if not actor or self._role(actor[0])!=actor[1] or actor[1] not in ("passenger","driver","reviewer"):
                 raise Problem(401,"Synthetic identity required")
             uid,role=actor
             self._refresh()
