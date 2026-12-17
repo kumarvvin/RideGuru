@@ -828,6 +828,9 @@ class CommunityMarket:
                 for r in rides if r["direction"]=="TO_AIRPORT" and self._eligible(uid,r)
                 and (r["status"]=="COMPLETED" or (r.get("schedule_status")=="FEASIBLE" and not r.get("pickup_change_pending") and not r.get("no_show_reported")))]
 
+    def _return_candidate_blocked(self,ride):
+        return False  # Authenticated pilot adds safety and flight continuity holds.
+
     def return_plan(self,uid,body,matrix=None):
         fields(body,("anchor_id","destination","deadline","max_wait_min","vehicle_cost_cents_per_mile",
                      "time_value_cents_per_hour","min_incremental_value_cents","hypothetical_driver_fare_cents",
@@ -837,6 +840,7 @@ class CommunityMarket:
         if not isinstance(aid,str):raise Problem(400,"Invalid anchor")
         r=self._requests.get(aid)
         if not r or r.get("driver")!=uid:raise Problem(404,"Own outbound ride not found")
+        if self._return_candidate_blocked(r) and r["status"]!="COMPLETED":raise Problem(409,"Outbound ride requires review")
         if aid not in {a["id"] for a in self.return_anchors(uid)}:raise Problem(409,"Outbound anchor no longer eligible or feasible")
         if type(body["at_airport_if_completed"]) is not bool:raise Problem(400,"Airport presence declaration required")
         if r["status"]=="COMPLETED" and not body["at_airport_if_completed"]:raise Problem(409,"Confirm you are still at the airport")
@@ -854,7 +858,7 @@ class CommunityMarket:
         # No speculative recommendations if any confirmed ride has pending changes,
         # overdue pickup, safety review or conflict.
         if conflicts(itinerary,now) or any(x.get("pickup_change_pending") or x.get("no_show_reported") or
-            x.get("schedule_status") not in (None,"FEASIBLE") or not self._eligible(uid,x)
+            x.get("schedule_status") not in (None,"FEASIBLE") or self._return_candidate_blocked(x) or not self._eligible(uid,x)
             for x in itinerary if x["status"] in ACTIVE):
             raise Problem(409,"Resolve confirmed-trip conflict or safety review first")
         candidates=[]
@@ -867,7 +871,7 @@ class CommunityMarket:
             try:
                 _,x=self._active_invite(uid,iid)
             except Problem:continue
-            if x["id"] in seen:continue
+            if x["id"] in seen or self._return_candidate_blocked(x):continue
             offers=[o for o in self._offers.values() if o["invitation"]==iid]
             # No reviewed/rejected/pending anomalies are presented as available.
             if any(o["status"] in ("REVIEW_REQUIRED","REJECTED") for o in offers):continue
