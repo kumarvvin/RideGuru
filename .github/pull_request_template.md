@@ -9,6 +9,12 @@ Replace the placeholders with the GitHub feature issue number and its exact SHA-
 - Expected behavior (before/after):
 - Affected users and workflows:
 
+## Collaboration handoff
+- Implementation coordinator (human / OpenAI / Claude), issue claim:
+- Agreed parent branch and exact base commit SHA:
+- Working branch, owned / changed paths, overlapping work/dependencies:
+- Next owner, blocker, and any required integration coordination:
+
 ## Evidence
 - Tests added and run:
 - Failure paths and regression coverage:
