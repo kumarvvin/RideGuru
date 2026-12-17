@@ -1,4 +1,4 @@
-# First ride test — authenticated local pilot (v0.10 draft)
+# First ride test — authenticated local pilot (v0.11 draft)
 
 **Synthetic only. No actual riders, driver identities, credit cards, commercial
 bookings, or payments. No public access.** This is a functional test slice, not
@@ -9,7 +9,7 @@ a transportation service or production application.
 Install Python 3.12 and Git. No cloud account, paid API or pip packages required.
 
 ```powershell
-git clone --branch feature/10-first-ride-pilot --single-branch https://github.com/kumarvvin/RideGuru.git RideGuru-v10
+git clone --branch feature/11-route-aware-return --single-branch https://github.com/kumarvvin/RideGuru.git RideGuru-v10
 cd RideGuru-v10
 python pilot_local.py --init-reviewer test-reviewer
 python pilot_local.py
@@ -66,6 +66,8 @@ installation or map dataset is bundled. Preview uses only illustrative zone
 centres, not addresses or airport terminal curb points. If the local service
 is unavailable the labeled estimate falls back to modeled distance/time.
 This does not yet drive pricing/dispatch or provide turn-by-turn navigation.
+The driver return planner also uses an optional cached OSRM table of the same
+centres; see [route-aware return guide](COMMUNITY_RELEASE_V0.11.md).
 
 ## Automated evidence
 
