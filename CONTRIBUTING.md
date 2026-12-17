@@ -1,4 +1,4 @@
-# Contributing to AeroRide
+# Contributing to RideGuru
 
 We welcome drivers, riders, accessibility advocates, safety specialists, designers and developers.
 Start with a feature or bug issue describing the need, acceptance criteria and test scenarios.

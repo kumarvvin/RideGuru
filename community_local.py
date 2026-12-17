@@ -46,5 +46,5 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(result).encode())
 if __name__=="__main__":
     port=int(os.getenv("AERO_COMMUNITY_PORT","8081"))
-    print(f"AeroRide synthetic community demo: http://127.0.0.1:{port}",flush=True)
+    print(f"RideGuru synthetic community demo: http://127.0.0.1:{port}",flush=True)
     ThreadingHTTPServer(("127.0.0.1",port),Handler).serve_forever()

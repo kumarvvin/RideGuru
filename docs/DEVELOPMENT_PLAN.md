@@ -1,6 +1,6 @@
 # Incremental development plan (living backlog)
 
-Guiding documents: AeroRide master v5.0 §§61–74 and Open Enterprise Charter v1.0. Preserve v4
+Guiding documents: master requirements v5.0 §§61–74 and Open Enterprise Charter v1.0. Preserve v4
 requirements where not superseded. Each release has tests, release scope, limitations and next gates.
 No real passenger data, charge, registration, permit claim, cloud spend or commercial service until authorized.
 

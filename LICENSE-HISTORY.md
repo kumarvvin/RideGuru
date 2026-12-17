@@ -13,5 +13,5 @@ permissions are not revoked by this change. New contributions and new project
 releases are intended to use AGPL-3.0-only, subject to valid contributor rights.
 Third-party components and dependencies retain their applicable licenses.
 
-AeroRide/RideGuru branding and the legal requirements for operating a mobility
+RideGuru branding and the legal requirements for operating a mobility
 service are separate from the source-code license.

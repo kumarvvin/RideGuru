@@ -1,8 +1,8 @@
-# RideGuru — AeroRide v0.6
+# RideGuru v0.6
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
-AeroRide is the rider-facing community project; AeroLoop is the route-optimization engine.
-This release builds from AeroLoop AWS v0.5 and uses the community charter and requirements v5.0.
+RideGuru is a general-purpose community mobility platform. Airport transfers are its first implementation; general rides are planned but not enabled.
+This release builds from the legacy AWS v0.5 prototype and uses the community charter and requirements v5.0.
 The existing commission-based app and AWS template are retained for historical regression only.
 The legacy template is not suitable for launching the community service. Production security,
 infrastructure and operating approvals remain unverified.
@@ -51,7 +51,7 @@ No AWS setup or paid API is necessary for local tests.
 
 ## Open source and participation
 
-The public project repository is RideGuru; AeroRide is the airport-first application.
+The public project and application are named RideGuru.
 The current source is licensed under the [GNU Affero General Public License,
 version 3 only](LICENSE) (SPDX: AGPL-3.0-only). Everyone may use, study, modify,
 redistribute and operate the software, including commercially, subject to its

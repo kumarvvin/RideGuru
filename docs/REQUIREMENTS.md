@@ -1,7 +1,7 @@
 # Public product requirements
 
-AeroRide is an airport-first community mobility platform. Initial geography: Houston IAH and HOU.
-AeroLoop optimizes complementary trips, reducing empty vehicle miles while preserving confirmed ride reliability.
+RideGuru is a general-purpose community mobility platform. The first implementation serves Houston airport transfers (IAH and HOU); other ride types require their own eligibility, dispatch, pricing and operating gates.
+The return-trip optimizer optimizes complementary trips, reducing empty vehicle miles while preserving confirmed ride reliability.
 
 | Area | Target capabilities |
 |---|---|
