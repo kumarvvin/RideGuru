@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Optional Chromium UI smoke against loopback synthetic pilot. Requires Playwright."""
-import os,socket,subprocess,sys,tempfile,time
+import math,os,socket,subprocess,sys,tempfile,time,re
 from pathlib import Path
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
@@ -21,7 +21,12 @@ def main():
             if page.locator("#pilotIdentity").is_visible():
                 expect(page.get_by_role("heading",name="Your private reports" if "reviewer" not in page.locator("#accountLabel").inner_text() else "Safety case desk",exact=True)).to_be_visible()
         def click(page,name):
-            page.get_by_role("button",name=name,exact=True).click();settle(page)
+            # Every authenticated action refreshes the safety desk last; wait
+            # for that GET from this action rather than a prior idle state.
+            with page.expect_response(lambda r:r.url==base+"/safety-cases" and r.request.method=="GET") as waited:
+                page.get_by_role("button",name=name,exact=True).click()
+            assert waited.value.status==200
+            settle(page)
         def sign_in(page,name,role=None):
             page.goto(base);page.locator("#testName").fill(name);page.locator("#testSecret").fill(SECRET)
             if role:
@@ -43,10 +48,17 @@ def main():
                 rider=browser.new_page(viewport={"width":390,"height":844},timezone_id="America/Chicago")
                 driver=browser.new_page(viewport={"width":1280,"height":800},timezone_id="America/Chicago")
                 reviewer=browser.new_page(viewport={"width":1280,"height":800},timezone_id="America/Chicago")
-                errors=[]
+                errors=[];pins=[]
+                def dialog(d):
+                    match=re.match(r"Synthetic pickup PIN: ([0-9]{6})",d.message)
+                    if match:pins.append(match.group(1))
+                    d.accept()
                 for p in (rider,driver,reviewer):
                     p.on("pageerror",lambda e:errors.append(str(e)))
-                    p.on("dialog",lambda d:d.accept())
+                    p.on("dialog",dialog)
+                def help_panel(p):
+                    p.get_by_text("Feedback and trip help",exact=True).click()
+
                 sign_in(rider,"rider-test","passenger")
                 fits_mobile(rider)
                 assert not rider.locator("#optionalPreferences").evaluate("(e)=>e.open")
@@ -61,11 +73,19 @@ def main():
                 click(reviewer,"Refresh");click(reviewer,"Approve evidence renewal")
                 click(driver,"Refresh")
                 expect(driver.get_by_text("Latest evidence renewal: CLEANLINESS · APPROVED",exact=True)).to_be_visible()
-                rider.locator("#pickup").fill(rider.evaluate("()=>localDate(new Date(Date.now()+20*60000))"))
+                # The actual pickup gate is enforced. Choose a minute boundary
+                # 50–110 seconds away, allowing UI actions to complete first.
+                pickup=math.ceil((time.time()+50)/60)*60
+                rider.locator("#pickup").fill(rider.evaluate("(ms)=>localDate(new Date(ms))",pickup*1000))
                 click(rider,"Request independent offers");click(driver,"Refresh")
                 driver.locator("[id^=fare-]").first.fill("75")
                 click(driver,"Submit private offer");click(rider,"Refresh");fits_mobile(rider)
                 click(rider,"Authorize test payment and book");fits_mobile(rider)
+                help_panel(rider);rider.get_by_label("Trip help category").select_option("PAYMENT")
+                click(rider,"Open support case");click(driver,"Refresh")
+                expect(driver.get_by_text("No support cases.",exact=True)).to_be_visible()
+                click(reviewer,"Refresh");click(reviewer,"Acknowledge support case")
+                click(reviewer,"Resolve support case");click(rider,"Refresh");click(rider,"Reopen support case")
                 rider.get_by_label("Safety report category").select_option("IDENTITY_MISMATCH")
                 click(rider,"Create private safety report");click(reviewer,"Refresh")
                 reviewer.get_by_role("heading",name="Safety case desk",exact=True).wait_for()
@@ -77,9 +97,30 @@ def main():
                 click(reviewer,"Resolve simulated case")
                 click(rider,"Refresh")
                 assert rider.get_by_text("Safety review required. No new ride start until reviewed.",exact=True).count()==0
+                click(driver,"Refresh");click(driver,"Report en route");click(driver,"Report arrival")
+                click(rider,"Refresh");click(rider,"Generate pickup PIN")
+                assert len(pins)==1
+                # Wait only for the actual scheduled pickup, not an arbitrary UI sleep.
+                time.sleep(max(0,pickup-time.time()+.2))
+                click(driver,"Refresh");driver.get_by_label("Passenger pickup PIN").fill(pins.pop())
+                click(driver,"Verify PIN and start ride");click(driver,"Complete synthetic ride")
+                click(rider,"Refresh");fits_mobile(rider);help_panel(rider)
+                click(rider,"Submit private rating")
+                help_panel(rider);expect(rider.get_by_text("Your private rating: 5/5. Submitted.",exact=True)).to_be_visible()
+                rider.get_by_label("Trip help category").select_option("LOST_ITEM")
+                rider.get_by_label("Share item category with the other participant").check()
+                click(rider,"Open support case");click(driver,"Refresh");fits_mobile(rider)
+                expect(driver.get_by_text("Item category: Bag",exact=True)).to_be_visible()
+                click(driver,"Send item response");click(rider,"Refresh")
+                expect(rider.get_by_text("Other participant response: Possible match",exact=True)).to_be_visible()
+                click(rider,"Stop sharing item");click(driver,"Refresh")
+                expect(driver.get_by_text("No support cases.",exact=True)).to_be_visible()
+                help_panel(driver);expect(driver.get_by_role("button",name="Submit private rating",exact=True)).to_be_visible()
+                click(driver,"Submit private rating")
+                click(rider,"Refresh");fits_mobile(rider)
                 assert not errors,errors
                 browser.close()
-            print("PASS: real Chromium mobile/desktop UI registration, booking, capacity, offer, checkout, renewal, safety restriction/appeal/resolution and horizontal overflow checks")
+            print("PASS: real Chromium mobile/desktop UI registration, booking, capacity, offer, checkout, renewal, safety review, verified start/completion, ratings, private support, lost-item opt-in/revocation and horizontal overflow checks")
         finally:
             server.terminate();server.wait(timeout=5)
 if __name__=="__main__":main()
