@@ -46,6 +46,8 @@ storage; do not let roadmap scope silently expand.
 
 ## P1: database implementation
 
+P1a development draft: [normalized reservation storage and integration tests](POSTGRES_RESERVATION_FOUNDATION.md). Not connected to the pilot; subsequent P1 steps and actual database CI evidence remain gates.
+
 1. Introduce repository/unit-of-work contracts for transactional command handlers,
    not a PostgreSQL clone of the SQLite entity-map blob. Specify tables for
    principals/roles, verified driver and vehicle evidence references and expiry,

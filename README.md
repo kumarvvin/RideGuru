@@ -9,6 +9,8 @@ infrastructure and operating approvals remain unverified.
 
 ## Production engineering priority
 
+[P1a PostgreSQL reservation foundation](docs/POSTGRES_RESERVATION_FOUNDATION.md): isolated database implementation and integration tests; the existing pilot is unchanged.
+
 [Production engineering plan](docs/PRODUCTION_ENGINEERING_PLAN.md): database, security, payments, operational readiness and measured restricted-pilot gates before nonessential expansion. No paid infrastructure or actual payments are authorized.
 
 ## Readiness review
