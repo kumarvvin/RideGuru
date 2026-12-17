@@ -1,16 +1,34 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Private, read-only return advisory for the community marketplace.
-No platform pricing, demand forecast, live routing or automatic assignment.
+No platform pricing, demand forecast, live traffic or automatic assignment.
 """
 from datetime import timedelta
 from math import ceil
 from .app import dt
-from .community_recovery import TURNAROUND_MIN, conflicts, start, travel_end
+from .community_recovery import TURNAROUND_MIN, conflicts, start, travel_end, location, reposition_minutes
 from .pricing import ROUTES
+from .return_routing import modeled, zone_index
 
 # Only this explicitly modeled corridor supports intermediate drop-offs.
 IAH_GALVESTON = ("Downtown","Clear Lake","League City","Texas City","Galveston")
-POLICY = "community-return-v1"
+POLICY = "community-return-v2"
+MAX_DETOUR_MILES10 = 100  # illustrative pilot limit, not a production policy
+MAX_DETOUR_MIN = 20
+MAX_DETOUR_PERCENT = 25
+
+def matrix_leg(matrix, airport, destination, drop, confirmed=False):
+    direct=matrix.leg(airport,destination)
+    paid=matrix.leg(airport,drop)
+    continuation=matrix.leg(drop,destination)
+    if direct is None or paid is None or continuation is None:return None
+    extra_miles=max(0,paid[0]+continuation[0]-direct[0])
+    extra_min=max(0,paid[1]+continuation[1]-direct[1])
+    # Confirmed obligations are never rejected merely on financial/detour preferences.
+    if not confirmed and (extra_miles>MAX_DETOUR_MILES10 or extra_min>MAX_DETOUR_MIN or
+                          extra_miles*100>direct[0]*MAX_DETOUR_PERCENT or
+                          extra_min*100>direct[1]*MAX_DETOUR_PERCENT):
+        return None
+    return paid[0],paid[1],continuation[0],continuation[1]
 
 def route_leg(airport,destination,drop):
     miles,minutes=ROUTES[airport][destination]
@@ -22,6 +40,24 @@ def route_leg(airport,destination,drop):
         return None
     paid,drive=ROUTES[airport][drop]
     return paid,drive,miles-paid,minutes-drive
+
+def matrix_itinerary_conflict(rides,now,matrix):
+    """Keep conservative modeled constraints and check road-based durations too."""
+    if conflicts(rides,now):return True
+    adjusted=[]
+    for r in rides:
+        origin,dest=location(r)[1],location(r,True)[1]
+        leg=matrix.leg(origin,dest)
+        if leg is None:return True
+        adjusted.append({**r,"duration_min":max(r["duration_min"],leg[1])})
+    ordered=sorted(adjusted,key=lambda r:(start(r),r["id"]))
+    for a,b in zip(ordered,ordered[1:]):
+        reposition=matrix.leg(location(a,True)[1],location(b)[1])
+        old=reposition_minutes(a,b)
+        if reposition is None or old is None:return True
+        if travel_end(a,now)+timedelta(minutes=max(old,reposition[1]+TURNAROUND_MIN))>start(b):
+            return True
+    return False
 
 def calc(*,paid,empty,wait,drive,cost_rate,payout,time_rate,out_miles,out_min,out_pay):
     minutes=wait+drive
@@ -39,16 +75,43 @@ def calc(*,paid,empty,wait,drive,cost_rate,payout,time_rate,out_miles,out_min,ou
     }
 
 def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rate,
-         itinerary,candidates):
+         itinerary,candidates,matrix=None):
     airport=anchor["airport"]
+    matrix=matrix or modeled()
+    road=matrix.source=="OSRM_LOCAL_MATRIX"
+    direct=matrix.leg(airport,destination) if road else None
+    outbound=matrix.leg(anchor["zone"],airport) if road else None
     total_miles,total_drive=ROUTES[airport][destination]
+    baseline_schedule_drive=total_drive
     airport_end=travel_end(anchor,now)
+    if outbound and anchor["status"]!="COMPLETED":
+        airport_end=max(airport_end,start(anchor)+timedelta(minutes=outbound[1]))
+    if direct:
+        total_miles,total_drive=direct
+        baseline_schedule_drive=max(baseline_schedule_drive,total_drive)
+    source=matrix.source
+    if road and (direct is None or (outbound is None and anchor["status"]!="COMPLETED")):
+        return dict(policy=POLICY,synthetic=True,bookable=False,airport=airport,destination=destination,
+                    ready_at=(max(now,airport_end)+timedelta(minutes=TURNAROUND_MIN)).isoformat(),
+                    decision="ROUTE_UNAVAILABLE",recommended=None,options=[],
+                    next_review_at=(now+timedelta(minutes=2)).isoformat(),routing_source=source,
+                    zone_index=zone_index(airport,destination,[]),
+                    notice="OSRM reports an unavailable route; no departure advice. Protect existing commitments; review with support.")
     # When completed, driver must declare they remain at airport. No GPS assertion.
     ready=max(now,airport_end)+timedelta(minutes=TURNAROUND_MIN)
     out_min=max(1,ceil((ready-start(anchor)).total_seconds()/60))
-    base_args=dict(cost_rate=cost_rate,time_rate=time_rate,out_miles=anchor["distance_miles10"],
+    base_args=dict(cost_rate=cost_rate,time_rate=time_rate,out_miles=outbound[0] if outbound else anchor["distance_miles10"],
                    out_min=out_min,out_pay=anchor["locked_pricing"]["driver_payout_cents"])
-    # Treat modeled airport -> final destination as one virtual interval which reserves the
+    # A road-aware conflict in existing work is never cured by suggesting another trip.
+    current_itinerary=list(itinerary)
+    if anchor["id"] not in {r["id"] for r in current_itinerary}:current_itinerary.append(anchor)
+    if road and matrix_itinerary_conflict(current_itinerary,now,matrix):
+        return dict(policy=POLICY,synthetic=True,bookable=False,airport=airport,destination=destination,
+                    ready_at=ready.isoformat(),decision="COMMITMENT_REVIEW",recommended=None,options=[],
+                    next_review_at=(now+timedelta(minutes=2)).isoformat(),routing_source=source,
+                    zone_index=zone_index(airport,destination,[]),
+                    notice=matrix.notice+" Existing commitments conflict or a required route is missing; review with support.")
+    # Treat airport -> final destination as one virtual interval which reserves the
     # waiting, paid ride, unload and empty continuation; never changes real assignments.
     def feasible(finish,exclude=None):
         if finish>deadline:
@@ -58,22 +121,23 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
                      duration_min=ceil((finish-ready).total_seconds()/60))
         others=[r for r in itinerary if r["id"]!=exclude]
         if anchor["id"] not in {r["id"] for r in others}:others.append(anchor)
-        return not conflicts(others+[virtual],now)
-    baseline_finish=ready+timedelta(minutes=total_drive)
+        return not (matrix_itinerary_conflict(others+[virtual],now,matrix) if road else conflicts(others+[virtual],now))
+    baseline_finish=ready+timedelta(minutes=baseline_schedule_drive)
     baseline=calc(paid=0,empty=total_miles,wait=0,drive=total_drive,payout=0,**base_args)
     baseline.update(kind="LEAVE_EMPTY",certainty="BASELINE",feasible=feasible(baseline_finish),
                     arrive_by=baseline_finish.isoformat(),wait_min_range=[0,0],
-                    projected_driver_payout_cents=0,empty_miles_converted10=0,
+                    projected_driver_payout_cents=0,empty_miles_converted10=0,additional_physical_miles10=0,
                     incremental_net_cents=0,incremental_value_cents=0)
     options=[baseline]
     for candidate in candidates:
         ride=candidate["ride"]
         if ride["airport"]!=airport or ride["direction"]!="FROM_AIRPORT" or ride["vehicle"]!=anchor["vehicle"]:
             continue
-        route=route_leg(airport,destination,ride["zone"])
+        owned=candidate["certainty"]=="CONFIRMED"
+        route=(matrix_leg(matrix,airport,destination,ride["zone"],owned) if road else
+               route_leg(airport,destination,ride["zone"]))
         if route is None:continue
         paid,leg_min,empty,remaining=route
-        owned=candidate["certainty"]=="CONFIRMED"
         if owned:
             low=high=dt(ride["pickup_at"])
         else:
@@ -97,9 +161,16 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
                  arrive_by=finish.isoformat(),wait_min_range=[wait_low,wait_high],
                  pickup_window_start=low.isoformat(),pickup_window_end=high.isoformat(),
                  projected_driver_payout_cents=candidate["payout"],
-                 empty_miles_converted10=total_miles-empty,
+                 empty_miles_converted10=max(0,total_miles-empty),additional_physical_miles10=paid+empty-total_miles,
                  incremental_net_cents=x["projected_return_net_cents"]-baseline["projected_return_net_cents"],
                  incremental_value_cents=x["projected_value_cents"]-baseline["projected_value_cents"])
+        # Private, independently entered cost/time assumptions only. The
+        # incremental threshold is NOT a fare floor or a standalone profit guarantee.
+        standalone=x["projected_vehicle_cost_cents"]+(time_rate*x["total_return_minutes"]+59)//60
+        threshold=max(0,standalone+baseline["projected_value_cents"]+max(1,min_value))
+        x.update(incremental_target_payout_cents=threshold,
+                 standalone_time_valued_cost_cents=standalone,
+                 incremental_headroom_cents=candidate["payout"]-threshold)
         if owned:x["assignment_id"]=ride["id"]
         else:
             x["invitation_id"]=candidate["invitation_id"]
@@ -129,4 +200,5 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
     return dict(policy=POLICY,synthetic=True,bookable=False,airport=airport,destination=destination,
                 ready_at=ready.isoformat(),decision=decision,recommended=recommendation,
                 options=options,next_review_at=min([now+timedelta(minutes=10)]+expires).isoformat(),
-                notice="Planning only. Unconfirmed requests may disappear. No demand probability, actual fuel savings, fare guarantee or airport staging permission. Empty miles converted are not physical miles avoided. Recheck before accepting.")
+                routing_source=source,zone_index=zone_index(airport,destination,[o["dropoff_zone"] for o in options if "dropoff_zone" in o]),
+                notice=matrix.notice+" Planning only. Unconfirmed requests may disappear. No demand probability, actual fuel savings, fare guarantee or airport staging permission. Empty miles converted are not physical miles avoided. Recheck before accepting. The incremental payout threshold uses your own inputs only; it is not a fare floor or standalone profit guarantee.")
