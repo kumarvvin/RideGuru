@@ -268,3 +268,39 @@ class PilotTests(unittest.TestCase):
         self.assertTrue(self.post("driver-test",path+"-consent",{"share":True})["device_enabled"])
         self.post("driver-test",path,{"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":self.now.isoformat(),"source":"DEVICE_TEST"})
         self.assertEqual(self.get("rider-test",path)["peer_location"]["source"],"DEVICE_TEST")
+
+    def test_route_plan_reauthenticates_after_matrix_fetch_and_no_rider_access(self):
+        from backend.return_routing import modeled
+        anchor=self.assigned()
+        body=dict(anchor_id=anchor["id"],destination="Katy",deadline=(self.now+timedelta(hours=5)).isoformat(),
+                  max_wait_min=120,vehicle_cost_cents_per_mile=45,time_value_cents_per_hour=2000,
+                  min_incremental_value_cents=0,hypothetical_driver_fare_cents=7500,at_airport_if_completed=False)
+        calls=[]
+        class Cache:
+            def get(inner):
+                calls.append(1);return modeled(True)
+        self.bad(404,lambda:self.market.pilot_route_plan(self.tokens["rider-test"],body,Cache()))
+        self.assertEqual(calls,[])
+        status,plan=self.market.pilot_route_plan(self.tokens["driver-test"],body,Cache())
+        self.assertEqual(status,200)
+        self.assertEqual(plan["routing_source"],"MODELED_CORRIDOR_FALLBACK")
+        outer=self
+        class Revoked:
+            def get(inner):
+                outer.post("driver-test","/auth/logout",{})
+                return modeled()
+        self.bad(401,lambda:self.market.pilot_route_plan(self.tokens["driver-test"],body,Revoked()))
+
+    def test_matrix_fetch_cannot_use_stale_booking_snapshot(self):
+        from backend.return_routing import modeled
+        anchor=self.assigned()
+        body=dict(anchor_id=anchor["id"],destination="Katy",deadline=(self.now+timedelta(hours=5)).isoformat(),
+                  max_wait_min=120,vehicle_cost_cents_per_mile=45,time_value_cents_per_hour=2000,
+                  min_incremental_value_cents=0,hypothetical_driver_fare_cents=7500,at_airport_if_completed=False)
+        outer=self
+        class Cancels:
+            def get(inner):
+                outer.action(anchor,"rider-test","cancel")
+                return modeled()
+        self.bad(404,lambda:self.market.pilot_route_plan(self.tokens["driver-test"],body,Cancels()))
+        self.assertEqual(self.current(anchor)["status"],"CANCELLED")
