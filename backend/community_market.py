@@ -803,7 +803,7 @@ class CommunityMarket:
                 for r in rides if r["direction"]=="TO_AIRPORT" and self._eligible(uid,r)
                 and (r["status"]=="COMPLETED" or (r.get("schedule_status")=="FEASIBLE" and not r.get("pickup_change_pending") and not r.get("no_show_reported")))]
 
-    def return_plan(self,uid,body):
+    def return_plan(self,uid,body,matrix=None):
         fields(body,("anchor_id","destination","deadline","max_wait_min","vehicle_cost_cents_per_mile",
                      "time_value_cents_per_hour","min_incremental_value_cents","hypothetical_driver_fare_cents",
                      "at_airport_if_completed"))
@@ -858,7 +858,7 @@ class CommunityMarket:
             candidates.append({"ride":x,"certainty":certainty,"payout":payout,
                                "invitation_id":iid,"expires_at":inv["expires_at"].isoformat()})
         return return_advisory(anchor=r,now=now,destination=destination,deadline=deadline,max_wait=max_wait,
-                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates)
+                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix)
 
     def dispatch(self,method,path,actor,body):
         # Intentionally only called from community_local.py, never AWS handler.
