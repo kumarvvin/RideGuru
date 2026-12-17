@@ -34,7 +34,7 @@ def evaluate(profile,ride,now):
         if p.get(k) is not True: reasons.append(k.upper())
     pickup=moment(ride.get('pickup_at'))
     if pickup is None: return reasons+['PICKUP_INVALID']
-    end=pickup+timedelta(minutes=int(ride.get('duration_min',60))+20)
+    end=max(pickup,now)+timedelta(minutes=int(ride.get('duration_min',60))+20)
     for k in ('license_until','background_until','driving_record_until','training_until'):
         if not moment(p.get(k)) or moment(p[k])<=max(now,end): reasons.append(k.upper())
     for k in VEHICLE_FLAGS:
