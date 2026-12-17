@@ -570,6 +570,7 @@ class CommunityMarket:
             if flight:
                 r["flight_ready_at"]=target.isoformat()
                 target=max(target,dt(r.get("confirmed_pickup_at",r["pickup_at"])))
+            if r["pickup_at"]!=target.isoformat():r.pop("coordination_reset_requested",None)
             r.update(pickup_at=target.isoformat(),version=r["version"]+1)
             if r["status"]=="ASSIGNED":
                 r["pickup_change_pending"]=r["pickup_at"]!=r.get("confirmed_pickup_at")
@@ -615,6 +616,7 @@ class CommunityMarket:
     def driver_stage(self,uid,rid,body):
         def operation(r):
             if not self._eligible(uid,r):raise Problem(409,"Driver eligibility review required")
+            if self._safety_block(rid):raise Problem(409,"Safety review required before approach")
             now=self.clock();j=self._journey(r)
             stage=get_enum(body["stage"],("EN_ROUTE","ARRIVED"),"driver stage")
             if any(x["status"]=="IN_PROGRESS" for x in self._driver_rides(uid,rid)):
@@ -782,7 +784,7 @@ class CommunityMarket:
             self._close_market(rid)
             fee="NOT_APPLICABLE" if not r.get("locked_pricing") or r["status"]=="RECOVERY_PENDING" or dt(r["pickup_at"])-self.clock()>timedelta(hours=1) else "POLICY_REVIEW_REQUIRED"
             r.update(status="CANCELLED",cancellation_fee_status=fee,version=r["version"]+1)
-            for key in ("schedule_status","schedule_conflicts","recovery_status"):
+            for key in ("schedule_status","schedule_conflicts","recovery_status","coordination_reset_requested"):
                 r.pop(key,None)
             if driver:self._recheck(driver)
             self._event("PASSENGER_CANCELLED",rid,uid)
