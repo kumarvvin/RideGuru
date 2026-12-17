@@ -1,4 +1,4 @@
-# Functional completeness register — v0.15 evaluation
+# Functional completeness register — v0.16 evaluation
 
 Evaluation against AeroRide master requirements v5.0, charter v1.0 and pinned
 [Namma Yatri parity register](MOBILITY_REFERENCE_REVIEW.md). This is a code/evidence
@@ -8,7 +8,7 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
 **P** = partial, with remaining functionality explicitly listed;
 **N** = not active in the community path. Legacy prototype functions do not count.
 
-| REF | Scope | v0.15 | Working evidence | Missing / next |
+| REF | Scope | v0.16 | Working evidence | Missing / next |
 |---|---|---|---|---|
 | 01 | Search/estimate/confirmation | P | Authenticated local passenger, private request, qualified independent offers, simulated checkout and assignment | live addresses, on-demand, guest booking, actual vehicle verification |
 | 02 | Driver verification | P | local driver account and independent synthetic review/renewal, eligibility flags/expiry, cleanliness, capacity, reviewed safety hold/appeal | actual identity/background checks, real renewal/document verification, photos, bank account |
@@ -16,7 +16,7 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
 | 04 | Advance booking & schedule | P | versioning, locked price, conflict check, persistent assignment | live distance/traffic, robust rest/working hours, deposits |
 | 05 | Cancellation accounting | P | passenger cancellation, authorization void, review within 1h, disruption-specific review, release, no-show protection/evidence | configured waiver/fee/compensation, real dispute and settlement |
 | 06 | Release and replacement | P | released driver denied, locked fare, bounded eligible retry, support state | dedicated reserve supply and staffed fallback |
-| 07 | Two-way and partial return | P | private route-aware advisory, local mock-verified road matrix, bounded detours, incremental payout headroom, offline assignment benchmark | actual road/traffic validation, driver opt-in discounts, interest watchlist, scaled dispatch and pooling |
+| 07 | Two-way and partial return | P | private route-aware advisory, opt-in modeled return watch, scoped alerts and driver-selected return fare, completed-pair modeled impact, local mock-verified road matrix and offline assignment benchmark | actual road/traffic validation, passenger demand consent, measured mileage/cost, scaled dispatch, pooling and lawful promotion policy |
 | 08 | Airport pickup guidance | N | coarse route zones, optional local OSRM preview | real terminal/curb zones, staging and permitted pickup, airport maps |
 | 09 | Flight/readiness | P | validated synthetic flight adapter, passenger confirmation, disruption holds, check-in warnings, opt-in manual readiness, private reminders | licensed live flight/terminal/traffic feed, geofenced updates, external notification delivery |
 | 10 | GPS/ETA/live sharing | P | driver approach/arrival, passenger status, opt-in ephemeral test GPS, staleness and revocation | device GPS validation, real ETA, map/navigation, trusted share link, multi-node location and notifications |
@@ -67,7 +67,7 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
 5. **v0.13** safety continuity and reviewed renewal, restrictions/appeal and booking recovery (draft/tested).
 6. **v0.14** private trip ratings, service/support cases, consented item coordination (draft/tested).
 7. **v0.15** synthetic normalized flight observations, explicit passenger pickup decisions, flight disruption protection and private reminders (draft/tested).
-8. **Next** return efficiency: driver opt-in, interest/watchlist, economical offers, transparent discount accounting and passenger flight protection.
+8. **v0.16** opt-in driver return watch, actual local synthetic inventory alerts, independently chosen return quote, checkout revalidation and completed-pair impact (draft/tested). Next validate core value against actual lawful operating baseline before broadening scope.
 9. Concierge/merchant/order flows, business/executive service packages, rewards/deals, expense and privacy guardrails.
 10. Membership, contributor tasks, vote/mandates, finance controls, incident adjudication/appeal and continuity simulations.
 11. Functional parity review, integrated acceptance/negative scenarios, UX audit.
