@@ -1,4 +1,4 @@
-# First ride test — authenticated local pilot (v0.12 draft)
+# First ride test — authenticated local pilot (v0.12.1 draft)
 
 **Synthetic only. No actual riders, driver identities, credit cards, commercial
 bookings, or payments. No public access.** This is a functional test slice, not
@@ -9,8 +9,8 @@ a transportation service or production application.
 Install Python 3.12 and Git. No cloud account, paid API or pip packages required.
 
 ```powershell
-git clone --branch feature/12-rider-driver-experience --single-branch https://github.com/kumarvvin/RideGuru.git RideGuru-v12
-cd RideGuru-v12
+git clone --branch feature/12-1-review-hardening --single-branch https://github.com/kumarvvin/RideGuru.git RideGuru-v12-1
+cd RideGuru-v12-1
 python pilot_local.py --init-reviewer test-reviewer
 python pilot_local.py
 ```
