@@ -1,4 +1,4 @@
-# Functional completeness register — v0.10 evaluation
+# Functional completeness register — v0.11 evaluation
 
 Evaluation against AeroRide master requirements v5.0, charter v1.0 and pinned
 [Namma Yatri parity register](MOBILITY_REFERENCE_REVIEW.md). This is a code/evidence
@@ -7,7 +7,7 @@ assessment of the local community path, not a production launch checklist.
 **P** = partial, with remaining functionality explicitly listed;
 **N** = not active in the community path. Legacy prototype functions do not count.
 
-| REF | Scope | v0.10 | Working evidence | Missing / next |
+| REF | Scope | v0.11 | Working evidence | Missing / next |
 |---|---|---|---|---|
 | 01 | Search/estimate/confirmation | P | Authenticated local passenger, private request, qualified independent offers, simulated checkout and assignment | live addresses, on-demand, guest booking, more vehicle types |
 | 02 | Driver verification | P | local driver account and independent synthetic review, eligibility flags/expiry, cleanliness, capacity, safety hold | actual identity/background checks, renewals, document verification, photos, bank account |
@@ -15,7 +15,7 @@ assessment of the local community path, not a production launch checklist.
 | 04 | Advance booking & schedule | P | versioning, locked price, conflict check, persistent assignment | live distance/traffic, robust rest/working hours, deposits |
 | 05 | Cancellation accounting | P | passenger cancellation, authorization void, review within 1h, release, no-show evidence | configured waiver/fee/compensation, real dispute and settlement |
 | 06 | Release and replacement | P | released driver denied, locked fare, bounded eligible retry, support state | dedicated reserve supply and staffed fallback |
-| 07 | Two-way and partial return | P | return advisory, cost/time and deadline comparison, own bid, no fake guarantee | real route matrix and traffic, profitable discount opt-in, interest watchlist |
+| 07 | Two-way and partial return | P | private route-aware advisory, local mock-verified road matrix, bounded detours, incremental payout headroom, offline assignment benchmark | actual road/traffic validation, driver opt-in discounts, interest watchlist, scaled dispatch and pooling |
 | 08 | Airport pickup guidance | N | coarse route zones, optional local OSRM preview | real terminal/curb zones, staging and permitted pickup, airport maps |
 | 09 | Flight/readiness | P | mock flight feed; optional manual immigration/baggage/walking/ready and staleness | live flight/terminal/traffic feed, geofenced updates, notification |
 | 10 | GPS/ETA/live sharing | P | driver approach/arrival, passenger status, opt-in ephemeral test GPS, staleness and revocation | device GPS validation, real ETA, map/navigation, trusted share link, multi-node location and notifications |
@@ -57,17 +57,18 @@ assessment of the local community path, not a production launch checklist.
 2. **v0.10** authenticated local test workflow, simulated ledger, checkout, receipts,
    void/refund/payout, scoped test location and local routing preview (draft/tested).
    No actual providers, charges or fee-policy decisions.
-3. **v0.11** customer/driver experience: saved/preferred drivers, repeat rides,
+3. **v0.11** route-aware return advisory, optional H3, offline OR-Tools benchmark (draft/tested with fallback; actual dependencies/provider not verified).
+4. **v0.12** customer/driver experience: saved/preferred drivers, repeat rides,
    additional vehicles, access needs, stops, ratings, lost-and-found and support.
-4. **v0.12** airport integration abstractions, consented location/ETA, flight
+5. **v0.13** airport integration abstractions, consented location/ETA, flight
    adapter and notifications; use synthetic or free permitted data until approved.
-5. **v0.13** return efficiency: route alignment, driver consent, interest,
+6. **v0.14** return efficiency: real route alignment, driver consent, interest,
    economical offers, discount accounting and passenger flight protection.
-6. **v0.14** concierge/merchant/order flows, business/executive service packages,
+7. **v0.15** concierge/merchant/order flows, business/executive service packages,
    rewards/deals, expense and privacy guardrails.
-7. **v0.15** membership, contributor tasks, vote/mandates, finance controls,
+8. **v0.16** membership, contributor tasks, vote/mandates, finance controls,
    incident adjudication/appeal and continuity simulations.
-8. Functional parity review, integrated acceptance/negative scenarios, UX audit.
+9. Functional parity review, integrated acceptance/negative scenarios, UX audit.
    **Then** choose deployment/scale strategy (AWS or alternative) using measured
    workload, actual operations, budget and risk. Existing local backend is not
    production architecture. Real payments, real rides and operation need separate
