@@ -81,6 +81,27 @@ def main():
             assert len(route_server.paths)==1 and "annotations=duration,distance" in route_server.paths[0]
             call("driver-test","/return-plan",body);assert len(route_server.paths)==1
             assert call("rider-other","/requests")[0]["status"]=="REQUESTED"
+            # A watch is model-only: the partial OSRM route is not silently
+            # treated as a model match. A full return matches actual inventory.
+            watch=call("driver-test","/return-watch",{"request_id":key(),"expected_version":0,"enabled":True,"plan":body})
+            assert watch["routing_source"]=="MODELED_CORRIDOR" and watch["matches"]==[]
+            back=request("rider-other","Katy","FROM_AIRPORT",next_hour)
+            watch=call("driver-test","/return-watch")
+            assert len(watch["matches"])==1 and watch["matches"][0]["kind"]=="FULL_RETURN",watch
+            assert call("rider-other",f"/requests/{back['id']}/offers")==[]
+            assert any(n["kind"]=="RETURN_MATCH_AVAILABLE" for n in call("driver-test","/notifications"))
+            match=watch["matches"][0]
+            quote=call("driver-test",f"/invitations/{match['invitation_id']}/return-offer",{"request_id":key(),"expected_version":watch["version"]},201)
+            offers=call("rider-other",f"/requests/{back['id']}/offers")
+            assert offers[0]["offer_kind"]=="DRIVER_CHOSEN_RETURN" and offers[0]["pricing"]==quote["pricing"]
+            call("rider-other",f"/requests/{back['id']}/checkout",{"request_id":key(),"offer_id":quote["offer_id"],"scenario":"APPROVE_TEST"})
+            call("driver-test","/return-watch",{"request_id":key(),"expected_version":watch["version"],"enabled":False,"plan":None})
+            assert call("rider-other",f"/requests/{back['id']}/payment")["state"]=="AUTHORIZED"
+            assert call("rider-test",f"/requests/{a['id']}/payment")["state"]=="AUTHORIZED"
+            metrics=call("review-test","/return-impact")
+            assert metrics["confirmed_or_completed_return_rides"]==1 and metrics["completed_paired_cycles"]==0
+            assert len(route_server.paths)==1
+            print("PASS: HTTP model-only return watch, scoped alert, independently chosen fare, explicit checkout, withdrawal, and completed-pair metric gate")
             print("PASS: HTTP authenticated scoped return advice, mock OSRM matrix, cached routing, actual detour calculation; no auto-assignment")
         finally:
             server.terminate();server.wait(timeout=5);route_server.shutdown();worker.join()
