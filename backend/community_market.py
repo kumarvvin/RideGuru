@@ -13,7 +13,8 @@ import re
 from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
-from .community_recovery import ACTIVE, OPEN, NO_SHOW_GRACE_MIN, conflicts, travel_end
+from .community_recovery import ACTIVE, OPEN, NO_SHOW_GRACE_MIN, conflicts, travel_end, start
+from .community_return import plan as return_advisory
 
 POLICY_VERSION = "community-simulation-v1"
 OPERATING_FEE = 350  # illustrative cost allocation, not approved production fee
@@ -545,6 +546,77 @@ class CommunityMarket:
             return self._receipt(r)
         return self._mutate(uid,rid,"retry",body,(),operation)
 
+    def return_anchors(self,uid):
+        now=self.clock()
+        if uid not in self._profiles:return []
+        completed=[r for r in self._requests.values() if r.get("driver")==uid and r["status"]=="COMPLETED"]
+        latest=max(completed,key=lambda r:dt(r["completed_at"]),default=None)
+        rides=self._driver_rides(uid)
+        if latest and timedelta(0)<=now-dt(latest["completed_at"])<=timedelta(minutes=30) and not any(r["status"]=="IN_PROGRESS" for r in rides):
+            rides=rides+[latest]
+        return [{"id":r["id"],"airport":r["airport"],"origin_zone":r["zone"],"status":r["status"],
+                 "estimated_airport_arrival":travel_end(r,now).isoformat(),
+                 "destination_choices":list(ROUTES[r["airport"]])}
+                for r in rides if r["direction"]=="TO_AIRPORT" and self._eligible(uid,r)
+                and (r["status"]=="COMPLETED" or (r.get("schedule_status")=="FEASIBLE" and not r.get("pickup_change_pending") and not r.get("no_show_reported")))]
+
+    def return_plan(self,uid,body):
+        fields(body,("anchor_id","destination","deadline","max_wait_min","vehicle_cost_cents_per_mile",
+                     "time_value_cents_per_hour","min_incremental_value_cents","hypothetical_driver_fare_cents",
+                     "at_airport_if_completed"))
+        if uid not in self._profiles:raise Problem(403,"Approved synthetic driver required")
+        aid=body["anchor_id"]
+        if not isinstance(aid,str):raise Problem(400,"Invalid anchor")
+        r=self._requests.get(aid)
+        if not r or r.get("driver")!=uid:raise Problem(404,"Own outbound ride not found")
+        if aid not in {a["id"] for a in self.return_anchors(uid)}:raise Problem(409,"Outbound anchor no longer eligible or feasible")
+        if type(body["at_airport_if_completed"]) is not bool:raise Problem(400,"Airport presence declaration required")
+        if r["status"]=="COMPLETED" and not body["at_airport_if_completed"]:raise Problem(409,"Confirm you are still at the airport")
+        now=self.clock()
+        deadline=dt(body["deadline"])
+        if not now<deadline<=now+timedelta(days=31) or deadline>max(now,travel_end(r,now))+timedelta(hours=12):
+            raise Problem(400,"Deadline must be upcoming and within 12 hours of estimated airport arrival")
+        destination=get_enum(body["destination"],ROUTES[r["airport"]],"destination")
+        max_wait=integer(body["max_wait_min"],0,180,"max_wait_min")
+        cost=integer(body["vehicle_cost_cents_per_mile"],0,300,"vehicle_cost_cents_per_mile")
+        time_value=integer(body["time_value_cents_per_hour"],0,30000,"time_value_cents_per_hour")
+        min_value=integer(body["min_incremental_value_cents"],0,100000,"min_incremental_value_cents")
+        hypothetical=integer(body["hypothetical_driver_fare_cents"],0,100000,"hypothetical_driver_fare_cents")
+        itinerary=self._itinerary(uid)
+        # No speculative recommendations if any confirmed ride has pending changes,
+        # overdue pickup, safety review or conflict.
+        if conflicts(itinerary,now) or any(x.get("pickup_change_pending") or x.get("no_show_reported") or
+            x.get("schedule_status") not in (None,"FEASIBLE") or not self._eligible(uid,x)
+            for x in itinerary if x["status"] in ACTIVE):
+            raise Problem(409,"Resolve confirmed-trip conflict or safety review first")
+        candidates=[]
+        for x in itinerary:
+            if x["status"]=="ASSIGNED" and x.get("driver")==uid and self._eligible(uid,x):
+                candidates.append({"ride":x,"certainty":"CONFIRMED","payout":x["locked_pricing"]["driver_payout_cents"]})
+        seen=set()
+        for iid,inv in self._invites.items():
+            if inv["driver"]!=uid:continue
+            try:
+                _,x=self._active_invite(uid,iid)
+            except Problem:continue
+            if x["id"] in seen:continue
+            offers=[o for o in self._offers.values() if o["invitation"]==iid]
+            # No reviewed/rejected/pending anomalies are presented as available.
+            if any(o["status"] in ("REVIEW_REQUIRED","REJECTED") for o in offers):continue
+            if x["status"]=="RECOVERY_PENDING":
+                payout=x["locked_pricing"]["driver_payout_cents"]
+                certainty="REPLACEMENT_INVITATION"
+            else:
+                own=next((o for o in offers if o["status"]=="OFFERED" and o["expires_at"]>now),None)
+                payout=own["pricing"]["driver_payout_cents"] if own else hypothetical
+                if not own and payout<REVIEW_UNDER:continue
+                certainty="OWN_OFFER_PENDING" if own else "HYPOTHETICAL_FARE"
+            seen.add(x["id"])
+            candidates.append({"ride":x,"certainty":certainty,"payout":payout,
+                               "invitation_id":iid,"expires_at":inv["expires_at"].isoformat()})
+        return return_advisory(anchor=r,now=now,destination=destination,deadline=deadline,max_wait=max_wait,
+                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates)
+
     def dispatch(self,method,path,actor,body):
         # Intentionally only called from community_local.py, never AWS handler.
         with self._lock:
@@ -557,6 +629,10 @@ class CommunityMarket:
             if path=="/requests" and role=="passenger":
                 if method=="POST": return 201,self.create(uid,body)
                 if method=="GET": return 200,[self._request_view(r) for r in self._requests.values() if r["passenger"]==uid]
+            if path=="/return-anchors" and role=="driver" and method=="GET":
+                return 200,self.return_anchors(uid)
+            if path=="/return-plan" and role=="driver" and method=="POST":
+                return 200,self.return_plan(uid,body)
             if path=="/invitations" and role=="driver" and method=="GET":
                 return 200,self.invitations(uid)
             if path=="/assignments" and role=="driver" and method=="GET":
