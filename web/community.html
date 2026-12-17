@@ -31,12 +31,63 @@ function requestAction(r,action,details={}){return api('/requests/'+r.id+'/'+act
 function localDate(value){let d=new Date(value);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)}
 function timeControl(c,r,label,action,value){let l=el('label',label),n=el('input');n.type='datetime-local';n.required=true;n.value=localDate(value);n.id=action+'-'+r.id;l.htmlFor=n.id;c.append(l,n,button('Submit update',async()=>{if(!n.checkValidity())throw new Error('Enter a valid time');let key=action==='delay'?'estimated_end_at':'ready_at';await requestAction(r,action,{[key]:new Date(n.value).toISOString(),observed_at:new Date().toISOString()});notify('Update recorded. Review schedule status.');await refresh()}))}
 function rideStatus(c,r){
+  if(r.pickup_identity)c.append(el('p','Pickup identity (demo): '+r.pickup_identity.driver_label+' · '+r.pickup_identity.vehicle_class+' · plate '+r.pickup_identity.sample_plate,'caption'));
+  if(r.driver_stage)c.append(el('p','Driver status: '+r.driver_stage.replaceAll('_',' ')+(r.driver_stage_stale?' (stale; refresh or contact support)':''),'caption'));
+  if(r.passenger_stage)c.append(el('p','Passenger shared: '+r.passenger_stage.replaceAll('_',' '),'caption'));
+  if(r.passenger_stage_stale)c.append(el('p','Passenger status expired; readiness unknown.','caption'));
+  if(r.pin_status)c.append(el('p','Pickup verification: '+r.pin_status,'caption'));
+  if(r.safety_review_required)c.append(el('p','Safety review required. No new ride start until reviewed.','notice'));
   if(r.dispatch_status)c.append(el('p','Dispatch: '+r.dispatch_status.replaceAll('_',' ')+' · attempt '+r.dispatch_rounds+'/3','caption'));
   if(r.schedule_status)c.append(el('p','Schedule: '+r.schedule_status,r.schedule_status==='FEASIBLE'?'caption':'notice'));
   if(r.pickup_change_pending)c.append(el('p','New pickup awaiting driver confirmation.','notice'));
   if(r.recovery_status)c.append(el('p','Recovery: '+r.recovery_status+(r.recovery_status==='SUPPORT_REQUIRED'?' — no active backup; support review needed.':''),'notice'));
   if(r.no_show_reported)c.append(el('p','No-show reported; support review required.','notice'));
   if(r.cancellation_fee_status)c.append(el('p','Cancellation fee: '+r.cancellation_fee_status+' (no charge in sandbox).','caption'));
+}
+function selectControl(values,label){
+  let n=el('select');n.setAttribute('aria-label',label);for(let x of values){let o=el('option',x.replaceAll('_',' '));o.value=x;n.append(o)}return n;
+}
+function riderJourney(c,r){
+  let stages=r.direction==='FROM_AIRPORT'?['IMMIGRATION','BAGGAGE_CLAIM','WALKING_TO_PICKUP','READY_AT_PICKUP','HIDDEN']:['WAITING_AT_HOME','READY_AT_PICKUP','HIDDEN'];
+  let status=selectControl(stages,'Share your current readiness');
+  c.append(el('p','Share optional readiness only with your current assigned driver; expired after 15 minutes.','caption'),status,button('Share readiness',async()=>{await requestAction(r,'rider-stage',{stage:status.value});await refresh()}));
+  if(r.driver_stage==='ARRIVED'&&!r.driver_stage_stale){
+    c.append(button('Generate pickup PIN',async()=>{
+      if(!window.confirm('I have checked that the assigned driver and vehicle match the pickup identity shown.'))return;
+      let p=await requestAction(r,'issue-pin',{identity_matched:true});
+      // Show once, never put the PIN into history or local storage.
+      if(p.pin)window.alert('Synthetic pickup PIN: '+p.pin+'\nShare only at pickup after matching the assigned driver and vehicle. The PIN expires after 10 minutes.');
+      else notify('PIN was already issued; wait and generate a new one if lost.');
+      await refresh();
+    }));
+  }
+}
+function driverJourney(c,r){
+  const stageButton=(label,stage)=>button(label,async()=>{await requestAction(r,'driver-stage',{stage});await refresh()});
+  if(r.driver_stage!=='ARRIVED')c.append(stageButton('Report en route','EN_ROUTE'));
+  if(['EN_ROUTE','ARRIVED'].includes(r.driver_stage))c.append(stageButton(r.driver_stage==='ARRIVED'?'Refresh arrival status':'Report arrival','ARRIVED'));
+  if(r.driver_stage==='ARRIVED'&&!r.driver_stage_stale){
+    let pin=el('input');pin.type='password';pin.inputMode='numeric';pin.maxLength=6;pin.pattern='[0-9]{6}';pin.setAttribute('aria-label','Passenger pickup PIN');pin.autocomplete='off';
+    c.append(pin,button('Verify PIN and start ride',async()=>{if(!/^[0-9]{6}$/.test(pin.value))throw new Error('Enter six digits');try{await requestAction(r,'start',{pin:pin.value});notify('Pickup PIN verified.')}catch(e){notify(e.message,true)}finally{pin.value='';await refresh()}}));
+  }
+}
+function safetyControls(c,r){
+  let category=selectControl(['IDENTITY_MISMATCH','UNSAFE_DRIVING','HARASSMENT','EMERGENCY','OTHER'],'Safety report category');
+  c.append(el('p','Safety reports are simulated. If in immediate danger, call 911; this app does not contact emergency services.','notice'),category,
+    button('Create private safety report',async()=>{await api('/requests/'+r.id+'/safety-report',{request_id:uid(),category:category.value});notify('Synthetic report recorded; no real responder contacted.');await refresh()}));
+}
+async function showCases(box,who){
+  let cases=await api('/safety-cases');if(actor()!==who)return;
+  box.append(el('h2',who==='reviewer'?'Safety case desk':'Your private reports'));
+  if(!cases.length)box.append(el('p','No reports.','caption'));
+  for(let x of cases){
+    let c=card(x.category.replaceAll('_',' '),x.status+' · '+new Date(x.created_at).toLocaleString()+' · '+x.reporter_role);
+    if(who==='reviewer'&&x.status!=='RESOLVED'){
+      let reasons=x.status==='OPEN'?['REVIEW_IN_PROGRESS','REFERRED_TO_SUPPORT']:['SYNTHETIC_CHECK_COMPLETE','DUPLICATE'];let why=selectControl(reasons,'Case decision reason');
+      c.append(why,button(x.status==='OPEN'?'Acknowledge report':'Resolve simulated case',async()=>{await api('/safety-cases/'+x.id+'/decision',{request_id:uid(),expected_version:x.version,decision:x.status==='OPEN'?'ACKNOWLEDGE':'RESOLVE',reason:why.value});await refresh()}));
+    }
+    box.append(c);
+  }
 }
 function price(p){let n=el('div');n.append(el('div',money(p.total_cents),'money'));let d=el('dl');for(const [key,c] of [['Driver fare / payout',p.driver_payout_cents],['Operating contribution',p.operating_fee_cents],['External fees (placeholder)',p.external_fee_cents],['Processing estimate',p.estimated_processing_cents],['Platform commission',p.commission_cents]]){d.append(el('dt',key),el('dd',money(c)))}n.append(d);return n}
 function returnPlanner(anchors,who){
@@ -88,6 +139,8 @@ async function refresh(){
       for(const r of rows){let c=card(r.zone+(r.direction==='TO_AIRPORT'?' → ':' ← ')+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);if(r.locked_pricing)c.append(el('p',r.driver?'Driver: '+r.driver:'Confirmed fare retained'),price(r.locked_pricing));if(r.status==='REQUESTED'){let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
         if(!offers.length)c.append(el('p','Waiting for eligible offers.','caption'));
         for(let o of offers){let v=card(o.driver_label,'Independent offer');v.append(price(o.pricing),button('Accept this offer',async()=>{await api('/requests/'+r.id+'/accept',{offer_id:o.offer_id});notify('Synthetic assignment confirmed.');await refresh()}));c.append(v)}}
+        if(r.status==='ASSIGNED')riderJourney(c,r);
+        if(['ASSIGNED','IN_PROGRESS','COMPLETED'].includes(r.status))safetyControls(c,r);
         if(['REQUESTED','ASSIGNED','RECOVERY_PENDING'].includes(r.status)){
           timeControl(c,r,'Request a different pickup time','pickup',r.pickup_at);
           c.append(button('Cancel unstarted ride',async()=>{await requestAction(r,'cancel');notify('Ride cancelled. No money charged.');await refresh()}));
@@ -108,12 +161,13 @@ async function refresh(){
         if(r.status==='ASSIGNED'){
           if(r.pickup_change_pending)c.append(button('Confirm revised pickup',async()=>{await requestAction(r,'ack-pickup');notify('Pickup confirmed');await refresh()}));
           let reason=el('select');reason.setAttribute('aria-label','Reason for release');for(const x of ['SCHEDULE_CONFLICT','VEHICLE_ISSUE','PERSONAL_EMERGENCY','CANNOT_FULFILL']){let opt=el('option',x.replaceAll('_',' '));opt.value=x;reason.append(opt)}c.append(reason,button('Release before pickup',async()=>{await requestAction(r,'release',{reason:reason.value});notify('Booking retained for replacement.');await refresh()}));
-          c.append(button('Start synthetic ride',async()=>{await requestAction(r,'start');await refresh()}),button('Report no-show after contact attempt',async()=>{await requestAction(r,'no-show',{contact_attempted:true});await refresh()}));
+          driverJourney(c,r);c.append(button('Report no-show after contact attempt',async()=>{await requestAction(r,'no-show',{contact_attempted:true});await refresh()}));
         }else if(r.status==='IN_PROGRESS'){
           timeControl(c,r,'Updated completion estimate','delay',new Date(Date.now()+90*60000).toISOString());
           c.append(button('Complete synthetic ride',async()=>{await requestAction(r,'complete');await refresh()}));
         }
-        box.append(c)}
+        safetyControls(c,r);box.append(c)}
+      let history=await api('/trip-history');if(actor()!==who)return;if(history.length){box.append(el('h2','Completed ride history'));for(let r of history){let c=card(r.zone+' · '+r.airport,new Date(r.completed_at).toLocaleString());c.append(price(r.locked_pricing));safetyControls(c,r);box.append(c)}}
       if(!rows.length)box.append(el('p','No active eligible invitations.','caption'));
       for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');c.id='invite-'+i.invitation_id;if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));box.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
     }else{by('listTitle').textContent='Independent offer review';let rows=await api('/reviews');if(actor()!==who)return;if(!rows.length)box.append(el('p','No pending reviews.','caption'));for(let o of rows){let c=card(o.driver_label,'Unusual synthetic fare · manual review');let reason=el('input');reason.placeholder='Record review reason (at least 8 characters)';reason.setAttribute('aria-label','Review reason');c.append(price(o.pricing),reason);for(const decision of ['APPROVE','REJECT'])c.append(button(decision==='APPROVE'?'Approve offer':'Reject offer',async()=>{await api('/reviews/'+o.offer_id+'/decision',{decision,reason:reason.value});notify('Review recorded');await refresh()}));box.append(c)}
@@ -125,6 +179,7 @@ async function refresh(){
         if(r.direction==='FROM_AIRPORT'&&['REQUESTED','ASSIGNED','RECOVERY_PENDING'].includes(r.status))timeControl(c,r,'Mock flight readiness (arrival + terminal buffer)','flight',new Date(new Date(r.pickup_at).getTime()+45*60000).toISOString());
         if(r.status==='RECOVERY_PENDING')c.append(button('Retry eligible backup search',async()=>{await requestAction(r,'retry');notify('Recovery search refreshed');await refresh()}));
         box.append(c)}}
+    await showCases(box,who);
   }catch(e){notify(e.message,true)}
 }
 by('actor').addEventListener('change',()=>{notify('');refresh()});by('refresh').addEventListener('click',refresh);
