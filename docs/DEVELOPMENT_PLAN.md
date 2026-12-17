@@ -11,7 +11,8 @@ No real passenger data, charge, registration, permit claim, cloud spend or comme
 | 0.8 | Persistent state and dispatch | Durable store transactions, scoped indexed invites, consented availability, per-resource authorization, idempotent event/outbox, migration, compensation/cancellation accounting |
 | 0.9 | Pickup safety and coordination | Expiring PIN, approach/arrival, consented status, safety-case simulation, completed history |
 | 0.10 | Authenticated first-ride pilot (local synthetic) | Test accounts, independent synthetic onboarding, checkout/capture, receipt, refund, payout, scoped location and optional local routing preview; no actual providers |
-| 0.11+ | Functional completion, then infrastructure | Follow the [functional completeness register](FUNCTIONAL_COMPLETENESS.md): ledger, rider/driver experience, airport interfaces, efficiency, concierge, governance; evaluate hosting/scale only after functional completeness |
+| 0.11 | Route-aware return advisory and offline optimization | Optional local OSRM table, H3 metadata, incremental economics, offline exact/OR-Tools benchmark, no automatic assignments |
+| 0.12+ | Functional completion, then infrastructure | Follow the [functional completeness register](FUNCTIONAL_COMPLETENESS.md): ledger, rider/driver experience, airport interfaces, efficiency, concierge, governance; evaluate hosting/scale only after functional completeness |
 | Pilot gate | Real operations only after written approval | Operator, permit(s), insurance, staffing, labor classification, tax, pricing/antitrust, provider contracts, security testing, emergency drills, reserve/funding and community ratification |
 
 User input needed only at decision gates: restricted repository access, dedicated AWS account
