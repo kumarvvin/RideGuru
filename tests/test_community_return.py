@@ -150,7 +150,13 @@ class ReturnTests(unittest.TestCase):
         a=self.anchor()
         self.now+=timedelta(minutes=60)
         a=self.call("driver-a","/assignments")[0]
-        self.call("driver-a","/requests/"+a["id"]+"/start",dict(request_id=self.token(),expected_version=a["version"]))
+        for stage in ("EN_ROUTE","ARRIVED"):
+            a=self.call("driver-a","/assignments")[0]
+            self.call("driver-a","/requests/"+a["id"]+"/driver-stage",dict(request_id=self.token(),expected_version=a["version"],stage=stage))
+        a=self.call("driver-a","/assignments")[0]
+        pin=self.call("rider-a","/requests/"+a["id"]+"/issue-pin",dict(request_id=self.token(),expected_version=a["version"],identity_matched=True))["pin"]
+        a=self.call("driver-a","/assignments")[0]
+        self.call("driver-a","/requests/"+a["id"]+"/start",dict(request_id=self.token(),expected_version=a["version"],pin=pin))
         self.now+=timedelta(minutes=90)
         a=self.call("driver-a","/assignments")[0]
         self.call("driver-a","/requests/"+a["id"]+"/complete",dict(request_id=self.token(),expected_version=a["version"]))
