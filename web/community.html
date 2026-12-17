@@ -102,6 +102,12 @@ const feedbackTags={passenger:['PUNCTUAL','CLEAN_VEHICLE','COURTEOUS','HELPFUL',
 const supportKinds={passenger:['BOOKING','PAYMENT','SERVICE','ACCESSIBILITY','LOST_ITEM'],driver:['BOOKING','PAYMENT','SERVICE','ACCESSIBILITY','FOUND_ITEM']};
 const itemKinds=['LOST_ITEM','FOUND_ITEM'];
 const friendly=x=>x.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
+function deliberateChoice(values,label,prompt){
+  let n=el('select');n.setAttribute('aria-label',label);n.required=true;
+  let empty=el('option',prompt);empty.value='';empty.disabled=true;empty.selected=true;n.append(empty);
+  for(let x of values){let opt=el('option',friendly(x));opt.value=x;n.append(opt)}
+  return n;
+}
 function tripHelp(c,r,feedback,cases){
   if(!pilot||!['passenger','driver'].includes(session?.role))return;
   let role=session.role,d=el('details');d.append(el('summary','Feedback and trip help'));
@@ -109,9 +115,10 @@ function tripHelp(c,r,feedback,cases){
     const prior=feedback.find(f=>f.ride_id===r.id);
     if(prior)d.append(el('p','Your private rating: '+prior.rating+'/5. Submitted.','caption'));
     else{
-      let rating=selectControl(['5','4','3','2','1'],'Your ride rating (5 is best)'),tags=feedbackTags[role].map(x=>{
+      let rating=deliberateChoice(['5','4','3','2','1'],'Your ride rating (5 is best)','Choose 1–5'),tags=feedbackTags[role].map(x=>{
         let l=el('label'),n=el('input');n.type='checkbox';n.style.width='auto';n.value=x;l.append(n,document.createTextNode(' '+friendly(x)));return [l,n]});
       d.append(el('p','Rate your completed ride. Your rating is not shown to the other participant.','caption'),rating,el('p','Optional: select up to three things that went well.','caption'),...tags.map(x=>x[0]),button('Submit private rating',async()=>{
+        if(!rating.value)throw new Error('Choose a rating from 1 to 5.');
         const chosen=tags.filter(x=>x[1].checked).map(x=>x[1].value);if(chosen.length>3)throw new Error('Choose up to three tags.');
         await api('/requests/'+r.id+'/feedback',{request_id:uid(),rating:Number(rating.value),tags:chosen});notify('Private rating recorded.');await refresh()
       }));
@@ -120,23 +127,23 @@ function tripHelp(c,r,feedback,cases){
   const existing=cases.filter(x=>x.ride_id===r.id&&x.access==='REPORTER');
   let choices=supportKinds[role].filter(x=>(!itemKinds.includes(x)||r.status==='COMPLETED')&&!existing.some(s=>s.kind===x));
   if(choices.length){
-    let kind=selectControl(choices,'Trip help category'),item=selectControl(['BAG','ELECTRONICS','CLOTHING','TRAVEL_ESSENTIAL','OTHER'],'Lost or found item type');
+    let kind=deliberateChoice(choices,'Trip help category','Choose a support category'),item=deliberateChoice(['BAG','ELECTRONICS','CLOTHING','TRAVEL_ESSENTIAL','OTHER'],'Lost or found item type','Choose the item category');
     let share=el('input');share.type='checkbox';share.style.width='auto';share.setAttribute('aria-label','Share item category with the other participant');
     let shareLabel=el('label');shareLabel.append(share,document.createTextNode(' Share only the item category with the other participant (optional)'));
     let itemPanel=el('div');itemPanel.append(item,shareLabel,el('p','Sharing ends when the case closes, you withdraw it, or seven days pass. No personal contact or handoff arrangements.','caption'));
     function change(){let show=itemKinds.includes(kind.value);itemPanel.classList.toggle('hidden',!show);if(!show)share.checked=false}
     kind.addEventListener('change',change);change();
     d.append(el('p','For ordinary booking, payment or service problems. For danger use the separate safety report; this test app does not contact responders.','caption'),kind,itemPanel,
-      button('Open support case',async()=>{let isItem=itemKinds.includes(kind.value);await api('/requests/'+r.id+'/support',{request_id:uid(),kind:kind.value,item_category:isItem?item.value:null,share_with_counterpart:isItem&&share.checked});notify('Support case opened. See Your support cases.');await refresh()}));
+      button('Open support case',async()=>{if(!kind.value)throw new Error('Choose a support category.');let isItem=itemKinds.includes(kind.value);if(isItem&&!item.value)throw new Error('Choose the item category.');await api('/requests/'+r.id+'/support',{request_id:uid(),kind:kind.value,item_category:isItem?item.value:null,share_with_counterpart:isItem&&share.checked});notify('Support case opened. See Your support cases.');await refresh()}));
   }
-  if(existing.length)d.append(el('p','Your existing cases: '+existing.map(x=>friendly(x.kind)+' · '+friendly(x.status)).join('; ')+'. See your support cases below.','caption'));
+  if(existing.length){d.append(el('p','Your existing cases: '+existing.map(x=>friendly(x.kind)+' · '+friendly(x.status)).join('; '),'caption'));let jump=el('a','Go to your support cases');jump.href='#supportDesk';d.append(jump)}
   if(r.status==='FORMER_ASSIGNMENT')d.open=true;
   c.append(d)
 }
 function supportPanel(box,cases,feedback){
   if(!pilot)return;
   const reviewer=session?.role==='reviewer';
-  const heading=el('h2',reviewer?'Support desk':'Your support cases');box.append(heading);
+  const heading=el('h2',reviewer?'Support desk':'Your support cases');heading.id='supportDesk';box.append(heading);
   if(!cases.length)box.append(el('p','No support cases.','caption'));
   for(const x of cases){
     let c=card(friendly(x.kind),friendly(x.status)+' · Ride '+x.ride_id.slice(0,8)+' · Case '+x.id.slice(0,8));
@@ -150,8 +157,8 @@ function supportPanel(box,cases,feedback){
       if(x.response)c.append(el('p',(x.access==='COUNTERPART'?'Your response: ':'Other participant response: ')+friendly(x.response),'caption'));
       c.append(el('p',x.shared?'Item category shared until '+new Date(x.share_until).toLocaleString():'Item category is private.','caption'));
       if(x.access==='COUNTERPART'&&active&&x.shared){
-        let answer=selectControl(['POSSIBLE_MATCH','NO_MATCH','UNSURE'],'Item response');
-        c.append(el('p','Only this structured response is shared. Do not arrange a handoff here.','caption'),answer,button('Send item response',async()=>{await act('respond',{response:answer.value});await refresh()}))
+        let answer=deliberateChoice(['POSSIBLE_MATCH','NO_MATCH','UNSURE'],'Item response','Choose your response');
+        c.append(el('p','Only this structured response is shared. Do not arrange a handoff here.','caption'),answer,button('Send item response',async()=>{if(!answer.value)throw new Error('Choose an item response.');await act('respond',{response:answer.value});await refresh()}))
       }
       if(x.access==='REPORTER'&&active&&(x.shared||new Date(x.share_until)>new Date()))
         c.append(button(x.shared?'Stop sharing item':'Share item category',async()=>{if(!x.shared&&!window.confirm('Share the item category with the other participant until the case closes or the sharing deadline?'))return;await act('share',{enabled:!x.shared});await refresh()}));
@@ -160,7 +167,7 @@ function supportPanel(box,cases,feedback){
       if(['OPEN','REOPENED'].includes(x.status))c.append(button('Acknowledge support case',async()=>{await act('decision',{decision:'ACKNOWLEDGE',reason:'REVIEW_IN_PROGRESS'});await refresh()}));
       if(x.status==='ACKNOWLEDGED'){
         const outcomes=item?['ITEM_NOT_LOCATED','EXTERNAL_COORDINATION_REQUIRED','INFORMATION_PROVIDED']:['INFORMATION_PROVIDED','REFERRED_TO_FINANCE','REFERRED_TO_DISPATCH','NO_ACTION_REQUIRED'];
-        let resolution=selectControl(outcomes,'Support resolution reason');c.append(resolution,button('Resolve support case',async()=>{if(!window.confirm('Record a simulated resolution? This does not change payments, assignments or arrange a handoff.'))return;await act('decision',{decision:'RESOLVE',reason:resolution.value});await refresh()}));
+        let resolution=deliberateChoice(outcomes,'Support resolution reason','Choose the review outcome');c.append(resolution,button('Resolve support case',async()=>{if(!resolution.value)throw new Error('Choose a resolution reason.');if(!window.confirm('Record a simulated resolution? This does not change payments, assignments or arrange a handoff.'))return;await act('decision',{decision:'RESOLVE',reason:resolution.value});await refresh()}));
       }
     }
     if(x.access==='REPORTER'){
