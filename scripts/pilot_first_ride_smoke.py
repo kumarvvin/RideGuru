@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""First ride via actual local HTTP; synthetic accounts and money only."""
+from datetime import datetime,timedelta,timezone
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request,urlopen
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from backend.community_store import SQLiteMarket
+SECRET="synthetic-smoke-password-123"
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        db=Path(tmp)/"pilot.sqlite3"
+        SQLiteMarket(db,mode="pilot").bootstrap_reviewer("review-test",SECRET)
+        with socket.socket() as s:s.bind(("127.0.0.1",0));port=s.getsockname()[1]
+        env={**os.environ,"AERO_PILOT_PORT":str(port),"AERO_PILOT_DB":str(db),"AERO_COMMUNITY_TICK_SECONDS":"0","AERO_PILOT_OSRM_PORT":"","AERO_PILOT_DEVICE_GPS":"0"}
+        base=f"http://127.0.0.1:{port}";tokens={};n=0
+        def start():return subprocess.Popen([sys.executable,"pilot_local.py"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL)
+        def call(who,path,body=None,expected=200,extra=None):
+            headers={"Content-Type":"application/json",**(extra or {})}
+            if who:headers["Authorization"]="Bearer "+tokens[who]
+            req=Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+            try:
+                with urlopen(req,timeout=5) as response:status,value=response.status,json.load(response)
+            except HTTPError as e:status,value=e.code,json.load(e)
+            assert status==expected,(path,status,value)
+            return value
+        def wait_server():
+            for _ in range(50):
+                try:call(None,"/health");return
+                except OSError:time.sleep(.1)
+            raise RuntimeError("Pilot HTTP server not ready")
+        def rid():
+            nonlocal n
+            n+=1;return f"pilot-smoke-{n:06}"
+        def login(name):
+            account=call(None,"/auth/login",{"username":name,"password":SECRET})
+            tokens[name]=account["token"]
+        server=start()
+        try:
+            wait_server()
+            with urlopen(base+"/",timeout=5) as res:assert b'data-pilot="true"' in res.read()
+            call(None,"/requests",expected=401)
+            call(None,"/requests",expected=403,extra={"X-Demo-Actor":"rider-a"})
+            for name,role in [("rider-test","passenger"),("driver-test","driver")]:
+                call(None,"/auth/register",{"username":name,"password":SECRET,"role":role},201);login(name)
+            login("review-test")
+            onboarding=call("driver-test","/onboarding",{"request_id":rid(),"fixture":"VALID_TEST_DOCUMENTS"},201)
+            call("review-test",f"/onboarding/{onboarding['driver_id']}/decision",{"request_id":rid(),"expected_version":onboarding["version"],"decision":"APPROVE","reason":"SYNTHETIC_DOCUMENT_CHECKED"})
+            availability=call("driver-test","/availability")
+            call("driver-test","/availability",{"request_id":rid(),"expected_version":availability["version"],"available":True,"until":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat()})
+            pickup=datetime.now(timezone.utc)+timedelta(seconds=5)
+            ride=call("rider-test","/requests",{"request_id":rid(),"airport":"IAH","zone":"Katy","direction":"FROM_AIRPORT","pickup_at":pickup.isoformat(),"vehicle":"SEDAN","seats":2,"bags":2},201)
+            route=f"/requests/{ride['id']}/"
+            inv=call("driver-test","/invitations")[0]
+            bid=call("driver-test",f"/invitations/{inv['invitation_id']}/bid",{"request_id":rid(),"driver_fare_cents":7500},201)
+            call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"DECLINE_TEST"},402)
+            call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"APPROVE_TEST"})
+            assert call("rider-test",route+"route-preview")["source"]=="MODELED_CORRIDOR"
+            call("driver-test",route+"location-consent",{"share":True})
+            call("driver-test",route+"location",{"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":datetime.now(timezone.utc).isoformat(),"source":"SIMULATOR"})
+            assert call("rider-test",route+"location")["peer_status"]=="FRESH"
+            call("review-test",route+"location",expected=404)
+            def action(name,kind,expected=200,**extra):
+                current=call("rider-test","/requests")[0]
+                return call(name,route+kind,{"request_id":rid(),"expected_version":current["version"],**extra},expected)
+            action("rider-test","rider-stage",stage="BAGGAGE_CLAIM")
+            action("driver-test","driver-stage",stage="EN_ROUTE")
+            action("driver-test","driver-stage",stage="ARRIVED")
+            pin=action("rider-test","issue-pin",identity_matched=True)["pin"]
+            server.terminate();server.wait(timeout=5);server=start();wait_server()
+            assert call("rider-test",route+"location")["peer_status"]=="NOT_SHARED"
+            time.sleep(max(0,(pickup-datetime.now(timezone.utc)).total_seconds()+.1))
+            action("driver-test","start",expected=409,pin="000000" if pin!="000000" else "000001")
+            action("driver-test","start",pin=pin);action("driver-test","complete")
+            payment=call("rider-test",route+"payment")
+            assert payment["state"]=="CAPTURED" and payment["receipt"]["paid_cents"]==payment["amount_cents"]
+            assert call("driver-test","/wallet")["available_cents"]==7500
+            call("review-test",f"/finance/{ride['id']}/payout",{"request_id":rid(),"decision":"PAY_TEST"})
+            assert call("driver-test","/wallet")["simulated_paid_cents"]==7500
+            ledger=call("review-test","/finance-journal")
+            assert [x["kind"] for x in ledger]==["CAPTURE","PAYOUT"]
+            assert all(sum(l["debit_cents"] for l in x["lines"])==sum(l["credit_cents"] for l in x["lines"]) for x in ledger)
+            assert call("driver-test","/trip-history")[0]["id"]==ride["id"]
+            server.terminate();server.wait(timeout=5);server=start();wait_server()
+            assert call("rider-test",route+"payment")["payout_status"]=="SIMULATED_PAID"
+            assert call("driver-test","/wallet")["simulated_paid_cents"]==7500
+            print("PASS: authenticated first ride via HTTP, synthetic eligibility, bid, decline/authorize, route, consented location, restart, PIN, capture, receipt, payout and durable balanced journal")
+        finally:
+            server.terminate();server.wait(timeout=5)
+if __name__=="__main__":main()
