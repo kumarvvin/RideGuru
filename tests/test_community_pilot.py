@@ -68,6 +68,204 @@ class PilotTests(unittest.TestCase):
         return self.action(r,driver,"complete")
     def payinfo(self,r):return self.get("rider-test",f"/requests/{r['id']}/payment")
 
+    def inbound(self,minutes=60):
+        self.approve()
+        r=self.post("rider-test","/requests",dict(request_id=self.token(),airport="IAH",zone="Katy",direction="FROM_AIRPORT",
+            pickup_at=(self.now+timedelta(minutes=minutes)).isoformat(),vehicle="SEDAN",seats=2,bags=2),201)
+        self.checkout(r,self.bid())
+        return r
+
+    def link(self,r,buffer=45,scheduled=None):
+        scheduled=scheduled or (datetime.fromisoformat(r["pickup_at"])-timedelta(minutes=buffer))
+        self.action(r,"rider-test","flight-plan",flight_ref="TEST-1234",scheduled_at=scheduled.isoformat(),buffer_minutes=buffer)
+        return self.get("rider-test","/flight-plans")[0]
+
+    def flight_body(self,r,status,estimated=None,**overrides):
+        p=self.get("rider-test","/flight-plans")[0]
+        return {"request_id":self.token(),"expected_version":self.current(r)["version"],
+                "flight_ref":p["flight_ref"],"airport":p["airport"],"scheduled_at":p["scheduled_at"],"generation":p["generation"],
+                "observed_at":self.now.isoformat(),"status":status,"estimated_at":estimated.isoformat() if estimated else None,**overrides}
+
+    def observe(self,r,status,estimated=None,**overrides):
+        return self.post("review-test",f"/requests/{r['id']}/flight-observation",self.flight_body(r,status,estimated,**overrides))
+
+    def notice_kinds(self,who):
+        return {n["kind"] for n in self.get(who,"/notifications")}
+
+    def test_inbound_delay_suggests_later_pickup_without_cancelling(self):
+        r=self.inbound();self.link(r);payment=self.payinfo(r)
+        target=self.now+timedelta(minutes=105)
+        self.observe(r,"DELAYED",target-timedelta(minutes=45))
+        current=self.current(r);f=current["flight_advisory"]
+        self.assertEqual(current["pickup_at"],r["pickup_at"])
+        self.assertEqual(current["status"],"ASSIGNED")
+        self.assertEqual(self.payinfo(r),payment)
+        self.assertTrue(f["review_required"])
+        self.assertEqual(f["proposed_pickup_at"],target.isoformat())
+        self.assertEqual(f["driver_feasibility"],"FEASIBLE_ESTIMATE")
+        self.assertIn("FLIGHT_REVIEW_REQUIRED",self.notice_kinds("driver-test"))
+        self.action(r,"rider-test","flight-decision",decision="APPLY_LATER_PICKUP")
+        current=self.current(r)
+        self.assertEqual(current["pickup_at"],target.isoformat())
+        self.assertTrue(current["pickup_change_pending"])
+        self.assertFalse(current["flight_advisory"]["review_required"])
+        self.assertEqual(self.payinfo(r),payment)
+        self.action(r,"driver-test","ack-pickup")
+        self.assertFalse(self.current(r)["pickup_change_pending"])
+
+    def test_late_arrival_conflict_requires_release_not_auto_reassignment(self):
+        r=self.inbound();self.link(r)
+        second=self.request(minutes=155);self.checkout(second,self.bid())
+        self.observe(r,"DELAYED",self.now+timedelta(minutes=60))
+        self.assertEqual(self.current(r)["flight_advisory"]["driver_feasibility"],"CONFLICT_OR_ELIGIBILITY")
+        self.action(r,"rider-test","flight-decision",decision="APPLY_LATER_PICKUP")
+        self.assertEqual(self.current(r)["schedule_status"],"CONFLICT")
+        self.bad(409,lambda:self.action(r,"driver-test","ack-pickup"))
+        self.assertEqual(self.current(second)["status"],"ASSIGNED")
+        self.action(r,"review-test","review-recovery",reason="SCHEDULE")
+        self.assertEqual(self.current(r)["status"],"RECOVERY_PENDING")
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+        self.assertEqual(self.current(second)["status"],"ASSIGNED")
+        self.assertNotIn(r["id"],[n.get("ride_id") for n in self.get("driver-test","/notifications")])
+        self.assertIn("BACKUP_SEARCH",self.notice_kinds("rider-test"))
+
+    def test_early_arrival_does_not_move_pickup(self):
+        r=self.inbound();self.link(r)
+        self.observe(r,"LANDED",self.now-timedelta(minutes=10))
+        f=self.current(r)["flight_advisory"]
+        self.assertFalse(f["review_required"])
+        self.assertIsNone(f["proposed_pickup_at"])
+        self.assertEqual(self.current(r)["pickup_at"],r["pickup_at"])
+        self.bad(409,lambda:self.action(r,"rider-test","flight-decision",decision="APPLY_LATER_PICKUP"))
+
+    def test_departure_delay_never_postpones_pickup_and_early_departure_warns(self):
+        r=self.assigned();scheduled=self.now+timedelta(hours=5)
+        self.link(r,120,scheduled)
+        self.observe(r,"DELAYED",scheduled+timedelta(hours=2))
+        self.assertFalse(self.current(r)["flight_advisory"]["review_required"])
+        self.assertEqual(self.current(r)["pickup_at"],r["pickup_at"])
+        self.now+=timedelta(seconds=1)
+        self.observe(r,"SCHEDULED",self.now+timedelta(hours=2))
+        f=self.current(r)["flight_advisory"]
+        self.assertEqual(f["reason"],"CHECKIN_TIME_RISK")
+        self.assertIsNone(f["proposed_pickup_at"])
+        self.action(r,"rider-test","flight-decision",decision="KEEP_PICKUP")
+        self.assertEqual(self.current(r)["pickup_at"],r["pickup_at"])
+
+    def test_cancellation_diversion_unknown_stay_held_until_passenger_decision(self):
+        r=self.inbound();self.link(r)
+        self.observe(r,"CANCELLED")
+        self.now+=timedelta(seconds=1);self.observe(r,"DIVERTED")
+        self.now+=timedelta(seconds=1);self.observe(r,"UNKNOWN")
+        self.now+=timedelta(minutes=75)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        self.assertTrue(self.current(r)["flight_advisory"]["stale"])
+        self.assertTrue(self.current(r)["flight_advisory"]["review_required"])
+        self.bad(409,lambda:self.action(r,"rider-test","issue-pin",identity_matched=True))
+        self.bad(409,lambda:self.action(r,"driver-test","no-show",contact_attempted=True))
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+        self.action(r,"rider-test","flight-decision",decision="KEEP_PICKUP")
+        self.assertFalse(self.current(r)["flight_advisory"]["review_required"])
+        self.action(r,"rider-test","issue-pin",identity_matched=True)
+
+    def test_flight_cancellation_routes_fee_to_disruption_review_no_charge(self):
+        r=self.inbound();self.link(r);self.observe(r,"CANCELLED")
+        self.action(r,"rider-test","cancel")
+        self.assertEqual(self.current(r)["cancellation_fee_status"],"FLIGHT_DISRUPTION_REVIEW_REQUIRED")
+        self.assertEqual(self.payinfo(r)["state"],"VOIDED")
+        self.assertEqual(self.get("rider-test","/notifications"),[])
+
+    def test_flight_observations_validate_identity_permission_and_time(self):
+        r=self.inbound();p=self.link(r);self.register("other-rider","passenger")
+        target=self.now+timedelta(hours=2)
+        good=self.flight_body(r,"DELAYED",target)
+        path=f"/requests/{r['id']}/flight-observation"
+        for who in ("rider-test","driver-test","other-rider"):
+            self.bad(404,lambda:self.post(who,path,good))
+        for wrong in ({"airport":"HOU"},{"flight_ref":"TEST-9999"},{"generation":p["generation"]+1},
+                      {"scheduled_at":(self.now-timedelta(days=2)).isoformat()},
+                      {"observed_at":(self.now-timedelta(minutes=31)).isoformat()},
+                      {"observed_at":(self.now+timedelta(seconds=1)).isoformat()}):
+            self.bad(409,lambda:self.post("review-test",path,{**good,**wrong}))
+        self.bad(400,lambda:self.post("review-test",path,{**good,"status":"DEPARTED"}))
+        self.bad(400,lambda:self.post("review-test",path,{**good,"status":"CANCELLED"}))
+        self.bad(400,lambda:self.post("review-test",path,{**good,"status":"LANDED"}))
+        self.bad(409,lambda:self.action(r,"review-test","flight",observed_at=self.now.isoformat(),ready_at=target.isoformat()))
+        prior=self.post("review-test",path,good)
+        self.market=self.reopen()
+        self.assertEqual(self.post("review-test",path,good),prior)
+        self.bad(409,lambda:self.post("review-test",path,{**good,"status":"SCHEDULED"}))
+        self.bad(409,lambda:self.observe(r,"DELAYED",target))
+        self.assertEqual(self.get("other-rider","/flight-plans"),[])
+        self.bad(404,lambda:self.get("driver-test","/flight-plans"))
+        self.assertNotIn("flight_ref",str(self.get("driver-test","/assignments")))
+
+    def test_stale_recommendation_cannot_apply_and_relink_does_not_bypass_hold(self):
+        r=self.inbound();p=self.link(r)
+        self.observe(r,"DELAYED",self.now+timedelta(hours=3));self.now+=timedelta(minutes=31)
+        self.assertIsNone(self.current(r)["flight_advisory"]["proposed_pickup_at"])
+        self.bad(409,lambda:self.action(r,"rider-test","flight-decision",decision="APPLY_LATER_PICKUP"))
+        newer=self.link(r)
+        self.assertGreater(newer["generation"],p["generation"])
+        self.assertTrue(self.current(r)["flight_advisory"]["review_required"])
+        self.action(r,"rider-test","flight-decision",decision="UNLINK")
+        self.assertNotIn("flight_advisory",self.current(r))
+        p2=self.link(r);self.assertGreater(p2["generation"],newer["generation"])
+        self.assertEqual(self.get("rider-test","/flight-plans")[0]["observation"],None)
+
+    def test_notifications_privacy_reminders_persistence_and_read_state(self):
+        self.approve();r=self.request(minutes=120)
+        invitation=self.get("driver-test","/notifications")[0]
+        self.assertEqual(invitation["kind"],"RIDE_INVITATION")
+        self.assertNotIn("ride_id",invitation)
+        self.bad(404,lambda:self.post("rider-test",f"/notifications/{invitation['id']}/read",{}))
+        self.checkout(r,self.bid())
+        self.assertNotIn("RIDE_INVITATION",self.notice_kinds("driver-test"))
+        self.register("other-rider","passenger")
+        self.assertEqual(self.get("other-rider","/notifications"),[])
+        before=self.get("rider-test","/notifications")
+        self.assertEqual({n["kind"] for n in before},{"BOOKING_CONFIRMED","PICKUP_WITHIN_DAY"})
+        n=next(x for x in before if x["kind"]=="BOOKING_CONFIRMED")
+        read=self.post("rider-test",f"/notifications/{n['id']}/read",{})
+        self.market=self.reopen();self.market.tick()
+        self.assertEqual(self.post("rider-test",f"/notifications/{n['id']}/read",{}),read)
+        self.bad(404,lambda:self.post("driver-test",f"/notifications/{n['id']}/read",{}))
+        self.now+=timedelta(hours=1);self.market.tick();self.market.tick()
+        after=self.get("rider-test","/notifications")
+        self.assertEqual({n["kind"] for n in after},{"BOOKING_CONFIRMED","PICKUP_WITHIN_HOUR"})
+        self.assertEqual(len(after),2)
+        self.assertEqual(next(x for x in after if x["kind"]=="BOOKING_CONFIRMED"),read)
+        self.action(r,"rider-test","cancel")
+        self.assertEqual(self.get("rider-test","/notifications"),[])
+        self.assertEqual(self.get("driver-test","/notifications"),[])
+
+    def test_v4_upgrade_retains_support_and_adds_flight_inbox(self):
+        r=self.assigned();c=self.support(r)
+        with sqlite3.connect(self.path) as db:
+            db.execute("DELETE FROM entities WHERE bucket='_inbox'")
+            db.execute("PRAGMA user_version=4")
+        self.market=self.reopen()
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
+        self.assertEqual(self.get("rider-test","/support-cases"),[c])
+        self.assertIn("BOOKING_CONFIRMED",self.notice_kinds("rider-test"))
+
+    def test_flight_hold_rejects_existing_pin_until_explicit_confirmation(self):
+        r=self.inbound();self.link(r)
+        self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        self.observe(r,"DIVERTED")
+        self.bad(409,lambda:self.action(r,"driver-test","start",pin=pin))
+        self.action(r,"rider-test","flight-decision",decision="KEEP_PICKUP")
+        self.action(r,"driver-test","start",pin=pin)
+        self.action(r,"driver-test","complete")
+        self.assertEqual(self.get("rider-test","/flight-plans"),[])
+        self.assertEqual(self.get("rider-test","/notifications"),[])
+        self.bad(409,lambda:self.action(r,"rider-test","flight-plan",flight_ref="TEST-1",scheduled_at=self.now.isoformat(),buffer_minutes=45))
+
     def test_authenticated_registration_and_isolation(self):
         self.bad(401,lambda:self.get(None,"/requests"))
         self.bad(403,lambda:self.market.dispatch("GET","/requests",("rider-a","passenger"),{}))
@@ -844,7 +1042,7 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
         self.market=self.reopen()
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
         self.assertEqual(self.current(r)["status"],"ASSIGNED")
         self.assertEqual(self.payinfo(r),payment)
         self.assertEqual(self.get("rider-test","/support-cases"),[])
