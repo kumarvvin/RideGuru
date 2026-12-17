@@ -419,3 +419,227 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(p["decision"],"KEEP_CONFIRMED")
         self.assertEqual(p["recommended"]["paid_miles10"],500)
         self.assertGreaterEqual(p["recommended"]["total_return_minutes"],105)
+
+    def renew(self,kind="CLEANLINESS",fixture="VALID_TEST_EVIDENCE",driver="driver-test"):
+        old=self.get(driver,"/eligibility")["renewal"]
+        return self.post(driver,"/eligibility/renewal",{"request_id":self.token(),
+            "expected_version":old["version"] if old else 0,"kind":kind,"fixture":fixture},201)
+
+    def renewal_decision(self,row,decision="APPROVE",driver="driver-test",who="review-test"):
+        return self.post(who,f"/eligibility/{self.actors[driver]}/decision",
+            {"request_id":self.token(),"expected_version":row["version"],"decision":decision})
+
+    def report_and_acknowledge(self,r,category="IDENTITY_MISMATCH"):
+        report=self.post("rider-test",f"/requests/{r['id']}/safety-report",
+                         {"request_id":self.token(),"category":category},201)
+        return self.post("review-test",f"/safety-cases/{report['id']}/decision",
+            {"request_id":self.token(),"expected_version":report["version"],"decision":"ACKNOWLEDGE","reason":"REVIEW_IN_PROGRESS"})
+
+    def restriction(self,case,decision="PLACE",who="review-test"):
+        return self.post(who,f"/safety-restrictions/{case['id']}/decision",{"request_id":self.token(),
+             "expected_version":case["version"],"decision":decision,
+             "reason":"PRECAUTIONARY_REVIEW" if decision=="PLACE" else "REVIEWED_AND_CLEARED"})
+
+    def test_cleanliness_expiry_and_reviewed_renewal_restore_committed_ride(self):
+        self.approve()
+        a=self.get("driver-test","/availability")
+        self.post("driver-test","/availability",{"available":True,"until":(self.now+timedelta(days=3)).isoformat(),
+             "expected_version":a["version"],"request_id":self.token()})
+        r=self.request(minutes=26*60);self.checkout(r,self.bid())
+        original=self.payinfo(r)["amount_cents"]
+        self.now+=timedelta(hours=25)
+        self.login("driver-test");self.login("review-test");self.login("rider-test")
+        self.assertFalse(self.get("driver-test","/availability")["effective"])
+        self.assertIn("CLEANLINESS_CHECK_STALE",self.get("driver-test","/eligibility")["reasons"])
+        self.assertTrue(self.current(r)["driver_eligibility_review"])
+        self.bad(409,lambda:self.action(r,"driver-test","driver-stage",stage="EN_ROUTE"))
+        x=self.renew();self.bad(404,lambda:self.renewal_decision(x,who="driver-test"))
+        self.assertFalse(self.get("driver-test","/availability")["effective"])
+        self.market=self.reopen();self.renewal_decision(x)
+        self.assertTrue(self.get("driver-test","/availability")["effective"])
+        self.assertFalse(self.current(r)["driver_eligibility_review"])
+        self.assertEqual(self.payinfo(r)["amount_cents"],original)
+        self.complete(r)
+
+    def test_renewal_expired_invalid_concurrent_and_document_expiry(self):
+        self.approve()
+        old=self.get("driver-test","/eligibility")
+        x=self.renew(fixture="INVALID_TEST_EVIDENCE")
+        self.bad(409,lambda:self.renew());self.bad(409,lambda:self.renewal_decision(x))
+        self.renewal_decision(x,"REJECT")
+        self.assertEqual(self.get("driver-test","/eligibility")["cleanliness_checked_at"],old["cleanliness_checked_at"])
+        x=self.renew(kind="FULL");self.now+=timedelta(hours=25)
+        self.login("driver-test");self.login("review-test")
+        self.bad(409,lambda:self.renewal_decision(x));self.renewal_decision(x,"REJECT")
+        self.now+=timedelta(days=101);self.login("driver-test");self.login("review-test")
+        self.assertIn("LICENSE_UNTIL",self.get("driver-test","/eligibility")["reasons"])
+        x=self.renew()
+        self.renewal_decision(x)
+        self.assertIn("LICENSE_UNTIL",self.get("driver-test","/eligibility")["reasons"])
+        x=self.renew(kind="FULL");self.renewal_decision(x)
+        self.assertTrue(self.get("driver-test","/eligibility")["eligible_now"])
+        self.bad(409,lambda:self.renewal_decision(x))
+
+    def test_case_hold_appeal_and_replacement_preserve_fare_and_isolation(self):
+        r=self.assigned()
+        self.register("driver-other","driver");self.approve("driver-other")
+        before=self.payinfo(r)
+        case=self.report_and_acknowledge(r)
+        self.assertTrue(self.get("driver-test","/eligibility")["eligible_now"],"Report alone is not a sanction")
+        self.assertEqual(self.get("driver-test","/safety-cases"),[])
+        self.bad(404,lambda:self.restriction(case,who="driver-test"))
+        hold=self.restriction(case)
+        self.assertFalse(self.get("driver-test","/availability")["effective"])
+        self.assertTrue(self.current(r)["driver_eligibility_review"])
+        self.assertEqual(self.current(r)["status"],"ASSIGNED")
+        self.bad(409,lambda:self.action(r,"driver-test","driver-stage",stage="EN_ROUTE"))
+        self.bad(404,lambda:self.action(r,"driver-test","review-recovery",reason="SAFETY"))
+        self.assertEqual(self.get("driver-other","/safety-restrictions"),[])
+        private=self.get("driver-test","/safety-restrictions")[0]
+        self.assertNotIn("ride_id",private);self.assertNotIn("category",private);self.assertNotIn("reporter",private)
+        path=f"/safety-restrictions/{hold['id']}/appeal"
+        b={"request_id":self.token(),"expected_version":private["version"]}
+        self.bad(404,lambda:self.post("driver-other",path,b))
+        first=self.post("driver-test",path,b);self.market=self.reopen()
+        self.assertEqual(self.post("driver-test",path,b),first)
+        self.renewal_decision(self.renew())
+        self.assertFalse(self.get("driver-test","/eligibility")["eligible_now"])
+        self.action(r,"review-test","review-recovery",reason="SAFETY")
+        self.assertEqual(self.current(r)["status"],"RECOVERY_PENDING")
+        self.assertEqual(self.payinfo(r)["amount_cents"],before["amount_cents"])
+        i=self.get("driver-other","/invitations")[0]
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",
+            {"request_id":self.token(),"expected_version":i["expected_version"],"driver_fare_cents":7500})
+        self.assertFalse(self.current(r)["safety_review_required"],"Driver-specific report must not block independently eligible backup")
+        self.assertEqual(self.get("driver-other","/safety-cases"),[])
+        self.assertEqual(self.get("rider-test","/safety-cases")[0]["id"],case["id"])
+        self.assertNotIn("assignment_driver",self.get("rider-test","/safety-cases")[0])
+        self.complete(r,"driver-other")
+        self.assertEqual(self.payinfo(r)["state"],"CAPTURED")
+        self.assertEqual(self.get("driver-other","/wallet")["available_cents"],7500)
+        self.assertEqual(self.get("driver-test","/wallet")["rides"],[])
+        review=self.get("review-test","/safety-cases")[0]
+        self.bad(409,lambda:self.post("review-test",f"/safety-cases/{case['id']}/decision",
+            {"request_id":self.token(),"expected_version":review["version"],"decision":"RESOLVE","reason":"SYNTHETIC_CHECK_COMPLETE"}))
+        self.restriction(review,"LIFT")
+        self.assertTrue(self.get("driver-test","/eligibility")["eligible_now"])
+
+    def test_multiple_holds_and_review_due_no_automatic_unblock(self):
+        r=self.assigned()
+        a=self.restriction(self.report_and_acknowledge(r,"IDENTITY_MISMATCH"))
+        b=self.restriction(self.report_and_acknowledge(r,"HARASSMENT"))
+        self.restriction(a,"LIFT")
+        self.assertFalse(self.get("driver-test","/eligibility")["eligible_now"])
+        self.now+=timedelta(hours=25);self.login("driver-test");self.login("review-test")
+        active=[x for x in self.get("driver-test","/safety-restrictions") if x["status"]=="ACTIVE"]
+        self.assertEqual(len(active),1);self.assertTrue(active[0]["review_due"])
+        self.renewal_decision(self.renew())
+        self.assertFalse(self.get("driver-test","/eligibility")["eligible_now"])
+        self.restriction(b,"LIFT")
+        self.assertTrue(self.get("driver-test","/eligibility")["eligible_now"])
+
+    def test_active_trip_not_reassigned_after_safety_report(self):
+        r=self.assigned();self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        self.action(r,"driver-test","start",pin=pin)
+        self.restriction(self.report_and_acknowledge(r,"UNSAFE_DRIVING"))
+        self.bad(409,lambda:self.action(r,"review-test","review-recovery",reason="SAFETY"))
+        self.action(r,"driver-test","complete")
+        self.assertEqual(self.payinfo(r)["state"],"CAPTURED")
+
+    def test_no_show_disputed_reset_requires_consent_fresh_arrival_and_pin(self):
+        r=self.assigned();self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        old_pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        self.now+=timedelta(minutes=15)
+        self.action(r,"driver-test","no-show",contact_attempted=True)
+        self.assertTrue(self.current(r)["pickup_reset_available"])
+        self.bad(409,lambda:self.action(r,"review-test","review-reset"))
+        self.bad(404,lambda:self.action(r,"driver-test","request-reset"))
+        self.action(r,"rider-test","request-reset")
+        self.market=self.reopen()
+        self.action(r,"review-test","review-reset")
+        self.assertTrue(self.current(r)["coordination_reset_used"])
+        self.assertFalse(self.current(r).get("no_show_reported",False))
+        self.assertEqual(self.current(r)["driver_stage"],"ASSIGNED")
+        self.bad(409,lambda:self.action(r,"driver-test","start",pin=old_pin))
+        self.bad(409,lambda:self.action(r,"rider-test","issue-pin",identity_matched=True))
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        self.action(r,"driver-test","start",pin=pin);self.action(r,"driver-test","complete")
+        self.assertEqual(self.payinfo(r)["state"],"CAPTURED")
+
+    def test_pin_lock_reset_bounded_and_safety_block_cannot_be_overridden(self):
+        r=self.assigned();self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        bad="111111" if pin!="111111" else "222222"
+        for _ in range(5):
+            self.post("driver-test",f"/requests/{r['id']}/start",{"request_id":self.token(),
+                "expected_version":self.current(r)["version"],"pin":bad},409)
+        self.assertEqual(self.current(r)["pin_status"],"LOCKED")
+        self.action(r,"rider-test","request-reset")
+        case=self.report_and_acknowledge(r)
+        self.bad(409,lambda:self.action(r,"review-test","review-reset"))
+        self.post("review-test",f"/safety-cases/{case['id']}/decision",
+            {"request_id":self.token(),"expected_version":case["version"],"decision":"RESOLVE","reason":"SYNTHETIC_CHECK_COMPLETE"})
+        self.action(r,"review-test","review-reset")
+        self.bad(409,lambda:self.action(r,"review-test","review-reset"))
+        self.bad(409,lambda:self.action(r,"rider-test","request-reset"))
+
+    def test_late_review_recovery_keeps_booking_and_requires_new_pickup(self):
+        r=self.assigned();self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        self.now+=timedelta(minutes=31)
+        self.action(r,"driver-test","no-show",contact_attempted=True)
+        self.action(r,"rider-test","request-reset")
+        self.bad(409,lambda:self.action(r,"review-test","review-reset"))
+        self.action(r,"review-test","review-recovery",reason="COORDINATION")
+        self.assertEqual(self.current(r)["recovery_status"],"SUPPORT_REQUIRED")
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+        self.register("driver-other","driver");self.approve("driver-other")
+        self.action(r,"rider-test","pickup",ready_at=(self.now+timedelta(hours=1)).isoformat(),observed_at=self.now.isoformat())
+        i=self.get("driver-other","/invitations")[0]
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",
+            {"request_id":self.token(),"expected_version":i["expected_version"],"driver_fare_cents":7500})
+        self.assertEqual(self.current(r)["status"],"ASSIGNED")
+        self.assertFalse(self.current(r).get("coordination_reset_requested",False))
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+
+    def test_review_reset_never_breaks_next_confirmed_ride(self):
+        r=self.assigned()
+        # Katy outbound duration 60, plus 80 minutes to return to Katy.
+        # First pickup +60, second +205: only 5 minutes of spare time.
+        next_ride=self.request(minutes=205)
+        self.checkout(next_ride,self.bid())
+        self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        self.now+=timedelta(minutes=15)
+        self.action(r,"driver-test","no-show",contact_attempted=True)
+        self.action(r,"rider-test","request-reset")
+        self.bad(409,lambda:self.action(r,"review-test","review-reset"))
+        self.action(r,"review-test","review-recovery",reason="COORDINATION")
+        self.assertEqual(self.current(next_ride)["status"],"ASSIGNED")
+        self.assertEqual(self.payinfo(next_ride)["state"],"AUTHORIZED")
+
+    def test_report_retry_after_replacement_cannot_retarget_restriction(self):
+        r=self.assigned();self.register("driver-other","driver");self.approve("driver-other")
+        path=f"/requests/{r['id']}/safety-report"
+        b={"request_id":self.token(),"category":"IDENTITY_MISMATCH"}
+        case=self.post("rider-test",path,b,201)
+        self.action(r,"review-test","review-recovery",reason="SAFETY")
+        i=self.get("driver-other","/invitations")[0]
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",
+            {"request_id":self.token(),"expected_version":i["expected_version"],"driver_fare_cents":7500})
+        self.market=self.reopen()
+        self.assertEqual(self.post("rider-test",path,b,201),case)
+        c=self.get("review-test","/safety-cases")[0]
+        self.assertEqual(c["assignment_driver"],self.actors["driver-test"])
+        self.assertFalse(self.current(r)["safety_review_required"])
