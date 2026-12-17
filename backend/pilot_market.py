@@ -11,10 +11,11 @@ from . import pilot_accounts as accounts, pilot_finance as finance, community_ex
 from .community_recovery import OPEN
 from .pilot_safety import SafetyContinuity
 from .pilot_support import SupportDesk
+from .pilot_flight import FlightContinuity
 
-PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments")
+PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox")
 
-class PilotMarket(SupportDesk, SafetyContinuity, CommunityMarket):
+class PilotMarket(FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
     def __init__(self,clock):
         super().__init__(clock)
         # No fabricated preapproved actors in authenticated mode.
@@ -274,6 +275,8 @@ class PilotMarket(SupportDesk, SafetyContinuity, CommunityMarket):
         return result
 
     def change_pickup(self,uid,rid,body,flight=False):
+        if flight:
+            raise Problem(409,"Link a test flight and use normalized flight observation")
         result=super().change_pickup(uid,rid,body,flight)
         if self.location_buffer and self._requests[rid].get("pickup_change_pending"):self.location_buffer.clear(rid)
         return result
@@ -371,6 +374,23 @@ class PilotMarket(SupportDesk, SafetyContinuity, CommunityMarket):
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
             return 200,{"status":"LOGGED_OUT"}
+        if path=="/flight-plans" and method=="GET":
+            return 200,self.flight_plans(uid,role)
+        if path=="/notifications" and method=="GET":
+            self._refresh()
+            return 200,self.notices(uid)
+        m=re.fullmatch(r"/notifications/([a-f0-9]{64})/read",path)
+        if m and method=="POST":
+            self._refresh()
+            return 200,self.read_notice(uid,m.group(1),body)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(flight-plan|flight-observation|flight-decision)",path)
+        if m and method=="POST":
+            rid,action=m.groups()
+            self._refresh()
+            if role=="passenger" and action=="flight-plan":return 200,self.link_flight(uid,rid,body)
+            if role=="reviewer" and action=="flight-observation":return 200,self.observe_flight(uid,rid,body)
+            if role=="passenger" and action=="flight-decision":return 200,self.decide_flight(uid,rid,body)
+            raise Problem(404,"Endpoint unavailable")
         if path=="/feedback" and method=="GET":
             return 200,self.feedback_list(uid,role)
         if path=="/support-cases" and method=="GET":
