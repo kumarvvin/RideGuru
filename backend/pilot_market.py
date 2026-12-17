@@ -12,10 +12,11 @@ from .community_recovery import OPEN
 from .pilot_safety import SafetyContinuity
 from .pilot_support import SupportDesk
 from .pilot_flight import FlightContinuity
+from .pilot_return_watch import ReturnWatch
 
-PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox")
+PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches")
 
-class PilotMarket(FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
+class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
     def __init__(self,clock):
         super().__init__(clock)
         # No fabricated preapproved actors in authenticated mode.
@@ -221,6 +222,7 @@ class PilotMarket(FlightContinuity, SupportDesk, SafetyContinuity, CommunityMark
             if r["status"]!="REQUESTED" or rid in self._payments or not o or o["request"]!=rid or o["status"]!="OFFERED" or o["expires_at"]<=self.clock():
                 raise Problem(409,"Offer not eligible for checkout")
             self._active_invite(o["driver"],o["invitation"])
+            if not self._return_offer_valid(o):raise Problem(409,"Return offer no longer fits; choose another offer")
             finance.locked_total(o["pricing"])
             if scenario=="DECLINE_TEST":
                 self._event("TEST_AUTHORIZATION_DECLINED",rid,uid)
@@ -374,6 +376,17 @@ class PilotMarket(FlightContinuity, SupportDesk, SafetyContinuity, CommunityMark
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
             return 200,{"status":"LOGGED_OUT"}
+        if path=="/return-watch" and role=="driver":
+            self._refresh()
+            if method=="GET":return 200,self.watch_view(uid)
+            if method=="POST":return self.save_watch(uid,body)
+        if path=="/return-impact" and role=="reviewer" and method=="GET":
+            self._refresh()
+            return 200,self.return_impact()
+        m=re.fullmatch(r"/invitations/([a-f0-9-]{36})/return-offer",path)
+        if m and role=="driver" and method=="POST":
+            self._refresh()
+            return self.submit_return_offer(uid,m.group(1),body)
         if path=="/flight-plans" and method=="GET":
             return 200,self.flight_plans(uid,role)
         if path=="/notifications" and method=="GET":
