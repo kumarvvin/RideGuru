@@ -73,6 +73,22 @@ def main():
             def action(name,kind,expected=200,**extra):
                 current=call("rider-test","/requests")[0]
                 return call(name,route+kind,{"request_id":rid(),"expected_version":current["version"],**extra},expected)
+            # Synthetic diversion requires an explicit passenger decision and
+            # cannot change confirmed pickup or cancel the authorization.
+            action("rider-test","flight-plan",flight_ref="TEST-208",scheduled_at=(pickup-timedelta(minutes=45)).isoformat(),buffer_minutes=45)
+            plan=call("rider-test","/flight-plans")[0]
+            action("review-test","flight-observation",flight_ref=plan["flight_ref"],airport=plan["airport"],
+                scheduled_at=plan["scheduled_at"],generation=plan["generation"],observed_at=datetime.now(timezone.utc).isoformat(),status="DIVERTED",estimated_at=None)
+            assert call("rider-test","/requests")[0]["pickup_at"]==pickup.isoformat()
+            assert call("rider-test",route+"payment")["state"]=="AUTHORIZED"
+            notice=next(n for n in call("rider-test","/notifications") if n["kind"]=="FLIGHT_REVIEW_REQUIRED")
+            call("driver-test","/notifications/"+notice["id"]+"/read",{},404)
+            read=call("rider-test","/notifications/"+notice["id"]+"/read",{})
+            assert read["read_at"]
+            call("driver-test","/flight-plans",expected=404)
+            action("rider-test","flight-decision",decision="KEEP_PICKUP")
+            assert not call("rider-test","/requests")[0]["flight_advisory"]["review_required"]
+            assert not any(n["kind"]=="FLIGHT_REVIEW_REQUIRED" for n in call("rider-test","/notifications"))
             action("rider-test","rider-stage",stage="BAGGAGE_CLAIM")
             action("driver-test","driver-stage",stage="EN_ROUTE")
             action("driver-test","driver-stage",stage="ARRIVED")
