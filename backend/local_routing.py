@@ -24,6 +24,8 @@ def route_preview(ride,port=None,opener=None):
     fallback={"source":"MODELED_CORRIDOR","origin":origin,"destination":dest,
               "distance_miles10":ride["distance_miles10"],"duration_min":ride["duration_min"],
               "geometry":None,"notice":"Model estimate only; not live routing or traffic."}
+    if ride.get("stop_extra_minutes"):
+        return {**fallback,"notice":"Modeled trip with planned stops; exact stop locations not collected. No road geometry or live traffic."}
     if port is None:return fallback
     if type(port) is not int or not 1<=port<=65535:raise Problem(503,"Invalid local OSRM configuration")
     if origin not in POINTS or dest not in POINTS:raise Problem(409,"Unsupported route centre")
