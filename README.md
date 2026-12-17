@@ -1,4 +1,4 @@
-# RideGuru — AeroRide v0.6
+# RideGuru — AeroRide v0.8 (draft)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
 AeroRide is the rider-facing community project; AeroLoop is the route-optimization engine.
@@ -9,7 +9,7 @@ infrastructure and operating approvals remain unverified.
 
 ## Start with zero cloud cost
 
-Python 3.12, standard library only for the new slice. Windows PowerShell or macOS/Linux:
+Python 3.12, standard library only. Use the [local launch and test guide](docs/LOCAL_TEST_GUIDE.md) for clone instructions, recovery, return matching, availability, restart and reset. From the checkout:
 
 ```powershell
 python community_local.py
@@ -17,7 +17,7 @@ python community_local.py
 
 Open http://127.0.0.1:8081/ in your browser. This server binds only to loopback. The demo header
 selects **fabricated test identities**, not authenticated customers. Never expose it via tunneling
-or a proxy. State resets when the server process stops. No real passenger information, charges, insurance,
+or a proxy. Synthetic state persists by default in .rideguru/community.sqlite3; use only test identities. No real passenger information, charges, insurance,
 identity verification, flight data, permits or commercial bookings are involved.
 
 1. Passenger A: request a Katy → IAH ride with a pickup tomorrow.
@@ -34,7 +34,7 @@ No commission is withheld, and no funds move.
 ## Repeatable verification
 
 ```powershell
-python -m unittest discover -s tests -p test_community_market.py -v
+python -m unittest discover -s tests -p "test_community*.py" -v
 python scripts/community_smoke.py
 python -m compileall -q backend community_local.py
 ```
@@ -45,7 +45,7 @@ Do not treat the old app's synthetic rates/behavior as the new product policy.
 
 ## Roadmap
 
-See [release status](docs/COMMUNITY_RELEASE_V0.6.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
+See [v0.8 release status](docs/COMMUNITY_RELEASE_V0.8.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
 [governance proposal](GOVERNANCE.md) and [public requirements](docs/REQUIREMENTS.md).
 No AWS setup or paid API is necessary for local tests.
 
