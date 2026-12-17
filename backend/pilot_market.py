@@ -10,10 +10,11 @@ from .community_market import CommunityMarket, fields, request_id, get_enum, new
 from . import pilot_accounts as accounts, pilot_finance as finance, community_experience as experience
 from .community_recovery import OPEN
 from .pilot_safety import SafetyContinuity
+from .pilot_support import SupportDesk
 
-PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests")
+PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments")
 
-class PilotMarket(SafetyContinuity, CommunityMarket):
+class PilotMarket(SupportDesk, SafetyContinuity, CommunityMarket):
     def __init__(self,clock):
         super().__init__(clock)
         # No fabricated preapproved actors in authenticated mode.
@@ -370,6 +371,19 @@ class PilotMarket(SafetyContinuity, CommunityMarket):
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
             return 200,{"status":"LOGGED_OUT"}
+        if path=="/feedback" and method=="GET":
+            return 200,self.feedback_list(uid,role)
+        if path=="/support-cases" and method=="GET":
+            return 200,self.support_list(uid,role)
+        if path=="/support-prior-rides" and role=="driver" and method=="GET":
+            return 200,self.prior_support_rides(uid)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(feedback|support)",path)
+        if m and role in ("passenger","driver") and method=="POST":
+            rid,action=m.groups()
+            return self.submit_feedback(uid,role,rid,body) if action=="feedback" else self.open_support(uid,role,rid,body)
+        m=re.fullmatch(r"/support-cases/([a-f0-9-]{36})/(decision|reopen|withdraw|share|respond)",path)
+        if m and method=="POST":
+            return self.support_action(uid,role,*m.groups(),body)
         if path=="/eligibility" and role=="driver" and method=="GET":
             return 200,self.eligibility_status(uid)
         if path=="/eligibility/renewal" and role=="driver" and method=="POST":
