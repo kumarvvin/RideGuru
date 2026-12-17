@@ -1,3 +1,9 @@
+## Governed feature proposal
+Proposal: #
+Proposal revision: 
+
+Replace the placeholders with the GitHub feature issue number and its exact SHA-256 revision shown in the governance intake comment. A qualified independent human must approve scope. A scope approval is not a merge or release approval.
+
 ## Change and requirements
 - Problem and requirement/issue:
 - Expected behavior (before/after):

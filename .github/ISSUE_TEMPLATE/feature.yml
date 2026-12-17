@@ -1,0 +1,68 @@
+name: Feature proposal
+description: Propose an improvement for community governance review.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public issue. Do not include personal data, live ride information, secrets, or vulnerability details. Security disclosures follow SECURITY.md. Automatic triage and AI advice are not approval, funding, or release authorization.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and beneficiaries
+      description: Who needs this and why? Use synthetic examples.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior
+      description: What will change and what is outside scope?
+    validations:
+      required: true
+  - type: dropdown
+    id: domains
+    attributes:
+      label: Affected domains
+      multiple: true
+      options:
+        - Passenger experience
+        - Driver experience
+        - Dispatch and scheduling
+        - Safety and eligibility
+        - Pricing and payments
+        - Privacy and security
+        - Infrastructure and reliability
+        - Governance and finance
+        - Documentation only
+        - Other or uncertain
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: Observable success criteria and test cases.
+    validations:
+      required: true
+  - type: textarea
+    id: failures
+    attributes:
+      label: Failure and safety scenarios
+      description: What happens on failure, cancellation, delays, or outage?
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Data and privacy
+      description: What data is involved? State no data changes if applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: costs
+    attributes:
+      label: Costs and dependencies
+      description: New external API, infrastructure, license, or recurring costs? Specify none if applicable.
+    validations:
+      required: true

@@ -69,3 +69,5 @@ not an enforcement boundary. Do not trust contributor-supplied declarations as p
 This is the bootstrap increment in an existing owner-controlled, synthetic-only repository;
 no independent maintainer approvals are represented. No branch protection has been configured by this increment. No actual model calls,
 production release, external services, real passenger data or cloud spending.
+
+The [governed contribution workflow](CONTRIBUTION_WORKFLOW.md) describes automatic proposal intake, exact-revision scope review, PR linkage and the optional local AI review adapter.

@@ -12,9 +12,9 @@ SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 # First matching rule wins. Unknown paths are high risk, not silently safe.
 RULES = (
-    ((".github/", "governance/", "tests/test_governance.py", "GOVERNANCE.md",
+    ((".github/", "governance/", "tests/test_governance.py", "tests/test_proposal_governance.py", "GOVERNANCE.md",
       "CONTRIBUTING.md", "SECURITY.md", "LICENSE", "LICENSE-HISTORY.md",
-      "docs/AI_DEVELOPMENT_GOVERNANCE.md", "docs/REQUIREMENTS.md",
+      "docs/AI_DEVELOPMENT_GOVERNANCE.md", "docs/CONTRIBUTION_WORKFLOW.md", "docs/REQUIREMENTS.md",
       "docs/DEVELOPMENT_PLAN.md", ".gitignore", "LICENSES/"), "critical", ("governance", "security")),
     (("template.yaml", "scripts/setup_budget.py", "scripts/cloud_smoke.py",
       "requirements", "requirements-dev.txt", "requirements.txt", "pyproject.toml",

@@ -70,3 +70,5 @@ not an incorporated entity or a funded commitment. No real rides are authorized 
 ## AI-enabled development governance
 
 See the [review governance design](docs/AI_DEVELOPMENT_GOVERNANCE.md). The repository has a no-cost, deterministic risk/evidence planner and an advisory PR workflow. AI model integration is future work; no AI agent can approve a merge or deploy.
+
+The [governed contribution workflow](docs/CONTRIBUTION_WORKFLOW.md) describes automatic proposal intake, exact-revision scope review, PR linkage and the optional local AI review adapter.

@@ -1,0 +1,21 @@
+name: Proposal scope verification
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  proposal-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Verify feature scope and revision
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m governance.github_intake check-pr

@@ -1,0 +1,33 @@
+name: Feature proposal intake
+on:
+  issues:
+    types: [opened, edited, reopened, closed]
+  issue_comment:
+    types: [created, edited, deleted]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: feature-proposal-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  proposal-intake:
+    if: >-
+      github.event.issue.pull_request == null &&
+      startsWith(github.event.issue.title, '[Feature]') &&
+      (github.event_name != 'issue_comment' ||
+      (github.event.sender.type != 'Bot' &&
+      (startsWith(github.event.comment.body, '/governance ') ||
+      startsWith(github.event.changes.body.from, '/governance '))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      # issues/issue_comment run the default branch, not contributor branches.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Triage and record scope status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m governance.github_intake intake

@@ -13,3 +13,5 @@ Unsolicited contributions do not guarantee payment. Compensated tasks require tr
 agreements, independent acceptance, lawful classification and approvals under the future adopted charter.
 
 Before submission, read the [AI-enabled development governance policy](docs/AI_DEVELOPMENT_GOVERNANCE.md). Use the PR template to provide evidence; AI findings and local checks never authorize merging or production deployment.
+
+The [governed contribution workflow](docs/CONTRIBUTION_WORKFLOW.md) describes automatic proposal intake, exact-revision scope review, PR linkage and the optional local AI review adapter.
