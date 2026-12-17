@@ -1,4 +1,4 @@
-# Functional completeness register — v0.11 evaluation
+# Functional completeness register — v0.12 evaluation
 
 Evaluation against AeroRide master requirements v5.0, charter v1.0 and pinned
 [Namma Yatri parity register](MOBILITY_REFERENCE_REVIEW.md). This is a code/evidence
@@ -7,9 +7,9 @@ assessment of the local community path, not a production launch checklist.
 **P** = partial, with remaining functionality explicitly listed;
 **N** = not active in the community path. Legacy prototype functions do not count.
 
-| REF | Scope | v0.11 | Working evidence | Missing / next |
+| REF | Scope | v0.12 | Working evidence | Missing / next |
 |---|---|---|---|---|
-| 01 | Search/estimate/confirmation | P | Authenticated local passenger, private request, qualified independent offers, simulated checkout and assignment | live addresses, on-demand, guest booking, more vehicle types |
+| 01 | Search/estimate/confirmation | P | Authenticated local passenger, private request, qualified independent offers, simulated checkout and assignment | live addresses, on-demand, guest booking, actual vehicle verification |
 | 02 | Driver verification | P | local driver account and independent synthetic review, eligibility flags/expiry, cleanliness, capacity, safety hold | actual identity/background checks, renewals, document verification, photos, bank account |
 | 03 | Eligible private offers | S | scoped invitations, independent bid, held anomaly review, concurrent accept | real users, expanded markets, informed choice and accessibility |
 | 04 | Advance booking & schedule | P | versioning, locked price, conflict check, persistent assignment | live distance/traffic, robust rest/working hours, deposits |
@@ -22,8 +22,8 @@ assessment of the local community path, not a production launch checklist.
 | 11 | Identity/PIN | P | sample vehicle and driver label, rider affirmative check, expiring and rate-limited PIN, verified start | real verified identity, vehicle plate/photo, in-person safety, credential security |
 | 12 | SOS/reports/appeals | P | separate private category report, pre-start hold, acknowledgment/resolution; no automatic sanction | real SOS and emergency routing, staffed coverage, evidence, findings and appeal |
 | 13 | Pricing/payments/receipts | P | locked fare, simulated checkout/capture, receipt, balanced refund/payout ledger | provider sandbox, settlement/reconciliation, actual cost/tax and compliant invoices |
-| 14 | Favorite driver/history | P | passenger requests + completed driver history | saved favorite, directed request with opt-in fallback, repeat booking, canceled/released driver history |
-| 15 | Stops/luggage/accessibility | P | seat/luggage fit modeled sedan | taxi/van/SUV, child seat, wheelchair/service animals, extra stops and time |
+| 14 | Favorite driver/history | P | passenger requests, completed driver history, saved driver with consent and explicit fallback, new repeat itinerary | canceled/released driver history, actual identity and contact |
+| 15 | Stops/luggage/accessibility | P | five modeled classes, reviewed synthetic child seat/access equipment, occupied cargo checks, bounded stops/time/distance | actual vehicle/child restraint/accessibility certification, service animal and real stop routing |
 | 16 | Ratings/feedback/masked contact | P | participant safety case and own report history | ordinary ratings, lost item, masked contact, dispute/appeal |
 | 17 | Community governance | N (runtime) | repository proposal/review foundation separate from app | verified members, vote, proposal versions, rotating duty mandates, contribution ledger |
 | 18 | Coverage/insurance/maintenance | P | eligibility flags and availability | real coverage period, evidence, insurer handoff, maintenance logs |
@@ -59,7 +59,8 @@ assessment of the local community path, not a production launch checklist.
    No actual providers, charges or fee-policy decisions.
 3. **v0.11** route-aware return advisory, optional H3, offline OR-Tools benchmark (draft/tested with fallback; actual dependencies/provider not verified).
 4. **v0.12** customer/driver experience: saved/preferred drivers, repeat rides,
-   additional vehicles, access needs, stops, ratings, lost-and-found and support.
+   additional vehicles, modeled access needs and stops (draft/tested).
+   Ordinary ratings, lost-and-found and support workflow move to the next increment.
 5. **v0.13** airport integration abstractions, consented location/ETA, flight
    adapter and notifications; use synthetic or free permitted data until approved.
 6. **v0.14** return efficiency: real route alignment, driver consent, interest,
