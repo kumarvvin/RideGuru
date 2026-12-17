@@ -304,3 +304,118 @@ class PilotTests(unittest.TestCase):
                 return modeled()
         self.bad(404,lambda:self.market.pilot_route_plan(self.tokens["driver-test"],body,Cancels()))
         self.assertEqual(self.current(anchor)["status"],"CANCELLED")
+
+    def experience_request(self, minutes=360, **changes):
+        exp=dict(stops=[],child_seats=0,wheelchair_accessible=False,preferred_driver_id=None,preferred_policy="ANY")
+        exp.update(changes.pop("experience",{}))
+        return {**dict(request_id=self.token(),airport="IAH",zone="Katy",direction="TO_AIRPORT",
+                     pickup_at=(self.now+timedelta(minutes=minutes)).isoformat(),vehicle="SEDAN",seats=2,bags=2,experience=exp),**changes}
+
+    def saved_setup(self):
+        first=self.assigned();self.complete(first)
+        driver=self.actors["driver-test"]
+        self.post("rider-test","/favorites",dict(request_id=self.token(),ride_id=first["id"],save=True))
+        self.post("driver-test","/preference-consent",dict(request_id=self.token(),enabled=True))
+        self.register("driver-other","driver");self.approve("driver-other")
+        return first,driver
+
+    def test_preferred_first_after_expiration_and_opt_out(self):
+        first,driver=self.saved_setup()
+        b=self.experience_request(experience=dict(preferred_driver_id=driver,preferred_policy="PREFERRED_FIRST"))
+        r=self.post("rider-test","/requests",b,201)
+        self.assertNotIn("preferred_driver_id",r)
+        self.assertEqual(len(self.get("driver-test","/invitations")),1)
+        self.assertEqual(self.get("driver-other","/invitations"),[])
+        offer=self.bid()
+        self.assertTrue(self.get("rider-test",f"/requests/{r['id']}/offers")[0]["saved_driver"])
+        self.post("driver-test","/preference-consent",dict(request_id=self.token(),enabled=False))
+        self.assertEqual(self.get("rider-test",f"/requests/{r['id']}/offers"),[])
+        self.bad(409,lambda:self.checkout(r,offer))
+        self.now+=timedelta(minutes=11)
+        self.market.tick()
+        self.assertEqual(len(self.get("driver-other","/invitations")),1)
+        self.assertEqual(self.get("driver-test","/invitations"),[])
+        self.market=self.reopen()
+        self.assertFalse(self.get("rider-test","/favorites")[0]["accepts_preference"])
+        self.assertEqual(self.post("rider-test","/requests",b,201)["id"],r["id"])
+
+    def test_preferred_only_explicit_fallback_and_privacy(self):
+        first,driver=self.saved_setup()
+        self.register("rider-other","passenger")
+        self.bad(404,lambda:self.post("rider-other","/favorites",dict(request_id=self.token(),ride_id=first["id"],save=True)))
+        self.assertEqual(self.get("rider-other","/favorites"),[])
+        self.bad(404,lambda:self.get("driver-test","/favorites"))
+        b=self.experience_request(experience=dict(preferred_driver_id=driver,preferred_policy="PREFERRED_ONLY"))
+        self.bad(400,lambda:self.post("rider-other","/requests",b,201))
+        r=self.post("rider-test","/requests",b,201)
+        self.checkout(r,self.bid())
+        self.action(r,"driver-test","release",reason="VEHICLE_ISSUE")
+        self.assertEqual(self.get("driver-other","/invitations"),[])
+        self.assertEqual(self.current(r)["recovery_status"],"SUPPORT_REQUIRED")
+        self.bad(404,lambda:self.action(r,"rider-other","allow-fallback"))
+        self.action(r,"rider-test","allow-fallback")
+        i=self.get("driver-other","/invitations")[0]
+        self.assertNotIn("preferred_driver_id",i)
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",dict(request_id=self.token(),expected_version=i["expected_version"],driver_fare_cents=i["replacement_driver_fare_cents"]))
+        self.assertEqual(self.current(r)["driver"],self.actors["driver-other"])
+        self.assertEqual(self.current(r)["locked_pricing"]["driver_payout_cents"],7500)
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+
+    def test_repeat_completed_and_no_stale_assignment_or_price(self):
+        first,driver=self.saved_setup()
+        b=dict(request_id=self.token(),pickup_at=(self.now+timedelta(hours=6)).isoformat())
+        path=f"/requests/{first['id']}/repeat"
+        self.register("rider-other","passenger")
+        self.bad(404,lambda:self.post("rider-other",path,b,201))
+        r=self.post("rider-test",path,b,201)
+        self.assertEqual(r["status"],"REQUESTED");self.assertNotEqual(r["id"],first["id"])
+        self.assertNotIn("locked_pricing",r);self.assertNotIn("driver",r)
+        self.market=self.reopen();self.assertEqual(self.post("rider-test",path,b,201)["id"],r["id"])
+        self.bad(409,lambda:self.post("rider-test",path,{**b,"pickup_at":(self.now+timedelta(hours=7)).isoformat()},201))
+        self.bad(409,lambda:self.post("rider-test",f"/requests/{r['id']}/repeat",dict(b,request_id=self.token()),201))
+
+    def test_reviewed_vehicle_equipment_and_stop_allowance(self):
+        self.approve()
+        self.register("driver-xl","driver")
+        o=self.post("driver-xl","/onboarding",dict(request_id=self.token(),fixture="VALID_TEST_DOCUMENTS",vehicle="XL",child_seats=1,wheelchair_accessible=True),201)
+        self.post("review-test",f"/onboarding/{o['driver_id']}/decision",dict(request_id=self.token(),expected_version=o["version"],decision="APPROVE",reason="SYNTHETIC_DOCUMENT_CHECKED"))
+        a=self.get("driver-xl","/availability")
+        self.post("driver-xl","/availability",dict(request_id=self.token(),expected_version=a["version"],available=True,until=(self.now+timedelta(days=1)).isoformat()))
+        b=self.experience_request(vehicle="XL",seats=4,bags=3,experience=dict(child_seats=1,wheelchair_accessible=True,stops=[dict(kind="FOOD",minutes=20),dict(kind="GROCERY",minutes=10)]))
+        self.bad(400,lambda:self.post("rider-test","/requests",dict(b,bags=4),201))
+        self.bad(400,lambda:self.post("rider-test","/requests",dict(b,vehicle="SEDAN"),201))
+        r=self.post("rider-test","/requests",b,201)
+        self.assertEqual((r["duration_min"],r["distance_miles10"]),(110,550))
+        self.assertEqual(self.get("driver-test","/invitations"),[])
+        i=self.get("driver-xl","/invitations")[0]
+        self.assertEqual(i["stops"],b["experience"]["stops"])
+        self.checkout(r,self.bid("driver-xl"))
+        # 60-minute modeled direct trip would fit; added 50 minutes makes it conflict.
+        next_ride=self.experience_request(minutes=450,vehicle="XL",direction="FROM_AIRPORT")
+        self.post("rider-test","/requests",next_ride,201)
+        self.assertEqual(self.get("driver-xl","/invitations"),[])
+        self.assertEqual(self.current(r)["locked_pricing"]["driver_payout_cents"],7500)
+
+    def test_invalid_extensions_and_preference_no_eligibility_bypass(self):
+        self.approve()
+        for bad in [dict(child_seats=True),dict(wheelchair_accessible="true"),dict(stops=[dict(kind="FOOD",minutes=31)]),dict(stops=[dict(kind="MEDICINE",minutes=5)]),dict(preferred_driver_id=self.actors["driver-test"],preferred_policy="PREFERRED_ONLY")]:
+            b=self.experience_request(experience=bad)
+            self.bad(400,lambda:self.post("rider-test","/requests",b,201))
+        b=self.experience_request(experience=dict(child_seats=1))
+        self.post("rider-test","/requests",b,201)
+        self.assertEqual(self.get("driver-test","/invitations"),[])
+
+    def test_stop_distance_and_time_in_return_road_estimate(self):
+        from backend.community_return import plan
+        from backend.return_routing import modeled
+        from backend.community_recovery import TURNAROUND_MIN
+        pickup=self.now+timedelta(hours=1)
+        a=dict(id="a",airport="IAH",zone="Katy",direction="TO_AIRPORT",vehicle="SEDAN",status="ASSIGNED",pickup_at=pickup.isoformat(),
+               duration_min=90,distance_miles10=500,stop_extra_minutes=30,stop_extra_miles10=50,locked_pricing=dict(driver_payout_cents=7500))
+        b=dict(id="b",airport="IAH",zone="Katy",direction="FROM_AIRPORT",vehicle="SEDAN",status="ASSIGNED",
+               pickup_at=(pickup+timedelta(minutes=90+TURNAROUND_MIN+15)).isoformat(),duration_min=90,distance_miles10=500,
+               stop_extra_minutes=30,stop_extra_miles10=50)
+        p=plan(anchor=a,now=self.now,destination="Katy",deadline=self.now+timedelta(hours=8),max_wait=120,min_value=0,cost_rate=45,time_rate=2000,itinerary=[a,b],candidates=[dict(ride=b,certainty="CONFIRMED",payout=7500)],matrix=modeled())
+        self.assertEqual(p["decision"],"KEEP_CONFIRMED")
+        self.assertEqual(p["recommended"]["paid_miles10"],500)
+        self.assertGreaterEqual(p["recommended"]["total_return_minutes"],105)
