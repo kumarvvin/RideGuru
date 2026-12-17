@@ -106,6 +106,7 @@ class RecoveryTests(unittest.TestCase):
     def test_two_distinct_replacements_race(self):
         with patch.dict(DEMO_ACTORS,{"driver-c":("driver-c","driver")}):
             self.market._profiles["driver-c"]=synthetic_profile(self.now)
+            self.market._availability["driver-c"]={"available":True,"until":(self.now+timedelta(days=1)).isoformat(),"version":1}
             a=self.assign(self.create("rider-a","TO_AIRPORT",60))
             self.change(a,"rider-a","driver-a","release",reason="VEHICLE_ISSUE")
             invitations={d:self.invite(d) for d in ("driver-b","driver-c")}
