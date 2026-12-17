@@ -9,9 +9,8 @@ No real passenger data, charge, registration, permit claim, cloud spend or comme
 | 0.6 | Local community quote / bid / review / assignment | Synthetic flow and permissions; HTTP/unit verification |
 | 0.7 | Recovery and scheduling | Driver release before pickup, passenger cancellation, re-offer/backup with locked fare and reason, delayed flight/airport buffer, two-way matching; race/expiry/no-show tests |
 | 0.8 | Persistent state and dispatch | Durable store transactions, scoped indexed invites, consented availability, per-resource authorization, idempotent event/outbox, migration, compensation/cancellation accounting |
-| 0.9 | Community work and governance | Member verification simulation, versioned proposals, one vote, independent task review, funded deliverables, ledger and approvals, mandate expiry, private ballots; no real money |
-| 0.10 | Passenger/driver safety and incident handling | PIN, controlled location/status, duty/fallback workflows, evidence isolation, complaints/appeals, accessibility and coverage loss |
-| 0.11 | Production app foundations | Mobile/operations interfaces, flight/route/payment verification adapter mocks; cloud ownership, IAM/OIDC, staging, budget and security review |
+| 0.9 | Pickup safety and coordination | Expiring PIN, approach/arrival, consented status, safety-case simulation, completed history |
+| 0.10+ | Functional completion, then infrastructure | Follow the [functional completeness register](FUNCTIONAL_COMPLETENESS.md): ledger, rider/driver experience, airport interfaces, efficiency, concierge, governance; evaluate hosting/scale only after functional completeness |
 | Pilot gate | Real operations only after written approval | Operator, permit(s), insurance, staffing, labor classification, tax, pricing/antitrust, provider contracts, security testing, emergency drills, reserve/funding and community ratification |
 
 User input needed only at decision gates: restricted repository access, dedicated AWS account
@@ -20,3 +19,5 @@ Development defaults: Houston airport-only, synthetic data, no unsolicited spend
 API, no public service deployment before safety, governance and operating gates. Current public source is AGPL-3.0-only.
 
 Cross-cutting development control: [AI-enabled development governance](AI_DEVELOPMENT_GOVERNANCE.md) is an advisory foundation, with enforced independent review, evaluated model agents and protected deployment to follow.
+
+Current functional-first sequencing and detailed remaining requirements: [FUNCTIONAL_COMPLETENESS.md](FUNCTIONAL_COMPLETENESS.md). All cloud and commercial pilot decisions are deferred.
