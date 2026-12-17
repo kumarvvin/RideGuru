@@ -1,4 +1,4 @@
-# RideGuru — AeroRide v0.14 (draft)
+# RideGuru — AeroRide v0.15 (draft)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
 RideGuru is the broader community platform; AeroRide is the airport-transfer launch product and AeroLoop the route-optimization engine. General rides are future scope, not enabled.
@@ -10,6 +10,10 @@ infrastructure and operating approvals remain unverified.
 ## Readiness review
 
 See [v0.12 readiness review and v0.12.1 hardening](docs/REVIEW_V0.12_READINESS.md). Local-only pilot; launch and scalable storage remain gated.
+
+## Flight-aware continuity and private reminders
+
+See [v0.15 release notes](docs/COMMUNITY_RELEASE_V0.15.md): opt-in synthetic flight observations, later inbound pickup recommendations, outbound check-in warnings, passenger decisions, flight-disruption no-show protection, and durable in-app booking/recovery reminders. No real airline feed or external push delivery.
 
 ## Private feedback and trip support
 
