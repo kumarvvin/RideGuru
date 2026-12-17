@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import time
+import tempfile
 import urllib.request
 from urllib.error import HTTPError
 from datetime import datetime,timedelta,timezone
@@ -15,8 +16,9 @@ ROOT=Path(__file__).resolve().parents[1]
 def main():
     with socket.socket() as s:
         s.bind(("127.0.0.1",0)); port=s.getsockname()[1]
+    temp=tempfile.TemporaryDirectory()
     proc=subprocess.Popen([sys.executable,"community_local.py"],cwd=ROOT,
-                          env={**os.environ,"AERO_COMMUNITY_PORT":str(port)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                          env={**os.environ,"AERO_COMMUNITY_PORT":str(port),"AERO_COMMUNITY_TICK_SECONDS":"0","AERO_COMMUNITY_DB":str(Path(temp.name)/"smoke.sqlite3")},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     base=f"http://127.0.0.1:{port}"
     def call(actor,path,body=None,expected=200):
         r=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,
@@ -82,7 +84,21 @@ def main():
         assert plan["recommended"]["empty_miles10"]==0 and plan["recommended"]["certainty"]=="HYPOTHETICAL_FARE"
         assert not plan["bookable"] and "pickup_at" not in plan["recommended"]
         assert any(r["id"]==r3["id"] and r["status"]=="REQUESTED" for r in call("rider-b","/requests"))
-        print("PASS: local HTTP booking, privacy, anomalous fare review, release, locked replacement and return advisory")
+        before=call("reviewer","/ops-status")
+        assert before["outbox_pending"]>0
+        cycle=call("reviewer","/dispatch-cycle",{})
+        assert cycle["outbox_delivered"]>0 and cycle["outbox_pending"]==0
+        proc.terminate();proc.wait(timeout=5)
+        proc=subprocess.Popen([sys.executable,"community_local.py"],cwd=ROOT,
+                              env={**os.environ,"AERO_COMMUNITY_PORT":str(port),"AERO_COMMUNITY_TICK_SECONDS":"0","AERO_COMMUNITY_DB":str(Path(temp.name)/"smoke.sqlite3")},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        for _ in range(30):
+            try: call("","/health");break
+            except OSError:time.sleep(.1)
+        else:raise RuntimeError("Restart failed")
+        assert any(r["id"]==rid and r["status"]=="ASSIGNED" for r in call("rider-a","/requests"))
+        assert call("reviewer","/ops-status")["outbox_delivered"]==cycle["outbox_delivered"]
+        print("PASS: HTTP booking, privacy, safety review, replacement, return advisory, durable restart and outbox")
     finally:
         proc.terminate();proc.wait(timeout=5)
+        temp.cleanup()
 if __name__=="__main__":main()
