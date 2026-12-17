@@ -136,7 +136,10 @@ class RecoveryTests(unittest.TestCase):
     def test_running_ride_cannot_release_or_cancel_and_delay(self):
         a,b=self.pair()
         self.now+=timedelta(minutes=60)
-        self.change(a,"rider-a","driver-a","start")
+        self.change(a,"rider-a","driver-a","driver-stage",stage="EN_ROUTE")
+        self.change(a,"rider-a","driver-a","driver-stage",stage="ARRIVED")
+        pin=self.change(a,"rider-a","rider-a","issue-pin",identity_matched=True)["pin"]
+        self.change(a,"rider-a","driver-a","start",pin=pin)
         self.change(a,"rider-a","driver-a","delay",observed_at=self.at(0),estimated_end_at=self.at(105))
         self.assertEqual(self.current(b,"rider-b")["schedule_status"],"CONFLICT")
         self.assert_problem(409,lambda:self.change(a,"rider-a","driver-a","release",reason="SCHEDULE_CONFLICT"))
@@ -146,7 +149,10 @@ class RecoveryTests(unittest.TestCase):
     def test_cancel_and_no_show_no_actual_fee(self):
         a=self.assign(self.create("rider-a","TO_AIRPORT",60))
         self.assert_problem(409,lambda:self.change(a,"rider-a","driver-a","no-show",contact_attempted=True))
-        self.now+=timedelta(minutes=75)
+        self.now+=timedelta(minutes=60)
+        self.change(a,"rider-a","driver-a","driver-stage",stage="EN_ROUTE")
+        self.change(a,"rider-a","driver-a","driver-stage",stage="ARRIVED")
+        self.now+=timedelta(minutes=15)
         self.change(a,"rider-a","driver-a","no-show",contact_attempted=True)
         self.assertTrue(self.current(a)["no_show_reported"])
         result=self.change(a,"rider-a","rider-a","cancel")
