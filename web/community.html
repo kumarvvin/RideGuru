@@ -206,8 +206,33 @@ async function showCases(box,who){
     box.append(c);
   }
 }
+function returnWatchPanel(w){
+  let c=card('Your return watch',w.status.replaceAll('_',' ')+' · modeled routes · no automatic bidding');
+  if(w.enabled){
+    c.append(el('p','Destination: '+w.plan.destination+' · arrival deadline '+new Date(w.plan.deadline).toLocaleString()+' · your chosen fare '+money(w.plan.hypothetical_driver_fare_cents)));
+    if(w.status==='SUSPENDED')c.append(el('p','Review eligibility, commitments, flight changes or airport presence. No new return offers while suspended.','notice'));
+    c.append(button('Stop return watch',async()=>{if(!confirm('Stop watching and withdraw unaccepted return quotes? Confirmed bookings remain.'))return;await api('/return-watch',{request_id:uid(),expected_version:w.version,enabled:false,plan:null});await refresh()}));
+    for(const m of w.matches){
+      let r=card(m.kind.replaceAll('_',' ')+' · '+m.dropoff_zone,'Pickup window '+new Date(m.pickup_window_start).toLocaleString()+'–'+new Date(m.pickup_window_end).toLocaleTimeString());
+      r.append(el('p','Estimated wait '+m.wait_min_range.join('–')+' min · '+(m.empty_miles_converted10/10).toFixed(1)+' mi converted from empty to paid'),
+        el('p','Your fare '+money(m.projected_driver_payout_cents)+' · modeled additional net '+money(m.incremental_net_cents)+' · time-adjusted value '+money(m.incremental_value_cents)));
+      r.append(button('Submit my return offer',async()=>{if(!confirm('Offer your independently chosen fare of '+money(m.projected_driver_payout_cents)+'? Passenger must accept before booking.'))return;await api('/invitations/'+m.invitation_id+'/return-offer',{request_id:uid(),expected_version:w.version});notify('Return offer submitted. Await passenger checkout.');await refresh()}));
+      c.append(r);
+    }
+    if(!w.matches.length)c.append(el('p','No current eligible return opportunity. A match is not guaranteed.','caption'));
+  }else c.append(el('p','Use the return planner below to opt in.','caption'));
+  return c;
+}
+function impactPanel(m){
+  let c=card('Return-ride pilot impact','Synthetic completed pairs only. Offer-time modeled estimates—not realized mileage or earnings.');
+  c.append(el('p','Return offers: '+m.return_offers_created+' · currently open: '+m.currently_open_offers+' · confirmed/completed: '+m.confirmed_or_completed_return_rides+' · completed paired cycles: '+m.completed_paired_cycles),
+    el('p','Modeled empty miles converted to paid: '+(m.modeled_empty_miles_converted10/10).toFixed(1)),
+    el('p','Modeled added physical miles: '+(m.modeled_additional_physical_miles10/10).toFixed(1)),
+    el('p','Modeled incremental driver net '+money(m.modeled_incremental_net_cents)+' · time-adjusted value '+money(m.modeled_incremental_value_cents)));
+  return c;
+}
 function price(p){let n=el('div');n.append(el('div',money(p.total_cents),'money'));let d=el('dl');for(const [key,c] of [['Driver fare / payout',p.driver_payout_cents],['Operating contribution',p.operating_fee_cents],['External fees (placeholder)',p.external_fee_cents],['Processing estimate',p.estimated_processing_cents],['Platform commission',p.commission_cents]]){d.append(el('dt',key),el('dd',money(c)))}n.append(d);return n}
-function returnPlanner(anchors,who){
+function returnPlanner(anchors,who,watch=null){
   let c=el('article',undefined,'card');c.append(el('h3','Plan your return from the airport'),el('p','Private scenario calculator. No guaranteed trips, fare changes, subsidy or automatic assignment.','caption'));
   if(!anchors.length){c.append(el('p','An eligible assigned airport drop-off, or recent completed drop-off, is required.','caption'));return c}
   const grid=el('div',undefined,'grid'),controls={};
@@ -222,7 +247,7 @@ function returnPlanner(anchors,who){
   num('min_value','Minimum additional value (cents)',0,0,100000);
   num('fare','Your hypothetical independent driver fare (cents)',8500,0,100000);
   let presence=el('input');presence.type='checkbox';presence.style.width='auto';field('presence','I am still at the airport (completed drop-off only)',presence);
-  function setAnchor(){let a=anchors.find(x=>x.id===select.value);dest.replaceChildren();for(let z of a.destination_choices){let o=el('option',z);o.value=z;dest.append(o)}dest.value=a.origin_zone;deadline.value=localDate(new Date(new Date(a.estimated_airport_arrival).getTime()+5*3600000).toISOString());presence.checked=false}
+  function setAnchor(){let a=anchors.find(x=>x.id===select.value);dest.replaceChildren();for(let z of a.destination_choices){let o=el('option',z);o.value=z;dest.append(o)}dest.value=a.origin_zone;deadline.value=localDate(new Date(new Date(a.estimated_airport_arrival).getTime()+5*3600000).toISOString());presence.checked=false;presence.disabled=a.status!=='COMPLETED'}
   select.addEventListener('change',setAnchor);setAnchor();c.append(grid);
   const results=el('div');
   function payload(){for(let n of Object.values(controls))if(!n.checkValidity())throw new Error('Check plan inputs');return {anchor_id:select.value,destination:dest.value,deadline:new Date(deadline.value).toISOString(),
@@ -247,7 +272,14 @@ function returnPlanner(anchors,who){
     }
     results.append(el('p',p.notice,'caption'));
   }
-  c.append(button('Compare return options',async()=>{let input=payload(),p=await api('/return-plan',input);if(actor()===who)show(p,input)}),results);return c
+  c.append(button('Compare return options',async()=>{let input=payload(),p=await api('/return-plan',input);if(actor()===who)show(p,input)}));
+  if(pilot&&watch)c.append(button('Watch this route at my chosen fare',async()=>{
+    let plan=payload();
+    if(!confirm('Save this private return watch at '+money(plan.hypothetical_driver_fare_cents)+' driver fare? Matching uses modeled routes. No quote or ride is automatically accepted.'))return;
+    await api('/return-watch',{request_id:uid(),expected_version:watch.version,enabled:true,plan});
+    notify('Return watch saved. You choose whether to submit an offer.');await refresh()
+  }));
+  c.append(results);return c
 }
 function stopGps(){
   if(gpsWatch!==null&&navigator.geolocation)navigator.geolocation.clearWatch(gpsWatch);
@@ -413,7 +445,7 @@ const notificationLabels={
   PICKUP_DUE:'Pickup is due: check readiness', BACKUP_SEARCH:'Booking retained: backup search / support',
   DISPATCH_SUPPORT_REQUIRED:'No confirmed driver: seek support', FLIGHT_REVIEW_REQUIRED:'Flight disruption: passenger review required',
   FLIGHT_DATA_UNAVAILABLE:'No fresh test flight data: confirm manually', FLIGHT_DELAY_ADVISORY:'Flight delay advisory: booking time unchanged',
-  RIDE_INVITATION:'New eligible ride invitation'};
+  RIDE_INVITATION:'New eligible ride invitation', RETURN_MATCH_AVAILABLE:'Return watch: eligible ride opportunity'};
 function inboxPanel(box,notices){
   let c=card('Notifications',notices.filter(n=>!n.read_at).length+' unread · in-app only');
   if(!notices.length)c.append(el('p','No current alerts.','caption'));
@@ -470,7 +502,7 @@ async function refresh(){
       if(!rows.length)box.append(el('p','No ride requests yet.','caption'));
       for(const r of rows){let c=card(r.zone+(r.direction==='TO_AIRPORT'?' → ':' ← ')+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);flightControls(c,r,flightPlans.find(p=>p.ride_id===r.id),'passenger');experienceSummary(c,r);favoriteControls(c,r,favorites);if(r.locked_pricing)c.append(el('p',r.driver?'Driver: '+r.driver:'Confirmed fare retained'),price(r.locked_pricing));if(r.status==='REQUESTED'){let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
         if(!offers.length)c.append(el('p','Waiting for eligible offers.','caption'));
-        for(let o of offers){let v=card(o.driver_label,o.saved_driver?'Independent offer · saved driver':'Independent offer');v.append(price(o.pricing));
+        for(let o of offers){let v=card(o.driver_label,o.offer_kind==='DRIVER_CHOSEN_RETURN'?'Driver-chosen return fare (no guaranteed discount)':o.saved_driver?'Independent offer · saved driver':'Independent offer');v.append(price(o.pricing));
           if(pilot){
             let scenario=selectControl(['APPROVE_TEST','DECLINE_TEST'],'Test checkout scenario');
             v.append(scenario,button('Authorize test payment and book',async()=>{await api('/requests/'+r.id+'/checkout',{offer_id:o.offer_id,request_id:uid(),scenario:scenario.value});notify('Test payment authorized and assignment confirmed.');await refresh()}));
@@ -485,7 +517,7 @@ async function refresh(){
         tripHelp(c,r,feedback,supportCases);box.append(c);
       }
     }else if(pilot?session?.role==='driver':who.startsWith('driver')){
-      by('listTitle').textContent='Scoped invitations and assignments';const canDrive=await pilotDriverPanels(box,who);if(actor()!==who)return;let rows=await api('/invitations'),booked=await api('/assignments'),anchors=await api('/return-anchors'),availability=await api('/availability');if(actor()!==who)return;
+      by('listTitle').textContent='Scoped invitations and assignments';const canDrive=await pilotDriverPanels(box,who);if(actor()!==who)return;let rows=await api('/invitations'),booked=await api('/assignments'),anchors=await api('/return-anchors'),availability=await api('/availability'),watch=pilot?await api('/return-watch'):null;if(actor()!==who)return;
       let av=card('Ride availability',availability.effective?'Available for new invitations until '+new Date(availability.until).toLocaleString():'Not accepting new invitations');
       av.append(el('p','Going offline does not cancel confirmed rides.','caption'));
       if(availability.available&&availability.eligibility_reasons?.length)av.append(el('p','Availability consent is on, but eligibility review blocks new rides.','notice'));
@@ -494,7 +526,7 @@ async function refresh(){
           button('Set available until',async()=>{await api('/availability',{request_id:uid(),expected_version:availability.version,available:true,until:new Date(until.value).toISOString()});await refresh()}),
           button('Go offline',async()=>{await api('/availability',{request_id:uid(),expected_version:availability.version,available:false,until:null});await refresh()}));
       }
-      box.append(av,returnPlanner(anchors,who));
+      box.append(av);if(pilot)box.append(returnWatchPanel(watch));box.append(returnPlanner(anchors,who,watch));
       for(const r of booked){let c=card('Assigned: '+r.zone+' · '+r.airport,new Date(r.pickup_at).toLocaleString());c.append(price(r.locked_pricing));experienceSummary(c,r);rideStatus(c,r);routeControl(c,r);locationControl(c,r);
         if(r.status==='ASSIGNED'){
           if(r.pickup_change_pending)c.append(button('Confirm revised pickup',async()=>{await requestAction(r,'ack-pickup');notify('Pickup confirmed');await refresh()}));
@@ -510,6 +542,7 @@ async function refresh(){
       if(!rows.length)box.append(el('p','No active eligible invitations.','caption'));
       for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');c.id='invite-'+i.invitation_id;experienceSummary(c,i);if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));box.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
     }else{by('listTitle').textContent='Independent offer review';await pilotReviewerPanels(box,who);if(actor()!==who)return;let rows=await api('/reviews');if(actor()!==who)return;if(!rows.length)box.append(el('p','No pending reviews.','caption'));for(let o of rows){let c=card(o.driver_label,'Unusual synthetic fare · manual review');let reason=el('input');reason.placeholder='Record review reason (at least 8 characters)';reason.setAttribute('aria-label','Review reason');c.append(price(o.pricing),reason);for(const decision of ['APPROVE','REJECT'])c.append(button(decision==='APPROVE'?'Approve offer':'Reject offer',async()=>{await api('/reviews/'+o.offer_id+'/decision',{decision,reason:reason.value});notify('Review recorded');await refresh()}));box.append(c)}
+      if(pilot){let impact=await api('/return-impact');if(actor()!==who)return;box.append(impactPanel(impact))}
       let ops=await api('/ops-status');if(actor()!==who)return;
       let system=card('Local dispatch operations',ops.persistence+' · audit events: '+ops.audit_events+' · pending local events: '+(ops.outbox_pending??'n/a')+' · delivered: '+(ops.outbox_delivered??'n/a'));
       system.append(button('Run dispatch cycle',async()=>{let result=await api('/dispatch-cycle',{});notify('Searches retried: '+result.retried+'; mock events delivered: '+(result.local_deliveries??0));await refresh()}));box.append(system);
