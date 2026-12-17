@@ -12,10 +12,10 @@ import sqlite3
 
 from .community_market import CommunityMarket
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
-        "_availability", "_dispatch_state")
+        "_availability", "_dispatch_state", "_journeys", "_cases")
 TUPLE_KEYS = {"_action_keys", "_request_keys", "_bid_keys"}
 
 def encode(value):
@@ -59,6 +59,10 @@ class SQLiteMarket:
                 ):
                     db.execute(statement)
                 self.save(db, CommunityMarket(clock), {}, 0)
+                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 1:
+                # Additive logical buckets use the existing entity table. No old
+                # status implies verification; existing in-progress rides may finish.
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif version != SCHEMA_VERSION:
                 raise RuntimeError("Unsupported market schema; migration required")
