@@ -13,7 +13,7 @@ import re
 from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
-from .schedule import plan
+from .community_recovery import ACTIVE, OPEN, NO_SHOW_GRACE_MIN, conflicts, travel_end
 
 POLICY_VERSION = "community-simulation-v1"
 OPERATING_FEE = 350  # illustrative cost allocation, not approved production fee
@@ -95,7 +95,9 @@ class CommunityMarket:
         self._requests={}
         self._invites={}
         self._offers={}
-        self._schedules={}
+        self._action_keys={}
+        self._released={}
+        self._original_requests={}
         self._request_keys={}
         self._bid_keys={}
         self._profiles={name:synthetic_profile(clock()) for name in ("driver-a","driver-b")}
@@ -107,24 +109,34 @@ class CommunityMarket:
     def _eligible(self, driver, ride):
         return not evaluate(self._profiles.get(driver),ride,self.clock())
 
-    def _schedule(self, driver, rides, remove=()):
-        try:
-            return plan(self._schedules.get(driver,{"id":"schedule#"+driver,"version":0,"reservations":[]}),
-                        rides,remove,self.clock())
-        except ValueError as e:
-            raise Problem(409,"Driver has a conflicting reservation") from e
+    def _driver_rides(self, driver, exclude=None):
+        return [r for r in self._requests.values() if r.get("driver")==driver
+                and r["status"] in ACTIVE and r["id"]!=exclude]
+
+    def _itinerary(self,driver,exclude=None):
+        rides=self._driver_rides(driver,exclude)
+        completed=[r for r in self._requests.values() if r.get("driver")==driver
+                   and r["status"]=="COMPLETED" and self.clock()-dt(r["completed_at"])<timedelta(hours=24)]
+        if completed:
+            rides.append(max(completed,key=lambda r:dt(r["completed_at"])))
+        return rides
 
     def _available(self, driver, ride):
-        if not self._eligible(driver,ride):
+        if driver in self._released.get(ride["id"],set()):
             return False
-        try:
-            self._schedule(driver,[ride])
-            return True
-        except Problem:
+        if not self._eligible(driver,ride) or dt(ride["pickup_at"])<=self.clock():
             return False
+        if any(x.get("pickup_change_pending") or x.get("no_show_reported") for x in self._driver_rides(driver,ride["id"])):
+            return False
+        candidate={**ride,"status":"ASSIGNED"}
+        return not conflicts(self._itinerary(driver,ride["id"])+[candidate],self.clock())
 
     def _invite(self, ride):
         now=self.clock()
+        # A reviewed anomalous fare is approved for its original driver only.
+        # A replacement needs a separate review flow; fail closed in this slice.
+        if ride["status"]=="RECOVERY_PENDING" and ride["locked_pricing"]["driver_payout_cents"]<REVIEW_UNDER:
+            return
         # Real dispatch must use indexed, consented availability and location scope.
         # Synthetic drivers are Houston-local and available unless schedule conflicts.
         for driver in sorted(self._profiles)[:MAX_INVITES]:
@@ -135,7 +147,7 @@ class CommunityMarket:
                                     "active":True}
 
     def _request_view(self, ride):
-        return deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key")})
+        return deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at")})
 
     def create(self, passenger, body):
         fields(body,("request_id","airport","zone","direction","pickup_at","vehicle","seats","bags"))
@@ -156,7 +168,7 @@ class CommunityMarket:
         previous=self._request_keys.get((passenger,key))
         if previous:
             old=self._requests[previous]
-            if any(old[k]!=v for k,v in requested.items()):
+            if self._original_requests[previous]!=requested:
                 raise Problem(409,"request_id reused with different details")
             return self._request_view(old)
         if not self.clock() < pickup <= self.clock()+timedelta(days=30):
@@ -165,6 +177,7 @@ class CommunityMarket:
             raise Problem(409,"Synthetic demo capacity reached; restart")
         ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True}
         self._requests[ride["id"]]=ride
+        self._original_requests[ride["id"]]=deepcopy(requested)
         self._request_keys[(passenger,key)]=ride["id"]
         self._invite(ride)
         self._event("REQUEST_CREATED",ride["id"],passenger)
@@ -175,7 +188,7 @@ class CommunityMarket:
         if not invite or invite["driver"]!=driver:
             raise Problem(404,"Invitation not found")
         ride=self._requests[invite["request"]]
-        if not invite["active"] or invite["expires_at"]<=self.clock() or ride["status"]!="REQUESTED":
+        if not invite["active"] or invite["expires_at"]<=self.clock() or ride["status"] not in OPEN:
             raise Problem(409,"Invitation is no longer available")
         if not self._available(driver,ride):
             raise Problem(409,"Driver not eligible or unavailable")
@@ -193,12 +206,16 @@ class CommunityMarket:
             # Coarse hour, corridor and party needs only. No rider ID, request ID,
             # exact pickup, airport flight, home address, existing bids or demographics.
             start=dt(r["pickup_at"]).replace(minute=0,second=0,microsecond=0)
-            result.append({"invitation_id":iid,"airport":r["airport"],"zone":r["zone"],
+            item={"invitation_id":iid,"airport":r["airport"],"zone":r["zone"],
                            "direction":r["direction"],"pickup_window_start":start.isoformat(),
                            "pickup_window_end":(start+timedelta(hours=1)).isoformat(),
                            "vehicle":r["vehicle"],"seats":r["seats"],"bags":r["bags"],
                            "distance_miles10":r["distance_miles10"],"duration_min":r["duration_min"],
-                           "expires_at":i["expires_at"].isoformat()})
+                           "expires_at":i["expires_at"].isoformat()}
+            if r["status"]=="RECOVERY_PENDING":
+                item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_payout_cents"]
+                item["expected_version"]=r["version"]
+            result.append(item)
         return result
 
     def bid(self,driver,iid,body):
@@ -212,6 +229,8 @@ class CommunityMarket:
                 raise Problem(409,"request_id reused with different offer")
             return self._offer_view(existing)
         i,r=self._active_invite(driver,iid)
+        if r["status"]!="REQUESTED":
+            raise Problem(409,"Replacement invitations accept the locked driver fare; no bidding")
         if any(o["invitation"]==iid and o["status"] in ("OFFERED","REVIEW_REQUIRED") for o in self._offers.values()):
             raise Problem(409,"One active offer per invitation")
         oid=new_id()
@@ -270,14 +289,14 @@ class CommunityMarket:
         if o["status"]!="OFFERED" or o["expires_at"]<=self.clock():
             raise Problem(409,"Offer is not eligible for acceptance")
         self._active_invite(o["driver"],o["invitation"])
-        schedule=self._schedule(o["driver"],[r])
         # Same process lock covers all changes; no external payment is performed.
-        self._schedules[o["driver"]]=schedule
         o["status"]="ACCEPTED"
         r.update(status="ASSIGNED",driver=o["driver"],accepted_offer_id=oid,
-                 locked_pricing=deepcopy(o["pricing"]),version=r["version"]+1)
+                 locked_pricing=deepcopy(o["pricing"]),version=r["version"]+1,
+                 confirmed_pickup_at=r["pickup_at"])
         self._close_market(rid,oid)
         self._event("SYNTHETIC_ASSIGNMENT",rid,uid)
+        self._recheck(o["driver"])
         return self._request_view(r)
 
     def reviews(self):
@@ -299,6 +318,233 @@ class CommunityMarket:
         self._event("OFFER_REVIEW_"+decision,oid,reviewer)
         return self._offer_view(o)
 
+    def _recheck(self, driver):
+        rides=self._driver_rides(driver)
+        found=conflicts(self._itinerary(driver),self.clock())
+        affected={c[k] for c in found for k in ("earlier_id","later_id")}
+        for r in rides:
+            details=[c for c in found if r["id"] in (c["earlier_id"],c["later_id"])]
+            # Other trip IDs must not leak to this passenger or replacement drivers.
+            risk=[{"role":"NEXT" if c["later_id"]==r["id"] else "CURRENT",
+                   "earliest_next_pickup":c["earliest_next_pickup"] if c["later_id"]==r["id"] else None,"reason":c["reason"]} for c in details]
+            if r["id"] in affected:
+                state="CONFLICT"
+            elif not self._eligible(driver,r):
+                state="ELIGIBILITY_REVIEW"
+            elif r["status"]=="ASSIGNED" and dt(r["pickup_at"])<=self.clock():
+                state="PICKUP_DUE"
+            elif r["status"]=="IN_PROGRESS" and travel_end(r,self.clock())<=self.clock():
+                state="ETA_STALE"
+            else:
+                state="FEASIBLE"
+            old=(r.get("schedule_status"),r.get("schedule_conflicts",[]))
+            if old!=(state,risk):
+                r.update(schedule_status=state,schedule_conflicts=risk,version=r["version"]+1)
+                self._event("SCHEDULE_"+state,r["id"],"system")
+
+    def _refresh_recovery(self, ride):
+        if ride["status"]!="RECOVERY_PENDING":
+            return
+        candidates=0
+        for iid,i in list(self._invites.items()):
+            if i["request"]==ride["id"]:
+                try:
+                    self._active_invite(i["driver"],iid)
+                    candidates+=1
+                except Problem:
+                    i["active"]=False
+        recovery="SEARCHING" if candidates else "SUPPORT_REQUIRED"
+        if ride.get("recovery_status")!=recovery:
+            ride.update(recovery_status=recovery,version=ride["version"]+1)
+            self._event("RECOVERY_"+recovery,ride["id"],"system")
+
+    def _refresh(self):
+        for driver in self._profiles:
+            self._recheck(driver)
+        for r in self._requests.values():
+            self._refresh_recovery(r)
+
+    def _receipt(self,r):
+        return {k:r[k] for k in ("id","status","version","pickup_at","recovery_status","schedule_status","cancellation_fee_status") if k in r}
+
+    def _mutate(self,uid,rid,action,body,required,operation):
+        fields(body,("request_id","expected_version",*required))
+        key=(uid,rid,action,request_id(body["request_id"]))
+        prior=self._action_keys.get(key)
+        if prior:
+            if prior[0]!=body:
+                raise Problem(409,"Request ID reused with different action details")
+            return deepcopy(prior[1])
+        if len(self._action_keys)>=2000:
+            raise Problem(409,"Synthetic action capacity reached")
+        r=self._requests.get(rid)
+        if not r:
+            raise Problem(404,"Ride not found")
+        if DEMO_ACTORS[uid][1]=="passenger" and r["passenger"]!=uid:
+            raise Problem(404,"Ride not found")
+        if DEMO_ACTORS[uid][1]=="driver" and not action.startswith("replacement:") and r.get("driver")!=uid:
+            raise Problem(404,"Ride not found")
+        if integer(body["expected_version"],1,1000000,"expected_version")!=r["version"]:
+            raise Problem(409,"Ride changed; refresh and retry")
+        result=operation(r)
+        self._action_keys[key]=(deepcopy(body),deepcopy(result))
+        return result
+
+    def _retire_assignment(self,r,reason,actor):
+        driver=r.pop("driver")
+        self._released.setdefault(r["id"],set()).add(driver)
+        oid=r.pop("accepted_offer_id",None)
+        if oid:
+            self._offers[oid]["status"]="RELEASED"
+        for key in ("schedule_status","schedule_conflicts","estimated_end_at","delay_observed_at","no_show_reported"):
+            r.pop(key,None)
+        r.update(status="RECOVERY_PENDING",recovery_status="SEARCHING",version=r["version"]+1)
+        self._close_market(r["id"])
+        self._event("RELEASE_"+reason,r["id"],actor)
+        self._recheck(driver)
+        self._invite(r)
+        self._refresh_recovery(r)
+
+    def release(self,uid,rid,body):
+        def operation(r):
+            if r.get("driver")!=uid:
+                raise Problem(404,"Ride not found")
+            if r["status"]!="ASSIGNED":
+                raise Problem(409,"Only unstarted assignments may be released")
+            reason=get_enum(body["reason"],("SCHEDULE_CONFLICT","VEHICLE_ISSUE","PERSONAL_EMERGENCY","CANNOT_FULFILL"),"release reason")
+            self._retire_assignment(r,reason,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"release",body,("reason",),operation)
+
+    def replacement(self,uid,iid,body):
+        # Invitation is scoped to one driver. Replay remains a minimal historical receipt.
+        i=self._invites.get(iid)
+        if not i or i["driver"]!=uid:
+            raise Problem(404,"Invitation not found")
+        rid=i["request"]
+        def operation(r):
+            self._active_invite(uid,iid)
+            if r["status"]!="RECOVERY_PENDING":
+                raise Problem(409,"Not a replacement opportunity")
+            if body["driver_fare_cents"]!=r["locked_pricing"]["driver_payout_cents"] or type(body["driver_fare_cents"]) is not int:
+                raise Problem(409,"Replacement must accept the unchanged driver fare")
+            r.update(status="ASSIGNED",driver=uid,recovery_status="REPLACED",version=r["version"]+1,
+                     confirmed_pickup_at=r["pickup_at"],pickup_change_pending=False)
+            self._close_market(rid)
+            self._event("REPLACEMENT_CONFIRMED",rid,uid)
+            self._recheck(uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"replacement:"+iid,body,("driver_fare_cents",),operation)
+
+    def change_pickup(self,uid,rid,body,flight=False):
+        def operation(r):
+            if not flight and r["passenger"]!=uid:
+                raise Problem(404,"Ride not found")
+            if r["status"] not in OPEN|{"ASSIGNED"}:
+                raise Problem(409,"Ride is not eligible for pickup updates")
+            observed=dt(body["observed_at"])
+            if observed>self.clock() or self.clock()-observed>timedelta(minutes=30):
+                raise Problem(409,"Stale or future observation")
+            if r.get("flight_observed_at") and observed<=dt(r["flight_observed_at"]):
+                raise Problem(409,"Out-of-order pickup observation")
+            target=dt(body["ready_at"])
+            if not self.clock()<target<=self.clock()+timedelta(days=30):
+                raise Problem(400,"New pickup must be within the next 30 days")
+            if flight and r["direction"]!="FROM_AIRPORT":
+                raise Problem(409,"Flight readiness applies only to inbound pickups")
+            r["flight_observed_at"]=observed.isoformat()
+            # Early flight arrivals are advisory: do not silently move a commitment earlier.
+            if flight:
+                r["flight_ready_at"]=target.isoformat()
+                target=max(target,dt(r.get("confirmed_pickup_at",r["pickup_at"])))
+            r.update(pickup_at=target.isoformat(),version=r["version"]+1)
+            if r["status"]=="ASSIGNED":
+                r["pickup_change_pending"]=r["pickup_at"]!=r.get("confirmed_pickup_at")
+            if r["status"] in OPEN:
+                self._close_market(rid)
+                self._invite(r)
+                self._refresh_recovery(r)
+            else:
+                self._recheck(r["driver"])
+            self._event("FLIGHT_READINESS_UPDATE" if flight else "PASSENGER_PICKUP_UPDATE",rid,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"flight" if flight else "pickup",body,("observed_at","ready_at"),operation)
+
+    def progress(self,uid,rid,action,body):
+        extra=("estimated_end_at","observed_at") if action=="delay" else (("contact_attempted",) if action=="no-show" else ())
+        def operation(r):
+            if r.get("driver")!=uid:
+                raise Problem(404,"Ride not found")
+            now=self.clock()
+            if action=="ack-pickup":
+                if r["status"]!="ASSIGNED" or not r.get("pickup_change_pending") or not self._eligible(uid,r):
+                    raise Problem(409,"No eligible pickup change to confirm")
+                if conflicts(self._itinerary(uid),now):
+                    raise Problem(409,"Changed itinerary conflicts; release or seek support")
+                r.update(confirmed_pickup_at=r["pickup_at"],pickup_change_pending=False)
+            elif action=="start":
+                if r["status"]!="ASSIGNED" or r.get("pickup_change_pending") or r.get("no_show_reported") or not self._eligible(uid,r):
+                    raise Problem(409,"Ride cannot start")
+                if now<dt(r["pickup_at"]) or any(x["status"]=="IN_PROGRESS" or dt(x["pickup_at"])<dt(r["pickup_at"]) for x in self._driver_rides(uid,rid)):
+                    raise Problem(409,"Pickup not due or another ride is in progress")
+                r.update(status="IN_PROGRESS",started_at=now.isoformat())
+            elif action=="complete":
+                if r["status"]!="IN_PROGRESS":
+                    raise Problem(409,"Only a running ride may complete")
+                r.update(status="COMPLETED",completed_at=now.isoformat())
+                r.pop("schedule_status",None)
+                r.pop("schedule_conflicts",None)
+            elif action=="delay":
+                if r["status"]!="IN_PROGRESS":
+                    raise Problem(409,"Only a running ride may report an updated completion estimate")
+                observed=dt(body["observed_at"])
+                end=dt(body["estimated_end_at"])
+                if observed>now or now-observed>timedelta(minutes=30) or (r.get("delay_observed_at") and observed<=dt(r["delay_observed_at"])):
+                    raise Problem(409,"Stale or out-of-order delay observation")
+                if not now<end<=now+timedelta(hours=24):
+                    raise Problem(400,"Invalid completion estimate")
+                r.update(estimated_end_at=end.isoformat(),delay_observed_at=observed.isoformat())
+            elif action=="no-show":
+                if r["status"]!="ASSIGNED" or now<dt(r["pickup_at"])+timedelta(minutes=NO_SHOW_GRACE_MIN) or body["contact_attempted"] is not True:
+                    raise Problem(409,"No-show report requires elapsed grace and a contact attempt")
+                r["no_show_reported"]=True  # Support review only; no cancellation or fees.
+            r["version"]+=1
+            self._event("TRIP_"+action.upper(),rid,uid)
+            self._recheck(uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,action,body,extra,operation)
+
+    def cancel(self,uid,rid,body):
+        def operation(r):
+            if r["passenger"]!=uid:
+                raise Problem(404,"Ride not found")
+            if r["status"] not in OPEN|{"ASSIGNED"}:
+                raise Problem(409,"Only an unstarted ride may be cancelled")
+            driver=r.pop("driver",None)
+            oid=r.pop("accepted_offer_id",None)
+            if oid:self._offers[oid]["status"]="CANCELLED"
+            self._close_market(rid)
+            fee="NOT_APPLICABLE" if not r.get("locked_pricing") or r["status"]=="RECOVERY_PENDING" or dt(r["pickup_at"])-self.clock()>timedelta(hours=1) else "POLICY_REVIEW_REQUIRED"
+            r.update(status="CANCELLED",cancellation_fee_status=fee,version=r["version"]+1)
+            for key in ("schedule_status","schedule_conflicts","recovery_status"):
+                r.pop(key,None)
+            if driver:self._recheck(driver)
+            self._event("PASSENGER_CANCELLED",rid,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"cancel",body,(),operation)
+
+    def retry_recovery(self,uid,rid,body):
+        def operation(r):
+            if r["status"]!="RECOVERY_PENDING":
+                raise Problem(409,"Ride is not awaiting replacement")
+            self._close_market(rid)
+            self._invite(r)
+            r["version"]+=1
+            self._refresh_recovery(r)
+            self._event("RECOVERY_RETRIED",rid,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"retry",body,(),operation)
+
     def dispatch(self,method,path,actor,body):
         # Intentionally only called from community_local.py, never AWS handler.
         with self._lock:
@@ -307,6 +553,7 @@ class CommunityMarket:
             if not actor or actor[0] not in DEMO_ACTORS or DEMO_ACTORS[actor[0]]!=actor:
                 raise Problem(401,"Synthetic identity required")
             uid,role=actor
+            self._refresh()
             if path=="/requests" and role=="passenger":
                 if method=="POST": return 201,self.create(uid,body)
                 if method=="GET": return 200,[self._request_view(r) for r in self._requests.values() if r["passenger"]==uid]
@@ -314,15 +561,28 @@ class CommunityMarket:
                 return 200,self.invitations(uid)
             if path=="/assignments" and role=="driver" and method=="GET":
                 return 200,[self._request_view(r) for r in self._requests.values()
-                            if r["status"]=="ASSIGNED" and r.get("driver")==uid]
+                            if r["status"] in ACTIVE and r.get("driver")==uid]
             if path=="/reviews" and role=="reviewer" and method=="GET":
                 return 200,self.reviews()
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision)",path)
+            if path=="/recovery-desk" and role=="reviewer" and method=="GET":
+                return 200,[self._request_view(r) for r in self._requests.values()
+                            if r["status"] in OPEN|ACTIVE]
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and role=="passenger":
                     if action=="offers" and method=="GET":return 200,self.passenger_offers(rid,uid)
                     if action=="accept" and method=="POST":return 200,self.accept(rid,uid,body)
+                    if action=="cancel" and method=="POST":return 200,self.cancel(uid,rid,body)
+                    if action=="pickup" and method=="POST":return 200,self.change_pickup(uid,rid,body)
+                if area=="requests" and role=="driver" and method=="POST":
+                    if action=="release": return 200,self.release(uid,rid,body)
+                    if action in ("delay","start","complete","no-show","ack-pickup"):return 200,self.progress(uid,rid,action,body)
+                if area=="requests" and role=="reviewer" and method=="POST":
+                    if action=="flight":return 200,self.change_pickup(uid,rid,body,flight=True)
+                    if action=="retry":return 200,self.retry_recovery(uid,rid,body)
+                if area=="invitations" and role=="driver" and action=="replacement" and method=="POST":
+                    return 200,self.replacement(uid,rid,body)
                 if area=="invitations" and role=="driver" and action=="bid" and method=="POST":
                     return 201,self.bid(uid,rid,body)
                 if area=="reviews" and role=="reviewer" and action=="decision" and method=="POST":
