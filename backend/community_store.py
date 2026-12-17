@@ -168,6 +168,20 @@ class SQLiteMarket:
         if self.mode!="pilot":raise Problem(403,"Pilot requires separate database")
         return self._execute(path,lambda m:m.pilot_dispatch(method,path,token,body))
 
+    def pilot_route_plan(self,token,body,matrix_cache):
+        if self.mode!="pilot":raise Problem(403,"Pilot requires separate database")
+        # First authenticate and validate using existing planner before requesting
+        # fixed centre routing data. Revalidate identity, inventory and schedule
+        # in a fresh transaction after network I/O. Never persist the matrix.
+        self.pilot_dispatch("POST","/return-plan",token,body)
+        matrix=matrix_cache.get()
+        def run(m):
+            actor,_=m.session(token)
+            if actor["role"]!="driver":raise Problem(404,"Endpoint unavailable")
+            m._refresh()
+            return 200,m.return_plan(actor["id"],body,matrix=matrix)
+        return self._execute("/return-plan",run)
+
     def bootstrap_reviewer(self,name,password):
         if self.mode!="pilot":raise Problem(403,"Pilot database required")
         return self._execute("/bootstrap",lambda m:(201,m.create_account(name,password,"reviewer")))[1]
