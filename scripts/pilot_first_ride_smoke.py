@@ -102,6 +102,29 @@ def main():
             new=call("rider-test",route+"repeat",repeat_body,201)
             assert new["id"]!=ride["id"] and new["status"]=="REQUESTED" and new["stops"]==ride["stops"] and "locked_pricing" not in new
             assert call("rider-test",route+"repeat",repeat_body,201)["id"]==new["id"]
+            fbody={"request_id":rid(),"rating":5,"tags":["PUNCTUAL"]}
+            feedback=call("rider-test",route+"feedback",fbody,201)
+            assert call("driver-test","/feedback")==[]
+            call("driver-test",route+"feedback",{"request_id":rid(),"rating":4,"tags":["READY_AT_PICKUP"]},201)
+            assert call("rider-test","/feedback")==[feedback]
+            ordinary=call("rider-test",route+"support",{"request_id":rid(),"kind":"PAYMENT","item_category":None,"share_with_counterpart":False},201)
+            assert call("driver-test","/support-cases")==[]
+            lost=call("rider-test",route+"support",{"request_id":rid(),"kind":"LOST_ITEM","item_category":"BAG","share_with_counterpart":True},201)
+            assert len(call("driver-test","/support-cases"))==1
+            lostpath="/support-cases/"+lost["id"]+"/"
+            response=call("driver-test",lostpath+"respond",{"request_id":rid(),"expected_version":lost["version"],"response":"POSSIBLE_MATCH"})
+            lost=call("rider-test",lostpath+"share",{"request_id":rid(),"expected_version":response["version"],"enabled":False})
+            assert call("driver-test","/support-cases")==[]
+            path="/support-cases/"+ordinary["id"]+"/decision"
+            a=call("review-test",path,{"request_id":rid(),"expected_version":ordinary["version"],"decision":"ACKNOWLEDGE","reason":"REVIEW_IN_PROGRESS"})
+            resolved=call("review-test",path,{"request_id":rid(),"expected_version":a["version"],"decision":"RESOLVE","reason":"REFERRED_TO_FINANCE"})
+            server.terminate();server.wait(timeout=5);server=start();wait_server()
+            assert call("rider-test",route+"feedback",fbody,201)==feedback
+            assert call("driver-test","/support-cases")==[]
+            assert next(c for c in call("rider-test","/support-cases") if c["id"]==ordinary["id"])["resolution"]=="REFERRED_TO_FINANCE"
+            call("rider-test","/support-cases/"+ordinary["id"]+"/reopen",{"request_id":rid(),"expected_version":resolved["version"]})
+            assert call("rider-test",route+"payment")["payout_status"]=="SIMULATED_PAID"
+            print("PASS: completed-trip private feedback, support review/reopen, consented item response/revocation and restart via HTTP")
             print("PASS: reviewed XL equipment, planned stop, saved driver consent, idempotent repeat ride via HTTP")
             print("PASS: authenticated first ride via HTTP, synthetic eligibility, bid, decline/authorize, route, consented location, restart, PIN, capture, receipt, payout and durable balanced journal")
         finally:
