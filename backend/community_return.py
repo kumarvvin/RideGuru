@@ -49,7 +49,7 @@ def matrix_itinerary_conflict(rides,now,matrix):
         origin,dest=location(r)[1],location(r,True)[1]
         leg=matrix.leg(origin,dest)
         if leg is None:return True
-        adjusted.append({**r,"duration_min":max(r["duration_min"],leg[1])})
+        adjusted.append({**r,"duration_min":max(r["duration_min"],leg[1]+r.get("stop_extra_minutes",0))})
     ordered=sorted(adjusted,key=lambda r:(start(r),r["id"]))
     for a,b in zip(ordered,ordered[1:]):
         reposition=matrix.leg(location(a,True)[1],location(b)[1])
@@ -85,7 +85,7 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
     baseline_schedule_drive=total_drive
     airport_end=travel_end(anchor,now)
     if outbound and anchor["status"]!="COMPLETED":
-        airport_end=max(airport_end,start(anchor)+timedelta(minutes=outbound[1]))
+        airport_end=max(airport_end,start(anchor)+timedelta(minutes=outbound[1]+anchor.get("stop_extra_minutes",0)))
     if direct:
         total_miles,total_drive=direct
         baseline_schedule_drive=max(baseline_schedule_drive,total_drive)
@@ -100,7 +100,7 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
     # When completed, driver must declare they remain at airport. No GPS assertion.
     ready=max(now,airport_end)+timedelta(minutes=TURNAROUND_MIN)
     out_min=max(1,ceil((ready-start(anchor)).total_seconds()/60))
-    base_args=dict(cost_rate=cost_rate,time_rate=time_rate,out_miles=outbound[0] if outbound else anchor["distance_miles10"],
+    base_args=dict(cost_rate=cost_rate,time_rate=time_rate,out_miles=outbound[0]+anchor.get("stop_extra_miles10",0) if outbound else anchor["distance_miles10"],
                    out_min=out_min,out_pay=anchor["locked_pricing"]["driver_payout_cents"])
     # A road-aware conflict in existing work is never cured by suggesting another trip.
     current_itinerary=list(itinerary)
@@ -138,6 +138,8 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
                route_leg(airport,destination,ride["zone"]))
         if route is None:continue
         paid,leg_min,empty,remaining=route
+        paid+=ride.get("stop_extra_miles10",0)
+        leg_min+=ride.get("stop_extra_minutes",0)
         if owned:
             low=high=dt(ride["pickup_at"])
         else:
