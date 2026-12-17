@@ -1,4 +1,4 @@
-# RideGuru — AeroRide v0.13 (draft)
+# RideGuru — AeroRide v0.14 (draft)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
 RideGuru is the broader community platform; AeroRide is the airport-transfer launch product and AeroLoop the route-optimization engine. General rides are future scope, not enabled.
@@ -10,6 +10,10 @@ infrastructure and operating approvals remain unverified.
 ## Readiness review
 
 See [v0.12 readiness review and v0.12.1 hardening](docs/REVIEW_V0.12_READINESS.md). Local-only pilot; launch and scalable storage remain gated.
+
+## Private feedback and trip support
+
+See [v0.14 release notes](docs/COMMUNITY_RELEASE_V0.14.md): private two-sided completed-trip feedback; booking, payment and service cases; versioned reviewer decisions and reopen; consent-limited item coordination with no personal contact exchange.
 
 ## Safety continuity and reviewed renewals
 
