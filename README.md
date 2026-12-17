@@ -1,4 +1,4 @@
-# RideGuru — AeroRide v0.8 (draft)
+# RideGuru — AeroRide v0.9 (draft)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
 AeroRide is the rider-facing community project; AeroLoop is the route-optimization engine.
@@ -36,6 +36,7 @@ No commission is withheld, and no funds move.
 ```powershell
 python -m unittest discover -s tests -p "test_community*.py" -v
 python scripts/community_smoke.py
+python scripts/community_journey_smoke.py
 python -m compileall -q backend community_local.py
 ```
 
@@ -45,7 +46,7 @@ Do not treat the old app's synthetic rates/behavior as the new product policy.
 
 ## Roadmap
 
-See [v0.8 release status](docs/COMMUNITY_RELEASE_V0.8.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
+See [v0.9 release status](docs/COMMUNITY_RELEASE_V0.9.md), [functional completeness and backlog](docs/FUNCTIONAL_COMPLETENESS.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
 [governance proposal](GOVERNANCE.md) and [public requirements](docs/REQUIREMENTS.md).
 No AWS setup or paid API is necessary for local tests.
 
