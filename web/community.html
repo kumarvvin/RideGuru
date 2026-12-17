@@ -98,6 +98,83 @@ function safetyControls(c,r){
   c.append(el('p','Safety reports are simulated. If in immediate danger, call 911; this app does not contact emergency services.','notice'),category,
     button('Create private safety report',async()=>{await api('/requests/'+r.id+'/safety-report',{request_id:uid(),category:category.value});notify('Synthetic report recorded; no real responder contacted.');await refresh()}));
 }
+const feedbackTags={passenger:['PUNCTUAL','CLEAN_VEHICLE','COURTEOUS','HELPFUL','SMOOTH_RIDE'],driver:['READY_AT_PICKUP','COURTEOUS','CLEAR_COMMUNICATION']};
+const supportKinds={passenger:['BOOKING','PAYMENT','SERVICE','ACCESSIBILITY','LOST_ITEM'],driver:['BOOKING','PAYMENT','SERVICE','ACCESSIBILITY','FOUND_ITEM']};
+const itemKinds=['LOST_ITEM','FOUND_ITEM'];
+const friendly=x=>x.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
+function tripHelp(c,r,feedback,cases){
+  if(!pilot||!['passenger','driver'].includes(session?.role))return;
+  let role=session.role,d=el('details');d.append(el('summary','Feedback and trip help'));
+  if(r.status==='COMPLETED'){
+    const prior=feedback.find(f=>f.ride_id===r.id);
+    if(prior)d.append(el('p','Your private rating: '+prior.rating+'/5. Submitted.','caption'));
+    else{
+      let rating=selectControl(['5','4','3','2','1'],'Your ride rating (5 is best)'),tags=feedbackTags[role].map(x=>{
+        let l=el('label'),n=el('input');n.type='checkbox';n.style.width='auto';n.value=x;l.append(n,document.createTextNode(' '+friendly(x)));return [l,n]});
+      d.append(el('p','Rate your completed ride. Your rating is not shown to the other participant.','caption'),rating,el('p','Optional: select up to three things that went well.','caption'),...tags.map(x=>x[0]),button('Submit private rating',async()=>{
+        const chosen=tags.filter(x=>x[1].checked).map(x=>x[1].value);if(chosen.length>3)throw new Error('Choose up to three tags.');
+        await api('/requests/'+r.id+'/feedback',{request_id:uid(),rating:Number(rating.value),tags:chosen});notify('Private rating recorded.');await refresh()
+      }));
+    }
+  }
+  const existing=cases.filter(x=>x.ride_id===r.id&&x.access==='REPORTER');
+  let choices=supportKinds[role].filter(x=>(!itemKinds.includes(x)||r.status==='COMPLETED')&&!existing.some(s=>s.kind===x));
+  if(choices.length){
+    let kind=selectControl(choices,'Trip help category'),item=selectControl(['BAG','ELECTRONICS','CLOTHING','TRAVEL_ESSENTIAL','OTHER'],'Lost or found item type');
+    let share=el('input');share.type='checkbox';share.style.width='auto';share.setAttribute('aria-label','Share item category with the other participant');
+    let shareLabel=el('label');shareLabel.append(share,document.createTextNode(' Share only the item category with the other participant (optional)'));
+    let itemPanel=el('div');itemPanel.append(item,shareLabel,el('p','Sharing ends when the case closes, you withdraw it, or seven days pass. No personal contact or handoff arrangements.','caption'));
+    function change(){let show=itemKinds.includes(kind.value);itemPanel.classList.toggle('hidden',!show);if(!show)share.checked=false}
+    kind.addEventListener('change',change);change();
+    d.append(el('p','For ordinary booking, payment or service problems. For danger use the separate safety report; this test app does not contact responders.','caption'),kind,itemPanel,
+      button('Open support case',async()=>{let isItem=itemKinds.includes(kind.value);await api('/requests/'+r.id+'/support',{request_id:uid(),kind:kind.value,item_category:isItem?item.value:null,share_with_counterpart:isItem&&share.checked});notify('Support case opened. See Your support cases.');await refresh()}));
+  }
+  if(existing.length)d.append(el('p','Your existing cases: '+existing.map(x=>friendly(x.kind)+' · '+friendly(x.status)).join('; ')+'. See your support cases below.','caption'));
+  if(r.status==='FORMER_ASSIGNMENT')d.open=true;
+  c.append(d)
+}
+function supportPanel(box,cases,feedback){
+  if(!pilot)return;
+  const reviewer=session?.role==='reviewer';
+  const heading=el('h2',reviewer?'Support desk':'Your support cases');box.append(heading);
+  if(!cases.length)box.append(el('p','No support cases.','caption'));
+  for(const x of cases){
+    let c=card(friendly(x.kind),friendly(x.status)+' · Ride '+x.ride_id.slice(0,8)+' · Case '+x.id.slice(0,8));
+    c.append(el('p','Updated '+new Date(x.updated_at).toLocaleString(),'caption'));
+    if(x.resolution)c.append(el('p','Review outcome: '+friendly(x.resolution),'caption'));
+    if(x.appeal_used)c.append(el('p','Reopen already requested for this case.','caption'));
+    const active=['OPEN','ACKNOWLEDGED','REOPENED'].includes(x.status),item=itemKinds.includes(x.kind);
+    const act=(a,details={})=>api('/support-cases/'+x.id+'/'+a,{request_id:uid(),expected_version:x.version,...details});
+    if(item){
+      c.append(el('p','Item category: '+friendly(x.item_category),'caption'));
+      if(x.response)c.append(el('p',(x.access==='COUNTERPART'?'Your response: ':'Other participant response: ')+friendly(x.response),'caption'));
+      c.append(el('p',x.shared?'Item category shared until '+new Date(x.share_until).toLocaleString():'Item category is private.','caption'));
+      if(x.access==='COUNTERPART'&&active&&x.shared){
+        let answer=selectControl(['POSSIBLE_MATCH','NO_MATCH','UNSURE'],'Item response');
+        c.append(el('p','Only this structured response is shared. Do not arrange a handoff here.','caption'),answer,button('Send item response',async()=>{await act('respond',{response:answer.value});await refresh()}))
+      }
+      if(x.access==='REPORTER'&&active&&(x.shared||new Date(x.share_until)>new Date()))
+        c.append(button(x.shared?'Stop sharing item':'Share item category',async()=>{if(!x.shared&&!window.confirm('Share the item category with the other participant until the case closes or the sharing deadline?'))return;await act('share',{enabled:!x.shared});await refresh()}));
+    }
+    if(x.access==='REVIEWER'){
+      if(['OPEN','REOPENED'].includes(x.status))c.append(button('Acknowledge support case',async()=>{await act('decision',{decision:'ACKNOWLEDGE',reason:'REVIEW_IN_PROGRESS'});await refresh()}));
+      if(x.status==='ACKNOWLEDGED'){
+        const outcomes=item?['ITEM_NOT_LOCATED','EXTERNAL_COORDINATION_REQUIRED','INFORMATION_PROVIDED']:['INFORMATION_PROVIDED','REFERRED_TO_FINANCE','REFERRED_TO_DISPATCH','NO_ACTION_REQUIRED'];
+        let resolution=selectControl(outcomes,'Support resolution reason');c.append(resolution,button('Resolve support case',async()=>{if(!window.confirm('Record a simulated resolution? This does not change payments, assignments or arrange a handoff.'))return;await act('decision',{decision:'RESOLVE',reason:resolution.value});await refresh()}));
+      }
+    }
+    if(x.access==='REPORTER'){
+      if(active)c.append(button('Withdraw case',async()=>{if(!window.confirm('Withdraw this support case? Any item sharing will stop.'))return;await act('withdraw');await refresh()}));
+      if(x.status==='RESOLVED'&&!x.appeal_used)c.append(button('Reopen support case',async()=>{await act('reopen');await refresh()}));
+    }
+    box.append(c);
+  }
+  if(reviewer){
+    let f=el('details');f.append(el('summary','Private trip feedback ('+feedback.length+')'),el('p','Synthetic feedback for service review only; does not affect matching, earnings or eligibility.','caption'));
+    for(let row of feedback)f.append(el('p','Ride '+row.ride_id.slice(0,8)+' · '+friendly(row.author_role)+' · '+row.rating+'/5'+(row.tags.length?' · '+row.tags.map(friendly).join(', '):''),'caption'));
+    box.append(f);
+  }
+}
 async function showCases(box,who){
   let cases=await api('/safety-cases');if(actor()!==who)return;
   const isReviewer=pilot?session?.role==='reviewer':who==='reviewer';
@@ -324,6 +401,8 @@ async function refresh(){
     if(!session){by('listTitle').textContent='Sign in to continue';return;}
   }
   try{
+    let feedback=[],supportCases=[];
+    if(pilot){[feedback,supportCases]=await Promise.all([api('/feedback'),api('/support-cases')]);if(actor()!==who)return;}
     if(pilot?session?.role==='passenger':who.startsWith('rider')){
       by('listTitle').textContent='Your requests';let rows=await api('/requests'),favorites=pilot?await api('/favorites'):[];if(actor()!==who)return;
       if(pilot){let select=by('preferred'),old=select.value;select.replaceChildren();let any=el('option','Any eligible driver');any.value='';select.append(any);for(let f of favorites){let o=el('option',f.driver_id.slice(0,15)+' · '+(f.accepts_preference?'opted in':'not opted in'));o.value=f.driver_id;select.append(o)}if(favorites.some(f=>f.driver_id===old))select.value=old;updateOptionalFields();}
@@ -342,7 +421,7 @@ async function refresh(){
           timeControl(c,r,'Request a different pickup time','pickup',r.pickup_at);
           c.append(button('Cancel unstarted ride',async()=>{if(!window.confirm('Cancel this ride? A confirmed near-pickup cancellation may require fee review; no money is charged in this sandbox.'))return;if(gpsRide===r.id)stopGps();await requestAction(r,'cancel');notify('Ride cancelled. No money charged.');await refresh()}));
         }
-        box.append(c);
+        tripHelp(c,r,feedback,supportCases);box.append(c);
       }
     }else if(pilot?session?.role==='driver':who.startsWith('driver')){
       by('listTitle').textContent='Scoped invitations and assignments';const canDrive=await pilotDriverPanels(box,who);if(actor()!==who)return;let rows=await api('/invitations'),booked=await api('/assignments'),anchors=await api('/return-anchors'),availability=await api('/availability');if(actor()!==who)return;
@@ -364,8 +443,9 @@ async function refresh(){
           timeControl(c,r,'Updated completion estimate','delay',new Date(Date.now()+90*60000).toISOString());
           c.append(button('Complete synthetic ride',async()=>{if(gpsRide===r.id)stopGps();await requestAction(r,'complete');await refresh()}));
         }
-        safetyControls(c,r);box.append(c)}
-      let history=await api('/trip-history');if(actor()!==who)return;if(history.length){box.append(el('h2','Completed ride history'));for(let r of history){let c=card(r.zone+' · '+r.airport,new Date(r.completed_at).toLocaleString());c.append(price(r.locked_pricing));safetyControls(c,r);box.append(c)}}
+        safetyControls(c,r);tripHelp(c,r,feedback,supportCases);box.append(c)}
+      let history=await api('/trip-history');if(actor()!==who)return;if(history.length){box.append(el('h2','Completed ride history'));for(let r of history){let c=card(r.zone+' · '+r.airport,new Date(r.completed_at).toLocaleString());c.append(price(r.locked_pricing));safetyControls(c,r);tripHelp(c,r,feedback,supportCases);box.append(c)}}
+      if(pilot){let prior=await api('/support-prior-rides');if(actor()!==who)return;if(prior.length){let d=el('details');d.append(el('summary','Support for previous assignments ('+prior.length+')'));for(let r of prior){let c=card('Previous assignment '+r.id.slice(0,8),'Private support only; no current ride details.');tripHelp(c,{id:r.id,status:'FORMER_ASSIGNMENT'},feedback,supportCases);d.append(c)}box.append(d)}}
       if(!rows.length)box.append(el('p','No active eligible invitations.','caption'));
       for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');c.id='invite-'+i.invitation_id;experienceSummary(c,i);if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));box.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
     }else{by('listTitle').textContent='Independent offer review';await pilotReviewerPanels(box,who);if(actor()!==who)return;let rows=await api('/reviews');if(actor()!==who)return;if(!rows.length)box.append(el('p','No pending reviews.','caption'));for(let o of rows){let c=card(o.driver_label,'Unusual synthetic fare · manual review');let reason=el('input');reason.placeholder='Record review reason (at least 8 characters)';reason.setAttribute('aria-label','Review reason');c.append(price(o.pricing),reason);for(const decision of ['APPROVE','REJECT'])c.append(button(decision==='APPROVE'?'Approve offer':'Reject offer',async()=>{await api('/reviews/'+o.offer_id+'/decision',{decision,reason:reason.value});notify('Review recorded');await refresh()}));box.append(c)}
@@ -382,6 +462,7 @@ async function refresh(){
         }
         if(r.status==='RECOVERY_PENDING')c.append(button('Retry eligible backup search',async()=>{await requestAction(r,'retry');notify('Recovery search refreshed');await refresh()}));
         box.append(c)}}
+    supportPanel(box,supportCases,feedback);
     await showCases(box,who);
   }catch(e){notify(e.message,true)}
 }
