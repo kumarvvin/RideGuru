@@ -38,6 +38,46 @@ function rideStatus(c,r){
   if(r.cancellation_fee_status)c.append(el('p','Cancellation fee: '+r.cancellation_fee_status+' (no charge in sandbox).','caption'));
 }
 function price(p){let n=el('div');n.append(el('div',money(p.total_cents),'money'));let d=el('dl');for(const [key,c] of [['Driver fare / payout',p.driver_payout_cents],['Operating contribution',p.operating_fee_cents],['External fees (placeholder)',p.external_fee_cents],['Processing estimate',p.estimated_processing_cents],['Platform commission',p.commission_cents]]){d.append(el('dt',key),el('dd',money(c)))}n.append(d);return n}
+function returnPlanner(anchors,who){
+  let c=el('article',undefined,'card');c.append(el('h3','Plan your return from the airport'),el('p','Private scenario calculator. No guaranteed trips, fare changes, subsidy or automatic assignment.','caption'));
+  if(!anchors.length){c.append(el('p','An eligible assigned airport drop-off, or recent completed drop-off, is required.','caption'));return c}
+  const grid=el('div',undefined,'grid'),controls={};
+  function field(key,label,n){n.id='return-'+key;let wrap=el('div'),l=el('label',label);l.htmlFor=n.id;wrap.append(l,n);grid.append(wrap);controls[key]=n;return n}
+  function num(key,label,value,min,max){let n=el('input');n.type='number';n.min=min;n.max=max;n.value=value;n.required=true;return field(key,label,n)}
+  const select=field('anchor','Your outbound ride',el('select')),dest=field('destination','Intended destination',el('select'));
+  for(let a of anchors){let o=el('option',a.origin_zone+' → '+a.airport+' · '+a.status);o.value=a.id;select.append(o)}
+  let deadline=el('input');deadline.type='datetime-local';deadline.required=true;field('deadline','Latest arrival home',deadline);
+  num('max_wait','Maximum wait (minutes)',120,0,180);
+  num('vehicle_cost','Your vehicle cost (cents/mile)',45,0,300);
+  num('time_value','Your time value (cents/hour)',2000,0,30000);
+  num('min_value','Minimum additional value (cents)',0,0,100000);
+  num('fare','Your hypothetical independent driver fare (cents)',8500,0,100000);
+  let presence=el('input');presence.type='checkbox';presence.style.width='auto';field('presence','I am still at the airport (completed drop-off only)',presence);
+  function setAnchor(){let a=anchors.find(x=>x.id===select.value);dest.replaceChildren();for(let z of a.destination_choices){let o=el('option',z);o.value=z;dest.append(o)}dest.value=a.origin_zone;deadline.value=localDate(new Date(new Date(a.estimated_airport_arrival).getTime()+5*3600000).toISOString());presence.checked=false}
+  select.addEventListener('change',setAnchor);setAnchor();c.append(grid);
+  const results=el('div');
+  function payload(){for(let n of Object.values(controls))if(!n.checkValidity())throw new Error('Check plan inputs');return {anchor_id:select.value,destination:dest.value,deadline:new Date(deadline.value).toISOString(),
+    max_wait_min:Number(controls.max_wait.value),vehicle_cost_cents_per_mile:Number(controls.vehicle_cost.value),time_value_cents_per_hour:Number(controls.time_value.value),min_incremental_value_cents:Number(controls.min_value.value),
+    hypothetical_driver_fare_cents:Number(controls.fare.value),at_airport_if_completed:presence.checked}}
+  function show(p,input){
+    results.replaceChildren();results.append(el('p',p.decision.replaceAll('_',' '),'notice'));
+    results.append(el('p','Airport-ready estimate: '+new Date(p.ready_at).toLocaleString()+' · next review '+new Date(p.next_review_at).toLocaleTimeString(),'caption'));
+    for(let o of p.options){let r=card(o.kind.replaceAll('_',' ')+(p.recommended&&p.recommended.kind===o.kind&&p.recommended.invitation_id===o.invitation_id&&p.recommended.assignment_id===o.assignment_id?' · Suggested':''),o.certainty.replaceAll('_',' ')+(o.dropoff_zone?' · '+o.dropoff_zone:''));
+      if(!o.feasible)r.append(el('p','Does not fit your confirmed commitments or deadline.','notice'));
+      if(o.expires_at)r.append(el('p','Invitation expires '+new Date(o.expires_at).toLocaleTimeString(),'caption'));
+      r.append(el('p','Wait '+o.wait_min_range.join('–')+' min · arrive by '+new Date(o.arrive_by).toLocaleString()),el('p','Paid '+(o.paid_miles10/10).toFixed(1)+' mi · empty '+(o.empty_miles10/10).toFixed(1)+' mi · estimated physical '+(o.physical_miles10/10).toFixed(1)+' mi'));
+      r.append(el('p','Projected return payout '+money(o.projected_driver_payout_cents)+' · projected return net '+money(o.projected_return_net_cents)),el('p','Projected whole-cycle net '+money(o.projected_cycle_net_cents)+' · '+money(o.projected_cycle_net_hourly_cents)+'/hour'),el('p','Additional time-adjusted value vs empty return: '+money(o.incremental_value_cents)));
+      if(o.invitation_id&&o.certainty==='HYPOTHETICAL_FARE'&&p.decision==='CONSIDER_RETURN_OFFER'&&p.recommended?.invitation_id===o.invitation_id){
+        r.append(button('Submit my private offer',async()=>{if(actor()!==who)throw new Error('Identity changed');let fresh=await api('/return-plan',input);if(actor()!==who||fresh.decision!=='CONSIDER_RETURN_OFFER'||fresh.recommended?.invitation_id!==o.invitation_id||fresh.recommended?.certainty!=='HYPOTHETICAL_FARE')throw new Error('Opportunity changed; recalculate plan');await api('/invitations/'+o.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:input.hypothetical_driver_fare_cents});notify('Private offer submitted; passenger must accept.');await refresh()}))
+      }else if(o.invitation_id&&o.certainty==='REPLACEMENT_INVITATION'){
+        r.append(button('View scoped replacement invitation',()=>{const target=by('invite-'+o.invitation_id);if(!target)throw new Error('Refresh invitations first');target.scrollIntoView({block:'center'});target.querySelector('button')?.focus()}));
+      }
+      results.append(r);
+    }
+    results.append(el('p',p.notice,'caption'));
+  }
+  c.append(button('Compare return options',async()=>{let input=payload(),p=await api('/return-plan',input);if(actor()===who)show(p,input)}),results);return c
+}
 async function refresh(){
   let who=actor();let box=by('items');box.replaceChildren();by('requestPanel').classList.toggle('hidden',!who.startsWith('rider'));
   try{
@@ -54,7 +94,7 @@ async function refresh(){
         box.append(c);
       }
     }else if(who.startsWith('driver')){
-      by('listTitle').textContent='Scoped invitations and assignments';let rows=await api('/invitations'),booked=await api('/assignments');if(actor()!==who)return;
+      by('listTitle').textContent='Scoped invitations and assignments';let rows=await api('/invitations'),booked=await api('/assignments'),anchors=await api('/return-anchors');if(actor()!==who)return;box.append(returnPlanner(anchors,who));
       for(const r of booked){let c=card('Assigned: '+r.zone+' · '+r.airport,new Date(r.pickup_at).toLocaleString());c.append(price(r.locked_pricing));rideStatus(c,r);
         if(r.status==='ASSIGNED'){
           if(r.pickup_change_pending)c.append(button('Confirm revised pickup',async()=>{await requestAction(r,'ack-pickup');notify('Pickup confirmed');await refresh()}));
@@ -66,7 +106,7 @@ async function refresh(){
         }
         box.append(c)}
       if(!rows.length)box.append(el('p','No active eligible invitations.','caption'));
-      for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));box.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
+      for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');c.id='invite-'+i.invitation_id;if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));box.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
     }else{by('listTitle').textContent='Independent offer review';let rows=await api('/reviews');if(actor()!==who)return;if(!rows.length)box.append(el('p','No pending reviews.','caption'));for(let o of rows){let c=card(o.driver_label,'Unusual synthetic fare · manual review');let reason=el('input');reason.placeholder='Record review reason (at least 8 characters)';reason.setAttribute('aria-label','Review reason');c.append(price(o.pricing),reason);for(const decision of ['APPROVE','REJECT'])c.append(button(decision==='APPROVE'?'Approve offer':'Reject offer',async()=>{await api('/reviews/'+o.offer_id+'/decision',{decision,reason:reason.value});notify('Review recorded');await refresh()}));box.append(c)}
       let desk=await api('/recovery-desk');if(actor()!==who)return;box.append(el('h2','Synthetic recovery desk'));
       for(const r of desk){let c=card(r.zone+' · '+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);
