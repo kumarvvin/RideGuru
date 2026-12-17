@@ -13,8 +13,9 @@ import re
 from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
-from .community_recovery import ACTIVE, OPEN, NO_SHOW_GRACE_MIN, conflicts, travel_end, start
+from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start
 from .community_return import plan as return_advisory
+from . import community_journey as journey
 
 POLICY_VERSION = "community-simulation-v1"
 OPERATING_FEE = 350  # illustrative cost allocation, not approved production fee
@@ -107,6 +108,8 @@ class CommunityMarket:
         self._availability={name:{"available":True,"until":(clock()+timedelta(days=30)).isoformat(),"version":1}
                             for name in self._profiles}
         self._dispatch_state={}
+        self._journeys={}
+        self._cases={}
 
     def _event(self, kind, subject, actor):
         self._events.append({"event_id":new_id(),"type":kind,"subject":subject,"actor":actor,"at":self.clock().isoformat()})
@@ -197,13 +200,24 @@ class CommunityMarket:
                                     "expires_at":min(now+timedelta(minutes=10),dt(ride["pickup_at"])),
                                     "active":True}
 
-    def _request_view(self, ride):
+    def _request_view(self, ride, share_readiness=True):
         result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at")})
         if ride["status"] in OPEN:
             state=self._dispatch_state.get(ride["id"],{"rounds":0})
             active=any(i["request"]==ride["id"] and i["active"] for i in self._invites.values())
             result["dispatch_status"]="SEARCHING" if active else "SUPPORT_REQUIRED" if state["rounds"]>=3 or dt(ride["pickup_at"])<=self.clock() else "AWAITING_RETRY"
             result["dispatch_rounds"]=state["rounds"]
+        if ride["status"] in ("ASSIGNED","IN_PROGRESS"):
+            # Explicitly fabricated pickup identity, never a claim of real verification.
+            driver=ride.get("driver")
+            result["pickup_identity"]={"driver_label":driver,"vehicle_class":ride["vehicle"],
+                                       "sample_plate":"DEMO-"+driver.rsplit("-",1)[-1].upper(),
+                                       "synthetic":True}
+        if ride["status"] in ("ASSIGNED","IN_PROGRESS","COMPLETED"):
+            result.update(journey.state_view(self._journeys.get(ride["id"]),self.clock()))
+            result["safety_review_required"]=self._safety_block(ride["id"])
+            if not share_readiness:
+                result.pop("passenger_stage",None);result.pop("passenger_stage_stale",None)
         return result
 
     def dispatch_cycle(self):
@@ -369,6 +383,7 @@ class CommunityMarket:
         r.update(status="ASSIGNED",driver=o["driver"],accepted_offer_id=oid,
                  locked_pricing=deepcopy(o["pricing"]),version=r["version"]+1,
                  confirmed_pickup_at=r["pickup_at"])
+        self._journeys[rid]=journey.new_journey()
         self._close_market(rid,oid)
         self._event("SYNTHETIC_ASSIGNMENT",rid,uid)
         self._recheck(o["driver"])
@@ -468,6 +483,7 @@ class CommunityMarket:
 
     def _retire_assignment(self,r,reason,actor):
         driver=r.pop("driver")
+        self._journeys.pop(r["id"],None)
         self._released.setdefault(r["id"],set()).add(driver)
         oid=r.pop("accepted_offer_id",None)
         if oid:
@@ -506,6 +522,7 @@ class CommunityMarket:
                 raise Problem(409,"Replacement must accept the unchanged driver fare")
             r.update(status="ASSIGNED",driver=uid,recovery_status="REPLACED",version=r["version"]+1,
                      confirmed_pickup_at=r["pickup_at"],pickup_change_pending=False)
+            self._journeys[rid]=journey.new_journey()
             self._close_market(rid)
             self._event("REPLACEMENT_CONFIRMED",rid,uid)
             self._recheck(uid)
@@ -536,6 +553,7 @@ class CommunityMarket:
             r.update(pickup_at=target.isoformat(),version=r["version"]+1)
             if r["status"]=="ASSIGNED":
                 r["pickup_change_pending"]=r["pickup_at"]!=r.get("confirmed_pickup_at")
+                if r["pickup_change_pending"]:self._reset_pickup_coordination(r)
             if r["status"] in OPEN:
                 self._close_market(rid)
                 self._invite(r)
@@ -546,7 +564,151 @@ class CommunityMarket:
             return self._receipt(r)
         return self._mutate(uid,rid,"flight" if flight else "pickup",body,("observed_at","ready_at"),operation)
 
+    def _journey(self,r):
+        return self._journeys.setdefault(r["id"],journey.new_journey())
+
+    def _safety_block(self,rid):
+        return any(c["ride_id"]==rid and c["status"]!="RESOLVED" and c["category"] in ("IDENTITY_MISMATCH","EMERGENCY","UNSAFE_DRIVING","HARASSMENT")
+                   for c in self._cases.values())
+
+    def _reset_pickup_coordination(self,r):
+        # Reassignment/rescheduling removes old arrival, readiness and PIN.
+        # Keep the failed-attempt and issue budgets on a rescheduled same assignment.
+        j=self._journeys.get(r["id"])
+        if j:
+            self._journeys[r["id"]]={**journey.new_journey(),"attempts":j["attempts"],"issues":j["issues"]}
+            if j.get("pin_issued_at"):self._journeys[r["id"]]["pin_issued_at"]=j["pin_issued_at"]
+
+    def rider_stage(self,uid,rid,body):
+        def operation(r):
+            if r["status"]!="ASSIGNED":raise Problem(409,"Readiness sharing requires a current assignment")
+            stage=get_enum(body["stage"],(*journey.RIDER_STAGES[r["direction"]],"HIDDEN"),"passenger stage")
+            j=self._journey(r)
+            if stage=="HIDDEN":
+                j.pop("passenger_stage",None);j.pop("passenger_stage_at",None)
+            else:j.update(passenger_stage=stage,passenger_stage_at=self.clock().isoformat())
+            r["version"]+=1
+            self._event("RIDER_READINESS_CHANGED",rid,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"rider-stage",body,("stage",),operation)
+
+    def driver_stage(self,uid,rid,body):
+        def operation(r):
+            if not self._eligible(uid,r):raise Problem(409,"Driver eligibility review required")
+            now=self.clock();j=self._journey(r)
+            stage=get_enum(body["stage"],("EN_ROUTE","ARRIVED"),"driver stage")
+            if any(x["status"]=="IN_PROGRESS" for x in self._driver_rides(uid,rid)):
+                raise Problem(409,"Another ride is still in progress")
+            journey.assert_can_arrive(r,now,j,stage)
+            if stage=="ARRIVED" and not j.get("arrived_at"):j["arrived_at"]=now.isoformat()
+            j.update(driver_stage=stage,driver_stage_at=now.isoformat())
+            r["version"]+=1
+            self._event("DRIVER_"+stage,rid,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"driver-stage",body,("stage",),operation)
+
+    def issue_pin(self,uid,rid,body):
+        r=self.owner(rid,uid)
+        if r["status"]!="ASSIGNED":raise Problem(409,"PIN requires a current assignment")
+        generated=[]
+        def operation(r):
+            if body["identity_matched"] is not True:raise Problem(409,"Confirm the assigned driver and vehicle before issuing PIN")
+            if r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or not self._eligible(r["driver"],r):
+                raise Problem(409,"Pickup requires review before verification")
+            code=journey.issue(self._journey(r),self.clock())
+            generated.append(code)
+            r["version"]+=1
+            self._event("PICKUP_PIN_ISSUED",rid,uid)
+            return self._receipt(r)
+        result=self._mutate(uid,rid,"issue-pin",body,("identity_matched",),operation)
+        # A retry returns receipt only, never a stored PIN; reissue after cooldown if lost.
+        return {**result,"pin":generated[0] if generated else None}
+
+    def start_verified(self,uid,rid,body):
+        fields(body,("request_id","expected_version","pin"))
+        request_id(body["request_id"])
+        code=body["pin"]
+        if not isinstance(code,str) or not re.fullmatch(r"[0-9]{6}",code):
+            raise Problem(400,"Enter a six-digit pickup PIN")
+        r=self._requests.get(rid)
+        if not r or r.get("driver")!=uid:raise Problem(404,"Ride not found")
+        # Never persist raw PIN (including in idempotency payload/audit).
+        # Replayed request_id returns original decision, regardless of newly supplied code.
+        safe={k:v for k,v in body.items() if k!="pin"}
+        def operation(r):
+            now=self.clock()
+            if r["status"]!="ASSIGNED" or r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or not self._eligible(uid,r):
+                raise Problem(409,"Ride cannot start; resolve assignment or safety review first")
+            if now<dt(r["pickup_at"]) or any(x["status"]=="IN_PROGRESS" or dt(x["pickup_at"])<dt(r["pickup_at"]) for x in self._driver_rides(uid,rid)):
+                raise Problem(409,"Pickup not due or another ride is in progress")
+            j=self._journey(r)
+            if not journey.verify(j,now,code):
+                r["version"]+=1
+                self._event("PICKUP_PIN_REJECTED",rid,uid)
+                return {**self._receipt(r),"verification":"REJECTED","error":"Incorrect PIN; support required after five failed attempts"}
+            r.update(status="IN_PROGRESS",started_at=now.isoformat(),version=r["version"]+1)
+            self._event("TRIP_START_VERIFIED",rid,uid)
+            self._recheck(uid)
+            return {**self._receipt(r),"verification":"VERIFIED"}
+        result=self._mutate(uid,rid,"verified-start",safe,(),operation)
+        # An unsuccessful PIN attempt must still commit its counter + audit.
+        return (409 if result["verification"]=="REJECTED" else 200),result
+
+    def safety_report(self,uid,role,rid,body):
+        fields(body,("request_id","category"))
+        key=(uid,rid,"safety-report",request_id(body["request_id"]))
+        r=self._requests.get(rid)
+        if not r or (role=="passenger" and r["passenger"]!=uid) or (role=="driver" and r.get("driver")!=uid):
+            raise Problem(404,"Ride not found")
+        prior=self._action_keys.get(key)
+        if prior:
+            if prior[0]!=body:raise Problem(409,"Request ID reused")
+            return deepcopy(prior[1])
+        if len(self._cases)>=300 or len(self._action_keys)>=2000:raise Problem(409,"Synthetic case capacity reached")
+        category=get_enum(body["category"],("IDENTITY_MISMATCH","UNSAFE_DRIVING","HARASSMENT","EMERGENCY","OTHER"),"safety category")
+        if any(c["ride_id"]==rid and c["reporter"]==uid and c["category"]==category and c["status"]!="RESOLVED" for c in self._cases.values()):
+            raise Problem(409,"Existing open report for this category")
+        cid=new_id()
+        case={"id":cid,"ride_id":rid,"reporter":uid,"reporter_role":role,"category":category,
+              "status":"OPEN","created_at":self.clock().isoformat(),"version":1,"synthetic":True}
+        self._cases[cid]=case
+        if category!="OTHER" and r["status"]=="ASSIGNED":
+            journey.clear_pin(self._journey(r))
+            r["version"]+=1
+        self._event("SAFETY_CASE_REPORTED",cid,uid)
+        result=self._case_view(case)
+        self._action_keys[key]=(deepcopy(body),deepcopy(result))
+        return result
+
+    def _case_view(self,c):
+        return deepcopy({k:v for k,v in c.items() if k!="reporter"})
+
+    def case_list(self,uid,role):
+        return [self._case_view(c) for c in self._cases.values() if role=="reviewer" or c["reporter"]==uid]
+
+    def case_decision(self,uid,cid,body):
+        fields(body,("request_id","expected_version","decision","reason"))
+        key=(uid,cid,"case-decision",request_id(body["request_id"]))
+        prior=self._action_keys.get(key)
+        if prior:
+            if prior[0]!=body:raise Problem(409,"Request ID reused")
+            return deepcopy(prior[1])
+        if len(self._action_keys)>=2000:raise Problem(409,"Synthetic action capacity reached")
+        c=self._cases.get(cid)
+        if not c:raise Problem(404,"Case not found")
+        if integer(body["expected_version"],1,1000000,"expected_version")!=c["version"]:raise Problem(409,"Case changed; refresh")
+        decision=get_enum(body["decision"],("ACKNOWLEDGE","RESOLVE"),"case decision")
+        reason=get_enum(body["reason"],("REVIEW_IN_PROGRESS","SYNTHETIC_CHECK_COMPLETE","DUPLICATE","REFERRED_TO_SUPPORT"),"reason")
+        if (decision=="ACKNOWLEDGE" and (c["status"]!="OPEN" or reason not in ("REVIEW_IN_PROGRESS","REFERRED_TO_SUPPORT"))) or (decision=="RESOLVE" and (c["status"]!="ACKNOWLEDGED" or reason not in ("SYNTHETIC_CHECK_COMPLETE","DUPLICATE"))):
+            raise Problem(409,"Invalid incident review transition")
+        c.update(status="ACKNOWLEDGED" if decision=="ACKNOWLEDGE" else "RESOLVED",reason=reason,version=c["version"]+1,updated_at=self.clock().isoformat())
+        self._event("SAFETY_CASE_"+decision,cid,uid)
+        result=self._case_view(c)
+        self._action_keys[key]=(deepcopy(body),deepcopy(result))
+        return result
+
     def progress(self,uid,rid,action,body):
+        if action not in ("delay","complete","no-show","ack-pickup"):raise Problem(404,"Unknown progress action")
         extra=("estimated_end_at","observed_at") if action=="delay" else (("contact_attempted",) if action=="no-show" else ())
         def operation(r):
             if r.get("driver")!=uid:
@@ -558,16 +720,13 @@ class CommunityMarket:
                 if conflicts(self._itinerary(uid),now):
                     raise Problem(409,"Changed itinerary conflicts; release or seek support")
                 r.update(confirmed_pickup_at=r["pickup_at"],pickup_change_pending=False)
-            elif action=="start":
-                if r["status"]!="ASSIGNED" or r.get("pickup_change_pending") or r.get("no_show_reported") or not self._eligible(uid,r):
-                    raise Problem(409,"Ride cannot start")
-                if now<dt(r["pickup_at"]) or any(x["status"]=="IN_PROGRESS" or dt(x["pickup_at"])<dt(r["pickup_at"]) for x in self._driver_rides(uid,rid)):
-                    raise Problem(409,"Pickup not due or another ride is in progress")
-                r.update(status="IN_PROGRESS",started_at=now.isoformat())
             elif action=="complete":
                 if r["status"]!="IN_PROGRESS":
                     raise Problem(409,"Only a running ride may complete")
                 r.update(status="COMPLETED",completed_at=now.isoformat())
+                j=self._journey(r);journey.clear_pin(j)
+                j.update(driver_stage="COMPLETED",driver_stage_at=now.isoformat())
+                j.pop("passenger_stage",None);j.pop("passenger_stage_at",None)
                 r.pop("schedule_status",None)
                 r.pop("schedule_conflicts",None)
             elif action=="delay":
@@ -581,8 +740,8 @@ class CommunityMarket:
                     raise Problem(400,"Invalid completion estimate")
                 r.update(estimated_end_at=end.isoformat(),delay_observed_at=observed.isoformat())
             elif action=="no-show":
-                if r["status"]!="ASSIGNED" or now<dt(r["pickup_at"])+timedelta(minutes=NO_SHOW_GRACE_MIN) or body["contact_attempted"] is not True:
-                    raise Problem(409,"No-show report requires elapsed grace and a contact attempt")
+                journey.assert_no_show(self._journey(r),r,now,body["contact_attempted"])
+                journey.clear_pin(self._journey(r))
                 r["no_show_reported"]=True  # Support review only; no cancellation or fees.
             r["version"]+=1
             self._event("TRIP_"+action.upper(),rid,uid)
@@ -597,6 +756,7 @@ class CommunityMarket:
             if r["status"] not in OPEN|{"ASSIGNED"}:
                 raise Problem(409,"Only an unstarted ride may be cancelled")
             driver=r.pop("driver",None)
+            self._journeys.pop(rid,None)
             oid=r.pop("accepted_offer_id",None)
             if oid:self._offers[oid]["status"]="CANCELLED"
             self._close_market(rid)
@@ -706,6 +866,13 @@ class CommunityMarket:
                 raise Problem(401,"Synthetic identity required")
             uid,role=actor
             self._refresh()
+            if path=="/safety-cases" and method=="GET":
+                return 200,self.case_list(uid,role)
+            if path=="/trip-history" and role=="driver" and method=="GET":
+                return 200,[self._request_view(r) for r in self._requests.values() if r.get("driver")==uid and r["status"]=="COMPLETED"]
+            case_match=re.fullmatch(r"/safety-cases/([a-f0-9-]{36})/decision",path)
+            if case_match and role=="reviewer" and method=="POST":
+                return 200,self.case_decision(uid,case_match.group(1),body)
             if path=="/availability" and role=="driver":
                 if method=="GET":return 200,self.availability(uid)
                 if method=="POST":return 200,self.availability(uid,body)
@@ -729,19 +896,25 @@ class CommunityMarket:
             if path=="/reviews" and role=="reviewer" and method=="GET":
                 return 200,self.reviews()
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
-                return 200,[self._request_view(r) for r in self._requests.values()
+                return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report)",path)
             if match:
                 area,rid,action=match.groups()
+                if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
+                    return 201,self.safety_report(uid,role,rid,body)
                 if area=="requests" and role=="passenger":
                     if action=="offers" and method=="GET":return 200,self.passenger_offers(rid,uid)
                     if action=="accept" and method=="POST":return 200,self.accept(rid,uid,body)
                     if action=="cancel" and method=="POST":return 200,self.cancel(uid,rid,body)
                     if action=="pickup" and method=="POST":return 200,self.change_pickup(uid,rid,body)
+                    if action=="rider-stage" and method=="POST":return 200,self.rider_stage(uid,rid,body)
+                    if action=="issue-pin" and method=="POST":return 200,self.issue_pin(uid,rid,body)
                 if area=="requests" and role=="driver" and method=="POST":
                     if action=="release": return 200,self.release(uid,rid,body)
-                    if action in ("delay","start","complete","no-show","ack-pickup"):return 200,self.progress(uid,rid,action,body)
+                    if action=="start":return self.start_verified(uid,rid,body)
+                    if action=="driver-stage":return 200,self.driver_stage(uid,rid,body)
+                    if action in ("delay","complete","no-show","ack-pickup"):return 200,self.progress(uid,rid,action,body)
                 if area=="requests" and role=="reviewer" and method=="POST":
                     if action=="flight":return 200,self.change_pickup(uid,rid,body,flight=True)
                     if action=="retry":return 200,self.retry_recovery(uid,rid,body)
