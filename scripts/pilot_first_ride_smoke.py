@@ -53,14 +53,15 @@ def main():
             for name,role in [("rider-test","passenger"),("driver-test","driver")]:
                 call(None,"/auth/register",{"username":name,"password":SECRET,"role":role},201);login(name)
             login("review-test")
-            onboarding=call("driver-test","/onboarding",{"request_id":rid(),"fixture":"VALID_TEST_DOCUMENTS"},201)
+            onboarding=call("driver-test","/onboarding",{"request_id":rid(),"fixture":"VALID_TEST_DOCUMENTS","vehicle":"XL","child_seats":1,"wheelchair_accessible":True},201)
             call("review-test",f"/onboarding/{onboarding['driver_id']}/decision",{"request_id":rid(),"expected_version":onboarding["version"],"decision":"APPROVE","reason":"SYNTHETIC_DOCUMENT_CHECKED"})
             availability=call("driver-test","/availability")
             call("driver-test","/availability",{"request_id":rid(),"expected_version":availability["version"],"available":True,"until":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat()})
             pickup=datetime.now(timezone.utc)+timedelta(seconds=5)
-            ride=call("rider-test","/requests",{"request_id":rid(),"airport":"IAH","zone":"Katy","direction":"FROM_AIRPORT","pickup_at":pickup.isoformat(),"vehicle":"SEDAN","seats":2,"bags":2},201)
+            ride=call("rider-test","/requests",{"request_id":rid(),"airport":"IAH","zone":"Katy","direction":"FROM_AIRPORT","pickup_at":pickup.isoformat(),"vehicle":"XL","seats":2,"bags":2,"experience":{"stops":[{"kind":"FOOD","minutes":10}],"child_seats":1,"wheelchair_accessible":True,"preferred_driver_id":None,"preferred_policy":"ANY"}},201)
             route=f"/requests/{ride['id']}/"
             inv=call("driver-test","/invitations")[0]
+            assert inv["stops"]==[{"kind":"FOOD","minutes":10}] and inv["duration_min"]==80
             bid=call("driver-test",f"/invitations/{inv['invitation_id']}/bid",{"request_id":rid(),"driver_fare_cents":7500},201)
             call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"DECLINE_TEST"},402)
             call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"APPROVE_TEST"})
@@ -93,6 +94,15 @@ def main():
             server.terminate();server.wait(timeout=5);server=start();wait_server()
             assert call("rider-test",route+"payment")["payout_status"]=="SIMULATED_PAID"
             assert call("driver-test","/wallet")["simulated_paid_cents"]==7500
+            saved=call("rider-test","/favorites",{"request_id":rid(),"ride_id":ride["id"],"save":True})
+            assert saved==[{"driver_id":onboarding["driver_id"],"accepts_preference":False}]
+            call("driver-test","/preference-consent",{"request_id":rid(),"enabled":True})
+            assert call("rider-test","/favorites")[0]["accepts_preference"]
+            repeat_body={"request_id":rid(),"pickup_at":(datetime.now(timezone.utc)+timedelta(hours=1,minutes=30)).isoformat()}
+            new=call("rider-test",route+"repeat",repeat_body,201)
+            assert new["id"]!=ride["id"] and new["status"]=="REQUESTED" and new["stops"]==ride["stops"] and "locked_pricing" not in new
+            assert call("rider-test",route+"repeat",repeat_body,201)["id"]==new["id"]
+            print("PASS: reviewed XL equipment, planned stop, saved driver consent, idempotent repeat ride via HTTP")
             print("PASS: authenticated first ride via HTTP, synthetic eligibility, bid, decline/authorize, route, consented location, restart, PIN, capture, receipt, payout and durable balanced journal")
         finally:
             server.terminate();server.wait(timeout=5)
