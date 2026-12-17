@@ -1,0 +1,270 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
+import concurrent.futures
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from backend.app import Problem
+from backend.community_store import SQLiteMarket
+
+SECRET="synthetic-test-password-123"
+
+class PilotTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/"pilot.sqlite3";self.now=datetime(2026,12,17,12,tzinfo=timezone.utc)
+        self.market=self.reopen();self.market.bootstrap_reviewer("review-test",SECRET)
+        self.tokens={};self.actors={};self.n=0
+        self.login("review-test")
+        self.register("rider-test","passenger");self.register("driver-test","driver")
+    def reopen(self):return SQLiteMarket(self.path,lambda:self.now,mode="pilot")
+    def token(self):
+        self.n+=1;return f"pilot-action-{self.n:06d}"
+    def result(self,who,method,path,body=None,market=None):
+        return (market or self.market).pilot_dispatch(method,path,self.tokens.get(who),body or {})
+    def call(self,who,method,path,body=None,expected=200):
+        code,res=self.result(who,method,path,body)
+        self.assertEqual(code,expected,res);return res
+    def post(self,who,path,body,expected=200):return self.call(who,"POST",path,body,expected)
+    def get(self,who,path):return self.call(who,"GET",path)
+    def login(self,name):
+        res=self.post(None,"/auth/login",{"username":name,"password":SECRET})
+        self.tokens[name]=res["token"];self.actors[name]=res["account"]["id"]
+        return res
+    def register(self,name,role):
+        self.post(None,"/auth/register",{"username":name,"password":SECRET,"role":role},201);self.login(name)
+    def bad(self,status,fn):
+        with self.assertRaises(Problem) as err:fn()
+        self.assertEqual(err.exception.status,status)
+    def approve(self,driver="driver-test"):
+        row=self.post(driver,"/onboarding",{"request_id":self.token(),"fixture":"VALID_TEST_DOCUMENTS"},201)
+        self.post("review-test",f"/onboarding/{row['driver_id']}/decision",{"request_id":self.token(),"expected_version":row["version"],"decision":"APPROVE","reason":"SYNTHETIC_DOCUMENT_CHECKED"})
+        a=self.get(driver,"/availability")
+        self.post(driver,"/availability",{"available":True,"until":(self.now+timedelta(days=1)).isoformat(),"expected_version":a["version"],"request_id":self.token()})
+    def request(self,who="rider-test",minutes=60):
+        return self.post(who,"/requests",dict(request_id=self.token(),airport="IAH",zone="Katy",direction="TO_AIRPORT",
+            pickup_at=(self.now+timedelta(minutes=minutes)).isoformat(),vehicle="SEDAN",seats=2,bags=2),201)
+    def bid(self,driver="driver-test"):
+        i=self.get(driver,"/invitations")[0]
+        return self.post(driver,f"/invitations/{i['invitation_id']}/bid",{"request_id":self.token(),"driver_fare_cents":7500},201)
+    def checkout(self,r,o,scenario="APPROVE_TEST",expected=200):
+        return self.post("rider-test",f"/requests/{r['id']}/checkout",{"request_id":self.token(),"offer_id":o["offer_id"],"scenario":scenario},expected)
+    def assigned(self):
+        self.approve();r=self.request();o=self.bid();self.checkout(r,o);return r
+    def current(self,r):
+        return next(x for x in self.get("rider-test","/requests") if x["id"]==r["id"])
+    def action(self,r,who,action,**details):
+        return self.post(who,f"/requests/{r['id']}/{action}",{"request_id":self.token(),"expected_version":self.current(r)["version"],**details})
+    def complete(self,r,driver="driver-test"):
+        self.now+=timedelta(hours=1)
+        self.action(r,driver,"driver-stage",stage="EN_ROUTE")
+        self.action(r,driver,"driver-stage",stage="ARRIVED")
+        pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        self.action(r,driver,"start",pin=pin)
+        self.now+=timedelta(minutes=10)
+        return self.action(r,driver,"complete")
+    def payinfo(self,r):return self.get("rider-test",f"/requests/{r['id']}/payment")
+
+    def test_authenticated_registration_and_isolation(self):
+        self.bad(401,lambda:self.get(None,"/requests"))
+        self.bad(403,lambda:self.market.dispatch("GET","/requests",("rider-a","passenger"),{}))
+        self.bad(400,lambda:self.post(None,"/auth/register",{"username":"fake-admin","password":SECRET,"role":"reviewer"},201))
+        self.bad(404,lambda:self.get("driver-test","/requests"))
+        self.assertEqual(self.get("driver-test","/invitations"),[])
+        self.bad(403,lambda:self.post("driver-test","/availability",{"available":True,"until":(self.now+timedelta(hours=2)).isoformat(),"request_id":self.token(),"expected_version":0}))
+        self.market=self.reopen()
+        self.assertEqual(self.get("rider-test","/auth/me")["username"],"rider-test")
+        self.bad(409,lambda:self.register("rider-test","driver"))
+
+    def test_password_and_tokens_not_persisted_plaintext(self):
+        with sqlite3.connect(self.path) as db:
+            contents=[x for (x,) in db.execute("SELECT payload FROM entities UNION ALL SELECT payload FROM audit")]
+        for value in [SECRET,*self.tokens.values()]:self.assertFalse(any(value in x for x in contents))
+        self.post("rider-test","/auth/logout",{})
+        self.bad(401,lambda:self.get("rider-test","/requests"))
+        self.login("rider-test")
+        self.now+=timedelta(hours=9)
+        self.bad(401,lambda:self.get("rider-test","/requests"))
+
+    def test_login_limits_persist_after_failure(self):
+        for _ in range(5):
+            self.post(None,"/auth/login",{"username":"rider-test","password":"incorrect-test-password"},401)
+        self.market=self.reopen()
+        self.post(None,"/auth/login",{"username":"rider-test","password":SECRET},429)
+        self.now+=timedelta(minutes=16)
+        self.login("rider-test")
+
+    def test_driver_synthetic_review_requires_role_and_valid_fixture(self):
+        row=self.post("driver-test","/onboarding",{"request_id":self.token(),"fixture":"EXPIRED_TEST_DOCUMENTS"},201)
+        path=f"/onboarding/{row['driver_id']}/decision"
+        b={"request_id":self.token(),"expected_version":row["version"],"decision":"APPROVE","reason":"SYNTHETIC_DOCUMENT_CHECKED"}
+        self.bad(404,lambda:self.post("driver-test",path,b))
+        self.bad(409,lambda:self.post("review-test",path,b))
+        self.post("review-test",path,{**b,"decision":"REJECT","reason":"EXPIRED_OR_INVALID"})
+        self.approve()
+        self.assertEqual(self.get("driver-test","/onboarding")["status"],"APPROVED")
+
+    def test_declined_checkout_and_successful_capture_payout_restart(self):
+        self.approve();r=self.request();o=self.bid()
+        self.bad(409,lambda:self.post("rider-test",f"/requests/{r['id']}/accept",{"offer_id":o["offer_id"]}))
+        self.checkout(r,o,"DECLINE_TEST",402)
+        self.assertEqual(self.current(r)["status"],"REQUESTED")
+        self.bad(404,lambda:self.payinfo(r))
+        self.checkout(r,o)
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+        self.market=self.reopen()
+        self.complete(r)
+        p=self.payinfo(r);self.assertEqual(p["state"],"CAPTURED")
+        self.assertEqual(p["receipt"]["paid_cents"],p["amount_cents"])
+        w=self.get("driver-test","/wallet");self.assertEqual(w["available_cents"],7500)
+        body={"request_id":self.token(),"decision":"PAY_TEST"};path=f"/finance/{r['id']}/payout"
+        self.bad(404,lambda:self.post("driver-test",path,body))
+        first=self.post("review-test",path,body)
+        self.market=self.reopen();self.assertEqual(self.post("review-test",path,body),first)
+        self.assertEqual(self.get("driver-test","/wallet")["simulated_paid_cents"],7500)
+        self.bad(409,lambda:self.post("review-test",path,{**body,"request_id":self.token()}))
+        journal=self.get("review-test","/finance-journal")
+        self.assertEqual([j["kind"] for j in journal],["CAPTURE","PAYOUT"])
+        self.assert_balanced(journal)
+
+    def assert_balanced(self,entries):
+        for j in entries:
+            self.assertGreater(len(j["lines"]),1)
+            self.assertEqual(sum(x["debit_cents"] for x in j["lines"]),sum(x["credit_cents"] for x in j["lines"]))
+
+    def test_competing_checkout_selects_one_and_no_double_authorization(self):
+        self.approve();self.register("driver-other","driver");self.approve("driver-other")
+        r=self.request();o1=self.bid();o2=self.bid("driver-other")
+        body=[{"request_id":self.token(),"offer_id":o["offer_id"],"scenario":"APPROVE_TEST"} for o in (o1,o2)]
+        markets=[self.reopen(),self.reopen()]
+        def attempt(i):
+            try:return self.result("rider-test","POST",f"/requests/{r['id']}/checkout",body[i],markets[i])[0]
+            except Problem as err:return err.status
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:self.assertEqual(sorted(pool.map(attempt,range(2))),[200,409])
+        self.assertEqual(len(self.get("review-test","/finance-desk")),1)
+        self.assertEqual(sum(len(self.get(d,"/assignments")) for d in ("driver-test","driver-other")),1)
+
+    def test_authorization_voided_on_cancellation_no_fee(self):
+        r=self.assigned()
+        self.action(r,"rider-test","cancel")
+        p=self.payinfo(r);self.assertEqual(p["state"],"VOIDED")
+        self.assertEqual(self.get("review-test","/finance-journal"),[])
+        self.assertEqual(self.current(r)["cancellation_fee_status"],"POLICY_REVIEW_REQUIRED")
+
+    def test_refund_reverses_capture_and_blocks_payout(self):
+        r=self.assigned();self.complete(r)
+        self.post("rider-test",f"/requests/{r['id']}/refund-request",{"request_id":self.token(),"reason":"SERVICE_ISSUE"},201)
+        self.bad(409,lambda:self.post("review-test",f"/finance/{r['id']}/payout",{"request_id":self.token(),"decision":"PAY_TEST"}))
+        original=self.payinfo(r)["receipt"]
+        path=f"/finance/{r['id']}/refund";b={"request_id":self.token(),"decision":"REFUND_TEST"}
+        first=self.post("review-test",path,b);self.assertEqual(self.post("review-test",path,b),first)
+        self.assertEqual(self.payinfo(r)["receipt"],original)
+        self.assertEqual(self.payinfo(r)["state"],"REFUNDED")
+        self.assertEqual(self.get("driver-test","/wallet")["available_cents"],0)
+        journal=self.get("review-test","/finance-journal");self.assertEqual([j["kind"] for j in journal],["CAPTURE","REFUND"])
+        self.assert_balanced(journal)
+        net={}
+        for j in journal:
+            for x in j["lines"]:net[x["account"]]=net.get(x["account"],0)+x["debit_cents"]-x["credit_cents"]
+        self.assertTrue(all(not n for n in net.values()))
+
+    def test_post_payout_refund_requires_reconciliation(self):
+        r=self.assigned();self.complete(r)
+        self.post("review-test",f"/finance/{r['id']}/payout",{"request_id":self.token(),"decision":"PAY_TEST"})
+        self.post("rider-test",f"/requests/{r['id']}/refund-request",{"request_id":self.token(),"reason":"FARE_DISPUTE"},201)
+        self.bad(409,lambda:self.post("review-test",f"/finance/{r['id']}/refund",{"request_id":self.token(),"decision":"REFUND_TEST"}))
+        self.assertEqual(self.payinfo(r)["state"],"CAPTURED")
+        self.assertEqual(self.get("driver-test","/wallet")["simulated_paid_cents"],7500)
+
+    def test_replacement_pays_only_actual_completing_driver(self):
+        self.approve();self.register("driver-other","driver");self.approve("driver-other")
+        r=self.request();o=self.bid();self.checkout(r,o)
+        self.action(r,"driver-test","release",reason="VEHICLE_ISSUE")
+        i=self.get("driver-other","/invitations")[0]
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",
+                  {"request_id":self.token(),"expected_version":i["expected_version"],"driver_fare_cents":7500})
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+        self.complete(r,"driver-other")
+        self.assertEqual(self.get("driver-test","/wallet")["rides"],[])
+        self.assertEqual(self.get("driver-other","/wallet")["available_cents"],7500)
+
+    def test_finance_scope_and_db_mode_separation(self):
+        r=self.assigned();self.register("rider-other","passenger")
+        self.bad(404,lambda:self.get("rider-other",f"/requests/{r['id']}/payment"))
+        self.bad(404,lambda:self.get("rider-test","/finance-journal"))
+        with self.assertRaises(RuntimeError):SQLiteMarket(self.path,lambda:self.now,mode="demo")
+        demo=Path(self.tmp.name)/"demo.sqlite3";SQLiteMarket(demo,lambda:self.now)
+        with self.assertRaises(RuntimeError):SQLiteMarket(demo,lambda:self.now,mode="pilot")
+
+    def test_capture_failure_rolls_back_trip_completion(self):
+        r=self.assigned();self.now+=timedelta(hours=1)
+        self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+        self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+        pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+        self.action(r,"driver-test","start",pin=pin)
+        with patch("backend.pilot_finance.capture",side_effect=RuntimeError("simulated transactional fault")):
+            with self.assertRaises(RuntimeError):self.action(r,"driver-test","complete")
+        self.market=self.reopen()
+        self.assertEqual(self.current(r)["status"],"IN_PROGRESS")
+        self.assertEqual(self.payinfo(r)["state"],"AUTHORIZED")
+        self.action(r,"driver-test","complete")
+        self.assertEqual(len(self.get("review-test","/finance-journal")),1)
+
+    def test_location_requires_consent_and_only_current_participants(self):
+        r=self.assigned();path=f"/requests/{r['id']}/location"
+        point={"lat":29.12345678,"lon":-95.98765432,"accuracy_m":5,"observed_at":self.now.isoformat(),"source":"SIMULATOR"}
+        self.assertEqual(self.get("rider-test",path)["peer_status"],"NOT_SHARED")
+        self.bad(409,lambda:self.post("driver-test",path,point))
+        self.post("driver-test",path+"-consent",{"share":True})
+        self.bad(403,lambda:self.post("driver-test",path,{**point,"source":"DEVICE_TEST"}))
+        self.bad(400,lambda:self.post("driver-test",path,{**point,"lat":10**1000}))
+        self.post("driver-test",path,point)
+        self.assertEqual(self.get("rider-test",path)["peer_location"]["lat"],point["lat"])
+        self.bad(404,lambda:self.get("review-test",path))
+        self.register("rider-other","passenger");self.bad(404,lambda:self.get("rider-other",path))
+        self.bad(409,lambda:self.post("driver-test",path,point))
+        self.bad(429,lambda:self.post("driver-test",path,{**point,"observed_at":(self.now+timedelta(milliseconds=50)).isoformat()}))
+        with sqlite3.connect(self.path) as db:
+            for (s,) in db.execute("SELECT payload FROM entities UNION ALL SELECT payload FROM audit"):
+                self.assertNotIn(str(point["lat"]),s);self.assertNotIn(str(point["lon"]),s)
+        self.now+=timedelta(seconds=31);self.market.tick()
+        self.assertEqual(self.get("rider-test",path)["peer_status"],"STALE_OR_NOT_YET_SHARED")
+        self.bad(409,lambda:self.post("driver-test",path,point))
+        self.post("driver-test",path,{**point,"observed_at":self.now.isoformat()})
+        self.post("driver-test",path+"-consent",{"share":False})
+        self.assertEqual(self.get("rider-test",path)["peer_status"],"NOT_SHARED")
+        self.post("driver-test",path+"-consent",{"share":True})
+        self.post("driver-test",path,{**point,"observed_at":self.now.isoformat()})
+        self.market=self.reopen()
+        self.assertEqual(self.get("rider-test",path)["peer_status"],"NOT_SHARED")
+
+    def test_location_release_replay_and_explicit_logout(self):
+        self.approve();self.register("driver-other","driver");self.approve("driver-other")
+        r=self.request();o=self.bid();self.checkout(r,o)
+        path=f"/requests/{r['id']}/location"
+        point={"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":self.now.isoformat(),"source":"SIMULATOR"}
+        self.post("driver-test",path+"-consent",{"share":True});self.post("driver-test",path,point)
+        self.post("rider-test",path+"-consent",{"share":True});self.post("rider-test",path,point)
+        release={"request_id":self.token(),"expected_version":self.current(r)["version"],"reason":"VEHICLE_ISSUE"}
+        rp=f"/requests/{r['id']}/release";self.post("driver-test",rp,release)
+        i=self.get("driver-other","/invitations")[0]
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",{"request_id":self.token(),"expected_version":i["expected_version"],"driver_fare_cents":7500})
+        self.bad(404,lambda:self.get("driver-test",path))
+        self.assertEqual(self.get("driver-other",path)["peer_status"],"NOT_SHARED")
+        self.post("driver-other",path+"-consent",{"share":True});self.post("driver-other",path,point)
+        self.post("driver-test",rp,release)
+        self.assertEqual(self.get("rider-test",path)["peer_status"],"FRESH")
+        self.post("driver-other","/auth/logout",{})
+        self.assertEqual(self.get("rider-test",path)["peer_status"],"NOT_SHARED")
+        self.action(r,"rider-test","cancel")
+        self.bad(409,lambda:self.get("rider-test",path))
+
+    def test_device_source_only_when_explicitly_enabled(self):
+        r=self.assigned();self.market=SQLiteMarket(self.path,lambda:self.now,mode="pilot",allow_device_gps=True)
+        path=f"/requests/{r['id']}/location"
+        self.assertTrue(self.post("driver-test",path+"-consent",{"share":True})["device_enabled"])
+        self.post("driver-test",path,{"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":self.now.isoformat(),"source":"DEVICE_TEST"})
+        self.assertEqual(self.get("rider-test",path)["peer_location"]["source"],"DEVICE_TEST")
