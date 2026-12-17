@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Read-only return decision model; synthetic corridor routing, no actual offer or reservation.
 All money integer cents, mileage tenths, time minutes. Never treats interest as demand.
 """

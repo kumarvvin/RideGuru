@@ -52,11 +52,16 @@ No AWS setup or paid API is necessary for local tests.
 ## Open source and participation
 
 The public project repository is RideGuru; AeroRide is the airport-first application.
-This repository uses the [MIT License](LICENSE). Anyone may use, study, modify,
-redistribute and sell the software, provided the copyright and permission notices
-are retained. Unlike copyleft licenses, MIT does not require modified versions to
-be published as open source. External dependencies retain their own licenses.
-The software license is not a transportation permit or trademark license.
+The current source is licensed under the [GNU Affero General Public License,
+version 3 only](LICENSE) (SPDX: AGPL-3.0-only). Everyone may use, study, modify,
+redistribute and operate the software, including commercially, subject to its
+terms. Section 13 requires an operator of a modified network-interactive version
+to offer its corresponding source to users interacting with that version.
+Deployments must implement a prominent source-code offer pointing to the exact
+deployed version where required. Third-party dependencies retain their own
+licenses. The software license is not a transportation permit or a grant of
+trademark rights. See [license history](LICENSE-HISTORY.md) for earlier MIT
+releases; earlier grants are not revoked.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for proposals and changes and
 [SECURITY.md](SECURITY.md) for responsible disclosure. Governance is an interim proposal,

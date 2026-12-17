@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Versioned eligibility policy. Inputs are trusted, reviewed attestations, not driver claims.
 Development only: no live verification or compliance certification.
 """

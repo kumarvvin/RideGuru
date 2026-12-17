@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Server-owned service tier policy. Development only; benefits are not live SLAs."""
 from dataclasses import dataclass
 

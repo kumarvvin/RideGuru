@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Conservative sandbox driver schedule, with optimistic transactional updates."""
 from datetime import datetime, timedelta, timezone
 

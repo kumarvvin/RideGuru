@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Local-only v0.6 community marketplace. Synthetic data, no payment or provider calls.
 
 Legacy commission pricing never enters this path. All currency is integer cents.

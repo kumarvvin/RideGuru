@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Run only in the dedicated synthetic dev account. Creates/deletes test Cognito users.
 Synthetic ride records remain in the development table; no real data/payments.
 """

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """End-to-end HTTP smoke test against a fresh local synthetic server; no remote calls."""
 import json
 import os

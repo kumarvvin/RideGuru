@@ -17,4 +17,4 @@ No real passenger data, charge, registration, permit claim, cloud spend or comme
 User input needed only at decision gates: restricted repository access, dedicated AWS account
 and budget confirmation, legal/operator/insurance decisions, review of UX and pricing scenarios.
 Development defaults: Houston airport-only, synthetic data, no unsolicited spending, no paid
-API, no public service deployment before safety, governance and operating gates. Public source is MIT.
+API, no public service deployment before safety, governance and operating gates. Current public source is AGPL-3.0-only.

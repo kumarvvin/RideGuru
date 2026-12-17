@@ -6,7 +6,7 @@ Fork the project, work on a branch, make small changes, run the synthetic tests 
 Include documentation, tests and any known risks. Independently review changes to safety, security,
 pricing, payments, governance and privacy before merge. Never submit private rider/driver data,
 credentials, copyrighted materials you do not have permission to license, or real payment details.
-By contributing, submit only work you have rights to contribute under MIT; retain attribution
+By contributing, submit only work you have rights to contribute under AGPL-3.0-only; retain attribution
 and third-party notices. A Developer Certificate of Origin sign-off (`git commit -s`) is requested
 for each contribution; no copyright assignment to a founder or investor is requested.
 Unsolicited contributions do not guarantee payment. Compensated tasks require transparent funded

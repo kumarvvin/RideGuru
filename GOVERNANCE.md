@@ -1,6 +1,6 @@
 # Interim community governance proposal
 
-AeroRide is a community-developed public-interest airport mobility project. The source is MIT.
+AeroRide is a community-developed public-interest airport mobility project. The current source is AGPL-3.0-only.
 The intended model is shared participation by verified drivers, riders, developers, operations and
 safety contributors, with transparent decisions and without permanent founder, CEO or investor control.
 

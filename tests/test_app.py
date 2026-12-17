@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 import unittest
 from datetime import datetime,timezone,timedelta
 from backend.app import App, MemoryStore, Problem, cancellation_fee, claims_actor

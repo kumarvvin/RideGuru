@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Versioned, deterministic USD pricing. All distances in tenths of a mile; money in cents.
 Sandbox route data only. No live fares, fees, insurance, driver or inventory verification.
 """

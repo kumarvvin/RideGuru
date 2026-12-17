@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Create a $100 account-wide monthly alert budget; no credentials stored."""
 import argparse,re,boto3
 from botocore.exceptions import ClientError

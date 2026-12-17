@@ -34,4 +34,4 @@ Do not expose localhost demo via a public proxy. No legal or regulatory approval
 
 The old v0.5 route, pricing, scheduling, service packages and AWS template remain for regression
 and re-use after review. Legacy commission calculations are not called for community quotes;
-legacy cloud deployment is NOT the new community app. This source release is MIT; the original private planning documents are not included.
+legacy cloud deployment is NOT the new community app. This release was initially published under MIT. The current repository uses AGPL-3.0-only; see [license history](../LICENSE-HISTORY.md). The original private planning documents are not included.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timezone,timedelta

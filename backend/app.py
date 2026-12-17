@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: AGPL-3.0-only
 """Development slice. No real rides, charges, GPS, or provider calls."""
 import json, os, re, threading, uuid, hashlib, copy
 try:
