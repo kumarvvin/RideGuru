@@ -13,6 +13,7 @@ from threading import Event, Thread
 from backend.app import Problem
 from backend.community_store import SQLiteMarket
 from backend.local_routing import route_preview
+from backend.return_routing import MatrixCache
 
 ROOT=Path(__file__).resolve().parent
 
@@ -46,7 +47,10 @@ class PilotHandler(BaseHTTPRequestHandler):
             if not isinstance(body,dict):raise Problem(400,"JSON object required")
             auth=self.headers.get("Authorization","")
             token=auth[7:] if auth.startswith("Bearer ") else None
-            code,result=self.server.market.pilot_dispatch(self.command,self.path,token,body)
+            if self.command=="POST" and self.path=="/return-plan":
+                code,result=self.server.market.pilot_route_plan(token,body,self.server.matrix_cache)
+            else:
+                code,result=self.server.market.pilot_dispatch(self.command,self.path,token,body)
             # Routing I/O occurs outside the SQLite transaction.
             if code==200 and self.command=="GET" and self.path.endswith("/route-preview"):
                 result=route_preview(result,self.server.osrm_port)
@@ -84,7 +88,7 @@ def main():
     osrm_port=int(osrm) if osrm else None
     if osrm_port is not None and not 1<=osrm_port<=65535:raise SystemExit("Invalid OSRM port")
     with ThreadingHTTPServer(("127.0.0.1",port),PilotHandler) as server:
-        server.market=market;server.osrm_port=osrm_port
+        server.market=market;server.osrm_port=osrm_port;server.matrix_cache=MatrixCache(osrm_port)
         if thread:thread.start()
         print(f"Authenticated synthetic pilot: http://127.0.0.1:{port}",flush=True)
         try:server.serve_forever()
