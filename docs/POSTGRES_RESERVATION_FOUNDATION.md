@@ -51,6 +51,10 @@ The separate GitHub Actions job must use a real PostgreSQL 16 service and fails
 if the integration suite cannot run. Running without a DSN intentionally skips
 the integration cases; this is not proof that PostgreSQL works.
 
+## Verified evidence
+
+On December 17, 2026, [the PostgreSQL CI integration job](https://github.com/kumarvvin/RideGuru/actions/runs/50154003689/job/154658898998) passed all 14 tests, including 12 service-backed tests and two boundary tests. This covers transaction races, expiration, scope, migration checks, rollback, restart/replay and pagination; it is not a load or production-security proof. The original 145 local community tests also passed.
+
 ## Remaining P1 work and boundaries
 
 The store is deliberately not wired into the pilot/API, has no public endpoint,
