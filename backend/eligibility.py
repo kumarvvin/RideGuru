@@ -41,14 +41,18 @@ def evaluate(profile,ride,now):
         if v.get(k) is not True: reasons.append(k.upper())
     for k in ('insurance_until','registration_until','inspection_until'):
         if not moment(v.get(k)) or moment(v[k])<=max(now,end): reasons.append(k.upper())
-    # Accessible vehicle cases require separate specialist policy; do not infer approval.
+    # Equipment here is synthetic only; never infer actual accessibility certification.
+    wheelchair=int(ride.get('wheelchair_accessible',False))
+    occupied=int(ride.get('seats',1))+wheelchair
+    if wheelchair and (p.get('test_only') is not True or v.get('test_wheelchair_accessible') is not True): reasons.append('WHEELCHAIR_EQUIPMENT_UNVERIFIED')
+    if ride.get('child_seats',0) and (p.get('test_only') is not True or v.get('test_child_seats',0)<ride['child_seats']): reasons.append('CHILD_SEAT_EQUIPMENT_UNVERIFIED')
     if v.get('doors',0)<4: reasons.append('DOOR_REQUIREMENT')
     seats=v.get('passenger_seats',0); bags=v.get('bag_capacity',0)
-    if not isinstance(seats,(int,Decimal)) or not 1<=seats<=7 or seats<int(ride.get('seats',1)): reasons.append('SEAT_CAPACITY')
+    if not isinstance(seats,(int,Decimal)) or not 1<=seats<=7 or seats<occupied: reasons.append('SEAT_CAPACITY')
     if not isinstance(bags,(int,Decimal)) or bags<int(ride.get('bags',0)): reasons.append('CARGO_CAPACITY')
     # Capacity measured with occupied seats, not brochure maximum.
     capacity_by_seats=v.get('bags_by_occupied_seats',{})
-    if not isinstance(capacity_by_seats,dict) or capacity_by_seats.get(str(ride.get('seats',1)),-1)<int(ride.get('bags',0)): reasons.append('OCCUPIED_CARGO_CAPACITY')
+    if not isinstance(capacity_by_seats,dict) or capacity_by_seats.get(str(occupied),-1)<int(ride.get('bags',0))+wheelchair: reasons.append('OCCUPIED_CARGO_CAPACITY')
     requested=ride.get('vehicle','SEDAN'); rules=CLASS_RULES.get(requested)
     if not rules or requested not in v.get('approved_classes',[]): reasons.append('VEHICLE_CLASS')
     if rules:
