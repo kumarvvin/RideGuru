@@ -1,0 +1,300 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Authenticated *local* first-ride pilot, entirely synthetic.
+Real payments, actual screening, identity verification and public deployment disabled.
+"""
+from copy import deepcopy
+from datetime import timedelta
+import re
+from .app import Problem, dt, integer
+from .community_market import CommunityMarket, fields, request_id, get_enum, new_id, synthetic_profile
+from . import pilot_accounts as accounts, pilot_finance as finance
+
+PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests")
+
+class PilotMarket(CommunityMarket):
+    def __init__(self,clock):
+        super().__init__(clock)
+        # No fabricated preapproved actors in authenticated mode.
+        self._profiles={};self._availability={}
+        self.location_buffer=None
+        for key in PILOT_MAPS:setattr(self,key,{})
+    def _role(self,uid):
+        return self._accounts.get(uid,{}).get("role")
+
+    def _account_by_name(self,name):
+        return next((a for a in self._accounts.values() if a["username"]==name),None)
+
+    def create_account(self,name,secret,role):
+        name=accounts.username(name);accounts.password(secret)
+        if role not in ("passenger","driver","reviewer"):raise Problem(400,"Invalid role")
+        if self._account_by_name(name):raise Problem(409,"Username already exists")
+        if len(self._accounts)>=accounts.MAX_ACCOUNTS:raise Problem(409,"Local account capacity reached")
+        prefix="rider" if role=="passenger" else role
+        uid=prefix+"-"+new_id()
+        self._accounts[uid]={"id":uid,"username":name,"role":role,**accounts.credentials(secret)}
+        self._event("LOCAL_ACCOUNT_CREATED",uid,"local-bootstrap" if role=="reviewer" else uid)
+        return accounts.account_view(self._accounts[uid])
+
+    def login(self,body):
+        fields(body,("username","password"))
+        name=accounts.username(body["username"]);secret=accounts.password(body["password"]);now=self.clock()
+        if not accounts.login_budget(self._login_guard,name,now):
+            return 429,{"error":"Login temporarily rate limited"}
+        a=self._account_by_name(name)
+        if not accounts.matches(secret,a):
+            accounts.failed_login(self._login_guard,name,now)
+            return 401,{"error":"Invalid username or password"}
+        self._login_guard.pop(name,None)
+        accounts.prune_sessions(self._sessions,now)
+        # Bound active sessions per user. New login revokes oldest.
+        active=sorted((s["created_at"],key) for key,s in self._sessions.items() if s["uid"]==a["id"])
+        while len(active)>=3:del self._sessions[active.pop(0)[1]]
+        token=accounts.new_session()
+        self._sessions[accounts.token_digest(token)]={"uid":a["id"],"created_at":now.isoformat(),"expires_at":(now+accounts.SESSION_TTL).isoformat()}
+        self._event("LOCAL_LOGIN",a["id"],a["id"])
+        return 200,{"token":token,"account":accounts.account_view(a),"expires_in_seconds":int(accounts.SESSION_TTL.total_seconds())}
+
+    def session(self,token):
+        digest=accounts.token_digest(token)
+        row=self._sessions.get(digest)
+        if not row or dt(row["expires_at"])<=self.clock() or row["uid"] not in self._accounts:
+            raise Problem(401,"Sign in required")
+        return self._accounts[row["uid"]],digest
+
+    def _once(self,uid,subject,action,body,operation):
+        key=(uid,subject,action,request_id(body["request_id"]))
+        prior=self._action_keys.get(key)
+        if prior:
+            if prior[0]!=body:raise Problem(409,"Request ID reused with different details")
+            return tuple(deepcopy(prior[1]))
+        if len(self._action_keys)>=2000:raise Problem(409,"Local action capacity reached")
+        code,value=operation()
+        self._action_keys[key]=(deepcopy(body),[code,deepcopy(value)])
+        return code,value
+
+    def onboarding_submit(self,uid,body):
+        fields(body,("request_id","fixture"))
+        fixture=get_enum(body["fixture"],("VALID_TEST_DOCUMENTS","EXPIRED_TEST_DOCUMENTS"),"sample document set")
+        def operation():
+            old=self._onboarding.get(uid)
+            if old and old["status"] in ("PENDING","APPROVED"):
+                raise Problem(409,"Existing pending or approved test application")
+            row={"driver_id":uid,"username":self._accounts[uid]["username"],"fixture":fixture,"status":"PENDING",
+                 "version":(old["version"]+1 if old else 1),"submitted_at":self.clock().isoformat(),"synthetic":True}
+            self._onboarding[uid]=row
+            self._event("TEST_ONBOARDING_SUBMITTED",uid,uid)
+            return 201,deepcopy(row)
+        return self._once(uid,uid,"onboarding-submit",body,operation)
+
+    def onboarding_decide(self,reviewer,uid,body):
+        fields(body,("request_id","expected_version","decision","reason"))
+        decision=get_enum(body["decision"],("APPROVE","REJECT"),"decision")
+        reason=get_enum(body["reason"],("SYNTHETIC_DOCUMENT_CHECKED","EXPIRED_OR_INVALID","NEEDS_REVIEW"),"reason")
+        def operation():
+            row=self._onboarding.get(uid)
+            if not row:raise Problem(404,"Application not found")
+            if row["status"]!="PENDING" or row["version"]!=integer(body["expected_version"],1,1000,"expected_version"):
+                raise Problem(409,"Application changed")
+            if decision=="APPROVE":
+                if row["fixture"]!="VALID_TEST_DOCUMENTS" or reason!="SYNTHETIC_DOCUMENT_CHECKED":
+                    raise Problem(409,"Test evidence fails approval")
+                self._profiles[uid]=synthetic_profile(self.clock())
+                self._profiles[uid]["test_only"]=True
+                self._availability[uid]={"available":False,"until":None,"version":1}
+            row.update(status="APPROVED" if decision=="APPROVE" else "REJECTED",version=row["version"]+1,
+                       reason=reason,decided_at=self.clock().isoformat())
+            self._event("TEST_ONBOARDING_"+decision,uid,reviewer)
+            return 200,deepcopy(row)
+        return self._once(reviewer,uid,"onboarding-decision",body,operation)
+
+    def checkout(self,uid,rid,body):
+        fields(body,("request_id","offer_id","scenario"))
+        scenario=get_enum(body["scenario"],("APPROVE_TEST","DECLINE_TEST"),"simulator scenario")
+        self.owner(rid,uid)
+        def operation():
+            r=self.owner(rid,uid)
+            oid=body["offer_id"]
+            if not isinstance(oid,str):raise Problem(400,"Invalid offer ID")
+            o=self._offers.get(oid)
+            if r["status"]!="REQUESTED" or rid in self._payments or not o or o["request"]!=rid or o["status"]!="OFFERED" or o["expires_at"]<=self.clock():
+                raise Problem(409,"Offer not eligible for checkout")
+            self._active_invite(o["driver"],o["invitation"])
+            finance.locked_total(o["pricing"])
+            if scenario=="DECLINE_TEST":
+                self._event("TEST_AUTHORIZATION_DECLINED",rid,uid)
+                return 402,{"error":"Simulated payment declined; ride not assigned","synthetic":True}
+            # In this local adapter, authorization and assignment commit together.
+            super(PilotMarket,self).accept(rid,uid,{"offer_id":oid})
+            self._payments[rid]=finance.authorize(self._requests[rid],self.clock())
+            self._event("TEST_AUTHORIZED",rid,uid)
+            return 200,self._request_view(self._requests[rid])
+        return self._once(uid,rid,"checkout",body,operation)
+
+    def _request_view(self,ride,share_readiness=True):
+        result=super()._request_view(ride,share_readiness)
+        p=self._payments.get(ride["id"])
+        if p:result["payment_status"]=p["state"]
+        return result
+
+    def start_verified(self,uid,rid,body):
+        r=self._requests.get(rid)
+        if r and r.get("driver")==uid and r["status"]=="ASSIGNED" and self._payments.get(rid,{}).get("state")!="AUTHORIZED":
+            raise Problem(409,"Test authorization required")
+        return super().start_verified(uid,rid,body)
+
+    def progress(self,uid,rid,action,body):
+        r=self._requests.get(rid)
+        active=bool(r and r.get("driver")==uid and r["status"]=="IN_PROGRESS")
+        if action=="complete" and active and self._payments.get(rid,{}).get("state")!="AUTHORIZED":
+            raise Problem(409,"Missing test authorization")
+        result=super().progress(uid,rid,action,body)
+        if action=="complete" and active and self._requests[rid]["status"]=="COMPLETED":
+            p=self._payments[rid]
+            finance.capture(p,self._requests[rid],self._journal,self.clock())
+            if self.location_buffer:self.location_buffer.clear(rid)
+            self._event("TEST_CAPTURED",rid,uid)
+        return result
+
+    def cancel(self,uid,rid,body):
+        result=super().cancel(uid,rid,body)
+        p=self._payments.get(rid)
+        if p and self._requests[rid]["status"]=="CANCELLED" and p["state"]=="AUTHORIZED":
+            # No unapproved cancellation fee charged; flag review retained.
+            finance.void(p,self.clock())
+            if self.location_buffer:self.location_buffer.clear(rid)
+            self._event("TEST_AUTHORIZATION_VOIDED",rid,uid)
+        return result
+
+    def release(self,uid,rid,body):
+        r=self._requests.get(rid)
+        current=bool(r and r.get("driver")==uid and r["status"]=="ASSIGNED")
+        result=super().release(uid,rid,body)
+        if current and self.location_buffer:self.location_buffer.clear(rid)
+        return result
+
+    def change_pickup(self,uid,rid,body,flight=False):
+        result=super().change_pickup(uid,rid,body,flight)
+        if self.location_buffer and self._requests[rid].get("pickup_change_pending"):self.location_buffer.clear(rid)
+        return result
+
+    def location_context(self,uid,role,rid,active=True):
+        r=self._requests.get(rid)
+        if not r or role not in ("passenger","driver") or (role=="passenger" and r["passenger"]!=uid) or (role=="driver" and r.get("driver")!=uid):
+            raise Problem(404,"Ride not found")
+        if active and (r["status"] not in ("ASSIGNED","IN_PROGRESS") or r.get("pickup_change_pending")):
+            raise Problem(409,"Location requires current confirmed assignment")
+        return r
+
+    def location(self,uid,role,rid,action,method,body):
+        r=self.location_context(uid,role,rid)
+        if self.location_buffer is None:raise Problem(503,"Local location service unavailable")
+        peer=r["driver"] if role=="passenger" else r["passenger"]
+        now=self.clock()
+        if action=="location" and method=="GET":return 200,self.location_buffer.view(rid,uid,peer,now)
+        if action=="location-consent" and method=="POST":
+            fields(body,("share",))
+            result=self.location_buffer.consent(rid,uid,now,body["share"])
+            self._event("LOCATION_CONSENT_ENABLED" if body["share"] else "LOCATION_CONSENT_WITHDRAWN",rid,uid)
+            return 200,result
+        if action=="location" and method=="POST":return 200,self.location_buffer.publish(rid,uid,now,body)
+        raise Problem(404,"Unknown location action")
+
+    def payment(self,uid,rid):
+        self.owner(rid,uid)
+        p=self._payments.get(rid)
+        if not p:raise Problem(404,"No payment")
+        result=finance.rider_view(p)
+        result["refund_request"]=deepcopy(self._refund_requests.get(rid))
+        return result
+
+    def refund_request(self,uid,rid,body):
+        fields(body,("request_id","reason"))
+        reason=get_enum(body["reason"],("SERVICE_ISSUE","FARE_DISPUTE","OTHER"),"refund reason")
+        self.owner(rid,uid)
+        def operation():
+            p=self._payments.get(rid)
+            if not p or p["state"]!="CAPTURED" or rid in self._refund_requests:
+                raise Problem(409,"No refundable captured ride or request already exists")
+            row={"ride_id":rid,"status":"REQUESTED","reason":reason,"created_at":self.clock().isoformat(),"synthetic":True}
+            self._refund_requests[rid]=row
+            self._event("TEST_REFUND_REQUESTED",rid,uid)
+            return 201,deepcopy(row)
+        return self._once(uid,rid,"refund-request",body,operation)
+
+    def finance_decision(self,uid,rid,action,body):
+        fields(body,("request_id","decision"))
+        choice=get_enum(body["decision"],("PAY_TEST",) if action=="payout" else ("REFUND_TEST","REJECT_TEST"),"finance decision")
+        def operation():
+            p=self._payments.get(rid)
+            if not p:raise Problem(404,"Payment not found")
+            req=self._refund_requests.get(rid)
+            if action=="payout":
+                if req and req["status"]=="REQUESTED":raise Problem(409,"Refund review pending; payout on hold")
+                finance.payout(p,self._journal,self.clock())
+                self._event("TEST_PAYOUT",rid,uid)
+            else:
+                if not req or req["status"]!="REQUESTED":raise Problem(409,"Refund request not pending")
+                if choice=="REFUND_TEST":
+                    finance.refund(p,self._journal,self.clock())
+                    req["status"]="REFUNDED"
+                    self._event("TEST_REFUNDED",rid,uid)
+                else:
+                    req["status"]="REJECTED"
+                    self._event("TEST_REFUND_REJECTED",rid,uid)
+            return 200,{"ride_id":rid,"state":p["state"],"payout_status":p["payout_status"],"refund_request":deepcopy(req),"synthetic":True}
+        return self._once(uid,rid,action,body,operation)
+
+    def driver_wallet(self,uid):
+        rows=[{"ride_id":p["ride_id"],"driver_earnings_cents":p["quote"]["driver_payout_cents"],
+               "state":p["state"],"payout_status":p["payout_status"]} for p in self._payments.values() if p.get("driver")==uid]
+        for r in rows:
+            r["refund_hold"]=self._refund_requests.get(r["ride_id"],{}).get("status")=="REQUESTED"
+        return {"rides":rows,"available_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="AVAILABLE" and not r["refund_hold"]),
+                "held_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="AVAILABLE" and r["refund_hold"]),
+                "simulated_paid_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="SIMULATED_PAID"),"synthetic":True}
+
+    def finance_desk(self):
+        return [{**finance.rider_view(p),"refund_request":deepcopy(self._refund_requests.get(rid))}
+                for rid,p in self._payments.items()]
+
+    def pilot_dispatch(self,method,path,token,body):
+        if path=="/health" and method=="GET":return 200,{"status":"ok","mode":"authenticated-local-pilot","synthetic":True}
+        if path=="/auth/register" and method=="POST":
+            fields(body,("username","password","role"))
+            role=get_enum(body["role"],("passenger","driver"),"role")
+            return 201,self.create_account(body["username"],body["password"],role)
+        if path=="/auth/login" and method=="POST":return self.login(body)
+        actor,digest=self.session(token);uid,role=actor["id"],actor["role"]
+        if path=="/auth/me" and method=="GET":return 200,accounts.account_view(actor)
+        if path=="/auth/logout" and method=="POST":
+            fields(body,());self._sessions.pop(digest)
+            if self.location_buffer:self.location_buffer.clear_user(uid)
+            return 200,{"status":"LOGGED_OUT"}
+        if path=="/onboarding" and role=="driver":
+            if method=="GET":return 200,deepcopy(self._onboarding.get(uid,{"status":"NOT_SUBMITTED","synthetic":True}))
+            if method=="POST":return self.onboarding_submit(uid,body)
+        if path=="/onboarding-queue" and role=="reviewer" and method=="GET":return 200,deepcopy(list(self._onboarding.values()))
+        if path=="/wallet" and role=="driver" and method=="GET":return 200,self.driver_wallet(uid)
+        if path=="/finance-desk" and role=="reviewer" and method=="GET":return 200,self.finance_desk()
+        if path=="/finance-journal" and role=="reviewer" and method=="GET":return 200,deepcopy(list(self._journal.values()))
+        m=re.fullmatch(r"/onboarding/([a-z0-9-]{1,80})/decision",path)
+        if m and role=="reviewer" and method=="POST":return self.onboarding_decide(uid,m.group(1),body)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(location|location-consent|route-preview)",path)
+        if m:
+            rid,action=m.groups()
+            if action=="route-preview" and method=="GET":
+                r=self.location_context(uid,role,rid,active=False)
+                return 200,{k:r[k] for k in ("zone","airport","direction","distance_miles10","duration_min")}
+            return self.location(uid,role,rid,action,method,body)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(checkout|accept|payment|refund-request)",path)
+        if m:
+            rid,action=m.groups()
+            if role=="passenger":
+                if action=="accept":raise Problem(409,"Use simulated checkout to authorize and reserve")
+                if action=="checkout" and method=="POST":return self.checkout(uid,rid,body)
+                if action=="payment" and method=="GET":return 200,self.payment(uid,rid)
+                if action=="refund-request" and method=="POST":return self.refund_request(uid,rid,body)
+            raise Problem(404,"Endpoint unavailable")
+        m=re.fullmatch(r"/finance/([a-f0-9-]{36})/(payout|refund)",path)
+        if m and role=="reviewer" and method=="POST":return self.finance_decision(uid,*m.groups(),body)
+        return super().dispatch(method,path,(uid,role),body)
