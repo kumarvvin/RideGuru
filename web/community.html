@@ -62,6 +62,12 @@ function rideStatus(c,r){
   if(r.driver_eligibility_review)c.append(el('p','Driver eligibility needs review. The confirmed ride is not cancelled; support must resolve or arrange a backup.','notice'));
   if(r.coordination_reset_requested)c.append(el('p','Pickup correction requested; waiting for independent review.','notice'));
   if(r.coordination_reset_used)c.append(el('p','Pickup correction already used. Fresh arrival and PIN required.','caption'));
+  if(r.flight_advisory){
+    const f=r.flight_advisory;
+    c.append(el('p','Test flight: '+f.status.replaceAll('_',' ')+(f.stale?' · no fresh observation':'')+(f.reason?' · '+f.reason.replaceAll('_',' '):''),f.review_required?'notice':'caption'));
+    if(f.review_required)c.append(el('p','Passenger confirmation required before verification or no-show. Booking and fare remain intact.','notice'));
+    if(f.proposed_pickup_at)c.append(el('p','Suggested later pickup: '+new Date(f.proposed_pickup_at).toLocaleString()+(f.driver_feasibility?' · '+f.driver_feasibility.replaceAll('_',' '):''),'caption'));
+  }
   if(r.cancellation_fee_status)c.append(el('p','Cancellation fee: '+r.cancellation_fee_status+' (no charge in sandbox).','caption'));
 }
 function selectControl(values,label){
@@ -400,6 +406,54 @@ async function pilotReviewerPanels(box,who){
   for(let row of journal){let debit=row.lines.reduce((sum,x)=>sum+x.debit_cents,0),credit=row.lines.reduce((sum,x)=>sum+x.credit_cents,0);j.append(el('p',row.kind+' · debit '+money(debit)+' / credit '+money(credit),'caption'))}
   box.append(j);
 }
+const notificationLabels={
+  BOOKING_CONFIRMED:'Booking confirmed', PICKUP_CHANGE_PENDING:'Revised pickup needs driver confirmation',
+  SCHEDULE_CONFLICT:'Schedule conflict: review backup options', ELIGIBILITY_REVIEW:'Driver eligibility needs review',
+  PICKUP_WITHIN_HOUR:'Pickup within one hour', PICKUP_WITHIN_DAY:'Pickup within 24 hours',
+  PICKUP_DUE:'Pickup is due: check readiness', BACKUP_SEARCH:'Booking retained: backup search / support',
+  DISPATCH_SUPPORT_REQUIRED:'No confirmed driver: seek support', FLIGHT_REVIEW_REQUIRED:'Flight disruption: passenger review required',
+  FLIGHT_DATA_UNAVAILABLE:'No fresh test flight data: confirm manually', FLIGHT_DELAY_ADVISORY:'Flight delay advisory: booking time unchanged',
+  RIDE_INVITATION:'New eligible ride invitation'};
+function inboxPanel(box,notices){
+  let c=card('Notifications',notices.filter(n=>!n.read_at).length+' unread · in-app only');
+  if(!notices.length)c.append(el('p','No current alerts.','caption'));
+  for(const n of notices){
+    let row=el('div',undefined,'card');
+    row.append(el('p',(notificationLabels[n.kind]||n.kind)+(n.read_at?' · read':'')));
+    if(n.ride_id)row.append(el('p','Ride '+n.ride_id.slice(0,8),'caption'));
+    if(!n.read_at)row.append(button('Mark read',async()=>{await api('/notifications/'+n.id+'/read',{});await refresh()}));
+    c.append(row);
+  }
+  box.append(c);
+}
+function flightControls(c,r,p,role){
+  if(!pilot||!['REQUESTED','ASSIGNED','RECOVERY_PENDING'].includes(r.status))return;
+  if(role==='passenger'){
+    let d=el('details');d.append(el('summary',p?'Test flight linked — manage':'Optional test flight tracking'));
+    d.append(el('p','Synthetic flight only; never enter real ticket information. Times are local to your device.','caption'));
+    const ref=el('input');ref.value=p?.flight_ref||'TEST-1234';ref.pattern='TEST-[0-9]{1,6}';ref.required=true;ref.setAttribute('aria-label','Synthetic flight reference');
+    const time=el('input');time.type='datetime-local';time.required=true;time.setAttribute('aria-label','Scheduled flight time');
+    time.value=localDate(p?.scheduled_at||new Date(new Date(r.pickup_at).getTime()+(r.direction==='FROM_AIRPORT'?-45:240)*60000));
+    const buffer=el('input');buffer.type='number';buffer.min=r.direction==='FROM_AIRPORT'?'15':'90';buffer.max=r.direction==='FROM_AIRPORT'?'180':'240';buffer.step='1';buffer.required=true;buffer.value=p?.buffer_minutes||(r.direction==='FROM_AIRPORT'?45:120);buffer.setAttribute('aria-label','Terminal or check-in buffer minutes');
+    d.append(el('p','Test flight reference','caption'),ref,el('p','Scheduled flight time','caption'),time,el('p','Airport buffer (minutes)','caption'),buffer,
+      button(p?'Replace linked test flight':'Link test flight',async()=>{if(!ref.checkValidity()||!time.checkValidity()||!buffer.checkValidity())throw new Error('Enter valid synthetic flight details');await requestAction(r,'flight-plan',{flight_ref:ref.value,scheduled_at:new Date(time.value).toISOString(),buffer_minutes:Number(buffer.value)});await refresh()}));
+    if(p){
+      if(r.flight_advisory?.review_required)d.append(el('p','Confirm your actual itinerary. Do not rely on test data to decide when to travel.','notice'),
+        button('Keep my pickup time',async()=>{if(!confirm('Confirm your actual pickup plan despite the test flight disruption?'))return;await requestAction(r,'flight-decision',{decision:'KEEP_PICKUP'});await refresh()}));
+      if(r.flight_advisory?.proposed_pickup_at)d.append(button('Request suggested later pickup',async()=>{if(!confirm('Request this later time? Your assigned driver must confirm availability or support will need to find a backup.'))return;await requestAction(r,'flight-decision',{decision:'APPLY_LATER_PICKUP'});await refresh()}));
+      d.append(button('Unlink test flight',async()=>{if(!confirm('Stop test flight tracking and confirm that you will coordinate your pickup manually?'))return;await requestAction(r,'flight-decision',{decision:'UNLINK'});await refresh()}));
+    }
+    if(r.flight_advisory?.review_required)d.open=true;
+    c.append(d);
+  }else if(role==='reviewer'&&p){
+    const d=el('details');d.append(el('summary','Submit synthetic flight observation'));
+    let status=selectControl(['SCHEDULED','DELAYED',r.direction==='FROM_AIRPORT'?'LANDED':'DEPARTED','CANCELLED','DIVERTED','UNKNOWN'],'Test flight status');
+    let time=el('input');time.type='datetime-local';time.required=true;time.setAttribute('aria-label','Observed flight estimate or actual time');time.value=localDate(p.observation?.estimated_at||p.scheduled_at);
+    d.append(el('p',p.flight_ref+' · '+p.airport+' · '+new Date(p.scheduled_at).toLocaleString(),'caption'),status,time,
+      button('Record test flight observation',async()=>{const timed=['SCHEDULED','DELAYED','LANDED','DEPARTED'].includes(status.value);if(timed&&!time.checkValidity())throw new Error('Enter a valid time');await requestAction(r,'flight-observation',{flight_ref:p.flight_ref,airport:p.airport,scheduled_at:p.scheduled_at,generation:p.generation,status:status.value,estimated_at:timed?new Date(time.value).toISOString():null,observed_at:new Date().toISOString()});await refresh()}));
+    c.append(d);
+  }
+}
 async function refresh(){
   let who=actor();let box=by('items');box.replaceChildren();by('requestPanel').classList.toggle('hidden',!(pilot?session?.role==='passenger':who.startsWith('rider')));
   if(pilot){
@@ -408,13 +462,13 @@ async function refresh(){
     if(!session){by('listTitle').textContent='Sign in to continue';return;}
   }
   try{
-    let feedback=[],supportCases=[];
-    if(pilot){[feedback,supportCases]=await Promise.all([api('/feedback'),api('/support-cases')]);if(actor()!==who)return;}
+    let feedback=[],supportCases=[],flightPlans=[];
+    if(pilot){let notifications;[feedback,supportCases,notifications,flightPlans]=await Promise.all([api('/feedback'),api('/support-cases'),api('/notifications'),session.role==='driver'?Promise.resolve([]):api('/flight-plans')]);if(actor()!==who)return;inboxPanel(box,notifications);}
     if(pilot?session?.role==='passenger':who.startsWith('rider')){
       by('listTitle').textContent='Your requests';let rows=await api('/requests'),favorites=pilot?await api('/favorites'):[];if(actor()!==who)return;
       if(pilot){let select=by('preferred'),old=select.value;select.replaceChildren();let any=el('option','Any eligible driver');any.value='';select.append(any);for(let f of favorites){let o=el('option',f.driver_id.slice(0,15)+' · '+(f.accepts_preference?'opted in':'not opted in'));o.value=f.driver_id;select.append(o)}if(favorites.some(f=>f.driver_id===old))select.value=old;updateOptionalFields();}
       if(!rows.length)box.append(el('p','No ride requests yet.','caption'));
-      for(const r of rows){let c=card(r.zone+(r.direction==='TO_AIRPORT'?' → ':' ← ')+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);experienceSummary(c,r);favoriteControls(c,r,favorites);if(r.locked_pricing)c.append(el('p',r.driver?'Driver: '+r.driver:'Confirmed fare retained'),price(r.locked_pricing));if(r.status==='REQUESTED'){let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
+      for(const r of rows){let c=card(r.zone+(r.direction==='TO_AIRPORT'?' → ':' ← ')+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);flightControls(c,r,flightPlans.find(p=>p.ride_id===r.id),'passenger');experienceSummary(c,r);favoriteControls(c,r,favorites);if(r.locked_pricing)c.append(el('p',r.driver?'Driver: '+r.driver:'Confirmed fare retained'),price(r.locked_pricing));if(r.status==='REQUESTED'){let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
         if(!offers.length)c.append(el('p','Waiting for eligible offers.','caption'));
         for(let o of offers){let v=card(o.driver_label,o.saved_driver?'Independent offer · saved driver':'Independent offer');v.append(price(o.pricing));
           if(pilot){
@@ -445,7 +499,7 @@ async function refresh(){
         if(r.status==='ASSIGNED'){
           if(r.pickup_change_pending)c.append(button('Confirm revised pickup',async()=>{await requestAction(r,'ack-pickup');notify('Pickup confirmed');await refresh()}));
           let reason=el('select');reason.setAttribute('aria-label','Reason for release');for(const x of ['SCHEDULE_CONFLICT','VEHICLE_ISSUE','PERSONAL_EMERGENCY','CANNOT_FULFILL']){let opt=el('option',x.replaceAll('_',' '));opt.value=x;reason.append(opt)}c.append(reason,button('Release before pickup',async()=>{if(gpsRide===r.id)stopGps();await requestAction(r,'release',{reason:reason.value});notify('Booking retained for replacement.');await refresh()}));
-          driverJourney(c,r);c.append(button('Report no-show after contact attempt',async()=>{await requestAction(r,'no-show',{contact_attempted:true});await refresh()}));
+          driverJourney(c,r);if(!r.flight_advisory?.review_required)c.append(button('Report no-show after contact attempt',async()=>{await requestAction(r,'no-show',{contact_attempted:true});await refresh()}));
         }else if(r.status==='IN_PROGRESS'){
           timeControl(c,r,'Updated completion estimate','delay',new Date(Date.now()+90*60000).toISOString());
           c.append(button('Complete synthetic ride',async()=>{if(gpsRide===r.id)stopGps();await requestAction(r,'complete');await refresh()}));
@@ -461,7 +515,8 @@ async function refresh(){
       system.append(button('Run dispatch cycle',async()=>{let result=await api('/dispatch-cycle',{});notify('Searches retried: '+result.retried+'; mock events delivered: '+(result.local_deliveries??0));await refresh()}));box.append(system);
       let desk=await api('/recovery-desk');if(actor()!==who)return;box.append(el('h2','Synthetic recovery desk'));
       for(const r of desk){let c=card(r.zone+' · '+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);
-        if(r.direction==='FROM_AIRPORT'&&['REQUESTED','ASSIGNED','RECOVERY_PENDING'].includes(r.status))timeControl(c,r,'Mock flight readiness (arrival + terminal buffer)','flight',new Date(new Date(r.pickup_at).getTime()+45*60000).toISOString());
+        if(pilot)flightControls(c,r,flightPlans.find(p=>p.ride_id===r.id),'reviewer');
+        if(!pilot&&r.direction==='FROM_AIRPORT'&&['REQUESTED','ASSIGNED','RECOVERY_PENDING'].includes(r.status))timeControl(c,r,'Mock flight readiness (arrival + terminal buffer)','flight',new Date(new Date(r.pickup_at).getTime()+45*60000).toISOString());
         if(pilot&&r.status==='ASSIGNED'){
           if(r.coordination_reset_requested&&!r.safety_review_required&&!r.driver_eligibility_review)c.append(button('Approve pickup correction',async()=>{if(!window.confirm('After reviewing the contact and identity evidence, reset pickup coordination once? Old arrival and PIN are invalidated.'))return;await requestAction(r,'review-reset');await refresh()}));
           const reasons=[];if(r.driver_eligibility_review)reasons.push('ELIGIBILITY');if(r.safety_review_required)reasons.push('SAFETY');if(r.no_show_reported||['LOCKED','SUPPORT_REQUIRED'].includes(r.pin_status))reasons.push('COORDINATION');if(r.schedule_status==='CONFLICT'||r.pickup_change_pending)reasons.push('SCHEDULE');
