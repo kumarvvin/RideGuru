@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""SQLite-backed synthetic marketplace; not a production multi-tenant datastore.
+
+One writer transaction covers authorization, schedule checks, mutation, audit and
+outbox. Atomicity also holds between independent local server processes.
+"""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+import json
+import sqlite3
+
+from .community_market import CommunityMarket
+
+SCHEMA_VERSION = 1
+MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
+        "_original_requests", "_request_keys", "_bid_keys", "_profiles",
+        "_availability", "_dispatch_state")
+TUPLE_KEYS = {"_action_keys", "_request_keys", "_bid_keys"}
+
+def encode(value):
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False,
+                      default=lambda v: sorted(v) if isinstance(v, set) else v.isoformat()
+                      if isinstance(v, datetime) else _unsupported(v))
+
+def _unsupported(value):
+    raise TypeError(f"Unsupported storage value: {type(value).__name__}")
+
+def decoded(bucket, payload):
+    value = json.loads(payload)
+    if bucket in ("_invites", "_offers"):
+        value["expires_at"] = datetime.fromisoformat(value["expires_at"])
+    if bucket == "_released":
+        value = set(value)
+    return value
+
+class SQLiteMarket:
+    def __init__(self, path, clock=lambda: datetime.now(timezone.utc)):
+        self.path = Path(path).resolve()
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.clock = clock
+        with self.transaction() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
+                    raise RuntimeError("Refusing to initialize an unrecognized database")
+                for statement in (
+                    """CREATE TABLE entities(bucket TEXT NOT NULL, entity_key TEXT NOT NULL,
+                       payload TEXT NOT NULL, owner TEXT, ride_id TEXT, status TEXT,
+                       position INTEGER NOT NULL, PRIMARY KEY(bucket,entity_key))""",
+                    "CREATE INDEX entities_owner ON entities(bucket,owner,status)",
+                    "CREATE INDEX entities_ride ON entities(bucket,ride_id,status)",
+                    """CREATE TABLE audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                       event_id TEXT UNIQUE NOT NULL, payload TEXT NOT NULL)""",
+                    """CREATE TABLE outbox(event_id TEXT PRIMARY KEY REFERENCES audit(event_id),
+                       kind TEXT NOT NULL, created_at TEXT NOT NULL, delivered_at TEXT)""",
+                    """CREATE TABLE local_sink(event_id TEXT PRIMARY KEY REFERENCES outbox(event_id),
+                       kind TEXT NOT NULL, delivered_at TEXT NOT NULL)""",
+                ):
+                    db.execute(statement)
+                self.save(db, CommunityMarket(clock), {}, 0)
+                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version != SCHEMA_VERSION:
+                raise RuntimeError("Unsupported market schema; migration required")
+        if self.path.is_file():
+            self.path.chmod(0o600)
+
+    @contextmanager
+    def transaction(self):
+        db = sqlite3.connect(self.path, isolation_level=None, timeout=10)
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA busy_timeout=10000")
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def load(self, db):
+        m = CommunityMarket(self.clock)
+        for bucket in MAPS:
+            setattr(m, bucket, {})
+        old = {}
+        for bucket, key, payload, owner, ride_id, status, position in db.execute(
+                "SELECT bucket,entity_key,payload,owner,ride_id,status,position FROM entities ORDER BY bucket,position"):
+            k = tuple(json.loads(key)) if bucket in TUPLE_KEYS else key
+            getattr(m, bucket)[k] = decoded(bucket, payload)
+            old[(bucket,key)] = (payload,owner,ride_id,status,position)
+        m._events = [json.loads(row[0]) for row in db.execute("SELECT payload FROM audit ORDER BY seq")]
+        return m, old, len(m._events)
+
+    def save(self, db, m, old, event_count):
+        current = {}
+        for bucket in MAPS:
+            for index,(key,value) in enumerate(getattr(m,bucket).items()):
+                k = encode(key) if bucket in TUPLE_KEYS else key
+                owner = ride_id = status = None
+                if bucket in ("_requests","_invites","_offers"):
+                    owner = value.get("passenger") or value.get("driver")
+                    ride_id = value.get("request") or value.get("id")
+                    status = value.get("status") or ("ACTIVE" if value["active"] else "CLOSED")
+                current[(bucket,k)] = (encode(value),owner,ride_id,status,index)
+        for bucket,key in old.keys() - current.keys():
+            db.execute("DELETE FROM entities WHERE bucket=? AND entity_key=?", (bucket,key))
+        for (bucket,key),row in current.items():
+            if old.get((bucket,key)) != row:
+                db.execute("""INSERT INTO entities(bucket,entity_key,payload,owner,ride_id,status,position)
+                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(bucket,entity_key) DO UPDATE SET
+                    payload=excluded.payload,owner=excluded.owner,ride_id=excluded.ride_id,
+                    status=excluded.status,position=excluded.position""", (bucket,key,*row))
+        for event in m._events[event_count:]:
+            db.execute("INSERT INTO audit(event_id,payload) VALUES(?,?)", (event["event_id"],encode(event)))
+            db.execute("INSERT INTO outbox(event_id,kind,created_at) VALUES(?,?,?)",
+                       (event["event_id"],event["type"],event["at"]))
+
+    def drain(self, db):
+        """Local mock sink only; no network, customer message or payment."""
+        now = self.clock().isoformat()
+        rows = db.execute("""SELECT event_id,kind FROM outbox
+                          WHERE delivered_at IS NULL ORDER BY rowid LIMIT 100""").fetchall()
+        for event_id,kind in rows:
+            db.execute("INSERT OR IGNORE INTO local_sink VALUES(?,?,?)",(event_id,kind,now))
+            db.execute("UPDATE outbox SET delivered_at=? WHERE event_id=?",(now,event_id))
+        return len(rows)
+
+    def dispatch(self, method, path, actor, body):
+        with self.transaction() as db:
+            m, old, count = self.load(db)
+            status, result = m.dispatch(method,path,actor,body)
+            self.save(db,m,old,count)
+            if path == "/health":
+                result["persistence"] = "sqlite"
+            if path in ("/ops-status","/dispatch-cycle"):
+                if path == "/dispatch-cycle":
+                    result["local_deliveries"] = self.drain(db)
+                result["outbox_pending"] = db.execute("SELECT count(*) FROM outbox WHERE delivered_at IS NULL").fetchone()[0]
+                result["outbox_delivered"] = db.execute("SELECT count(*) FROM local_sink").fetchone()[0]
+                result["audit_events"] = db.execute("SELECT count(*) FROM audit").fetchone()[0]
+                result["persistence"] = "sqlite"
+            return status,result
