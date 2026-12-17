@@ -74,13 +74,30 @@ def main():
                 click(driver,"Refresh")
                 expect(driver.get_by_text("Latest evidence renewal: CLEANLINESS · APPROVED",exact=True)).to_be_visible()
                 # The actual pickup gate is enforced. Choose a minute boundary
-                # 50–110 seconds away, allowing UI actions to complete first.
-                pickup=math.ceil((time.time()+50)/60)*60
+                # 90–150 seconds away, allowing UI actions to complete first.
+                pickup=math.ceil((time.time()+90)/60)*60
                 rider.locator("#pickup").fill(rider.evaluate("(ms)=>localDate(new Date(ms))",pickup*1000))
                 click(rider,"Request independent offers");click(driver,"Refresh")
                 driver.locator("[id^=fare-]").first.fill("75")
                 click(driver,"Submit private offer");click(rider,"Refresh");fits_mobile(rider)
                 click(rider,"Authorize test payment and book");fits_mobile(rider)
+                rider.get_by_text("Optional test flight tracking",exact=True).click()
+                click(rider,"Link test flight")
+                click(reviewer,"Refresh")
+                reviewer.get_by_text("Submit synthetic flight observation",exact=True).click()
+                reviewer.get_by_label("Test flight status").select_option("CANCELLED")
+                click(reviewer,"Record test flight observation")
+                click(rider,"Refresh");click(driver,"Refresh")
+                expect(driver.get_by_text("Passenger confirmation required before verification or no-show. Booking and fare remain intact.",exact=True)).to_be_visible()
+                expect(driver.get_by_role("button",name="Report no-show after contact attempt",exact=True)).to_have_count(0)
+                alert=rider.get_by_text("Flight disruption: passenger review required",exact=True)
+                with rider.expect_response(lambda r:r.url==base+"/safety-cases" and r.request.method=="GET"):
+                    alert.locator("..").get_by_role("button",name="Mark read").click()
+                settle(rider)
+                expect(rider.get_by_text("Flight disruption: passenger review required · read",exact=True)).to_be_visible()
+                click(rider,"Keep my pickup time")
+                expect(rider.get_by_text("Flight disruption: passenger review required · read",exact=True)).to_have_count(0)
+                fits_mobile(rider)
                 help_panel(rider);rider.get_by_label("Trip help category").select_option("PAYMENT")
                 click(rider,"Open support case");click(driver,"Refresh")
                 expect(driver.get_by_text("No support cases.",exact=True)).to_be_visible()
