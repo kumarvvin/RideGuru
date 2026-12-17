@@ -59,6 +59,9 @@ function rideStatus(c,r){
   if(r.pickup_change_pending)c.append(el('p','New pickup awaiting driver confirmation.','notice'));
   if(r.recovery_status)c.append(el('p','Recovery: '+r.recovery_status+(r.recovery_status==='SUPPORT_REQUIRED'?' — no active backup; support review needed.':''),'notice'));
   if(r.no_show_reported)c.append(el('p','No-show reported; support review required.','notice'));
+  if(r.driver_eligibility_review)c.append(el('p','Driver eligibility needs review. The confirmed ride is not cancelled; support must resolve or arrange a backup.','notice'));
+  if(r.coordination_reset_requested)c.append(el('p','Pickup correction requested; waiting for independent review.','notice'));
+  if(r.coordination_reset_used)c.append(el('p','Pickup correction already used. Fresh arrival and PIN required.','caption'));
   if(r.cancellation_fee_status)c.append(el('p','Cancellation fee: '+r.cancellation_fee_status+' (no charge in sandbox).','caption'));
 }
 function selectControl(values,label){
@@ -68,7 +71,8 @@ function riderJourney(c,r){
   let stages=r.direction==='FROM_AIRPORT'?['IMMIGRATION','BAGGAGE_CLAIM','WALKING_TO_PICKUP','READY_AT_PICKUP','HIDDEN']:['WAITING_AT_HOME','READY_AT_PICKUP','HIDDEN'];
   let status=selectControl(stages,'Share your current readiness');
   c.append(el('p','Share optional readiness only with your current assigned driver; expired after 15 minutes.','caption'),status,button('Share readiness',async()=>{await requestAction(r,'rider-stage',{stage:status.value});await refresh()}));
-  if(r.driver_stage==='ARRIVED'&&!r.driver_stage_stale){
+  if(pilot&&r.pickup_reset_available&&!r.coordination_reset_requested)c.append(button('Request pickup correction',async()=>{if(!window.confirm('Ask support to review this no-show or PIN lock? A fresh arrival and identity check will still be required.'))return;await requestAction(r,'request-reset');await refresh()}));
+  if(r.driver_stage==='ARRIVED'&&!r.driver_stage_stale&&!r.no_show_reported&&!r.safety_review_required&&!r.driver_eligibility_review&&!['LOCKED','SUPPORT_REQUIRED'].includes(r.pin_status)){
     c.append(button('Generate pickup PIN',async()=>{
       if(!window.confirm('I have checked that the assigned driver and vehicle match the pickup identity shown.'))return;
       let p=await requestAction(r,'issue-pin',{identity_matched:true});
@@ -80,6 +84,7 @@ function riderJourney(c,r){
   }
 }
 function driverJourney(c,r){
+  if(r.no_show_reported||r.safety_review_required||r.driver_eligibility_review||['LOCKED','SUPPORT_REQUIRED'].includes(r.pin_status)){c.append(el('p','Pickup blocked pending support review. Do not start the ride.','notice'));return;}
   const stageButton=(label,stage)=>button(label,async()=>{await requestAction(r,'driver-stage',{stage});await refresh()});
   if(r.driver_stage!=='ARRIVED')c.append(stageButton('Report en route','EN_ROUTE'));
   if(['EN_ROUTE','ARRIVED'].includes(r.driver_stage))c.append(stageButton(r.driver_stage==='ARRIVED'?'Refresh arrival status':'Report arrival','ARRIVED'));
@@ -101,8 +106,12 @@ async function showCases(box,who){
   for(let x of cases){
     let c=card(x.category.replaceAll('_',' '),x.status+' · '+new Date(x.created_at).toLocaleString()+' · '+x.reporter_role);
     if(isReviewer&&x.status!=='RESOLVED'){
+      if(pilot&&x.status==='ACKNOWLEDGED'&&x.assignment_driver&&x.reporter_role==='passenger'&&x.category!=='OTHER'){
+        if(!x.hold_status)c.append(button('Place temporary safety restriction',async()=>{if(!window.confirm('Pause new assignments and unstarted pickups for this driver while the report is independently reviewed? This does not establish wrongdoing or cancel trips.'))return;await api('/safety-restrictions/'+x.id+'/decision',{request_id:uid(),expected_version:x.version,decision:'PLACE',reason:'PRECAUTIONARY_REVIEW'});await refresh()}));
+        if(x.hold_status==='ACTIVE')c.append(el('p','Precaution active · review due '+new Date(x.hold_due_at).toLocaleString()+(x.hold_review_due?' (overdue)':'')+(x.appeal_status==='REQUESTED'?' · driver requested review':''),'notice'),button('Lift reviewed restriction',async()=>{if(!window.confirm('Confirm independent review found it appropriate to lift this restriction? Other restrictions remain in effect.'))return;await api('/safety-restrictions/'+x.id+'/decision',{request_id:uid(),expected_version:x.version,decision:'LIFT',reason:'REVIEWED_AND_CLEARED'});await refresh()}));
+      }
       let reasons=x.status==='OPEN'?['REVIEW_IN_PROGRESS','REFERRED_TO_SUPPORT']:['SYNTHETIC_CHECK_COMPLETE','DUPLICATE'];let why=selectControl(reasons,'Case decision reason');
-      c.append(why,button(x.status==='OPEN'?'Acknowledge report':'Resolve simulated case',async()=>{await api('/safety-cases/'+x.id+'/decision',{request_id:uid(),expected_version:x.version,decision:x.status==='OPEN'?'ACKNOWLEDGE':'RESOLVE',reason:why.value});await refresh()}));
+      if(x.hold_status!=='ACTIVE')c.append(why,button(x.status==='OPEN'?'Acknowledge report':'Resolve simulated case',async()=>{await api('/safety-cases/'+x.id+'/decision',{request_id:uid(),expected_version:x.version,decision:x.status==='OPEN'?'ACKNOWLEDGE':'RESOLVE',reason:why.value});await refresh()}));
     }
     box.append(c);
   }
@@ -267,6 +276,22 @@ async function pilotDriverPanels(box,who){
   if(o.status==='APPROVED'){let pref=await api('/preference-consent');if(actor()!==who)return;
     c.append(button(pref.enabled?'Disable preferred-driver invitations':'Accept preferred-driver invitations',async()=>{await api('/preference-consent',{request_id:uid(),enabled:!pref.enabled});await refresh()}));}
   box.append(c);
+  if(o.status==='APPROVED'){
+    let e=await api('/eligibility'),holds=await api('/safety-restrictions');if(actor()!==who)return;
+    let renewal=e.renewal,elig=card('Driver eligibility',e.eligible_now?'Evidence current for basic eligibility; each ride is checked separately.':'Cannot accept new rides until eligibility is reviewed.');
+    if(e.cleanliness_until)elig.append(el('p','Cleanliness check valid until '+new Date(e.cleanliness_until).toLocaleString(),'caption'));
+    let dates=el('details');dates.append(el('summary','Document and airport authorization expiry'));
+    for(let [key,date] of Object.entries({...e.document_expiries,...e.vehicle_expiries,...e.airport_expiries}))dates.append(el('p',key.replaceAll('_until','').replaceAll('_',' ')+' · '+new Date(date).toLocaleDateString(),'caption'));
+    elig.append(dates);
+    if(e.reasons.length)elig.append(el('p',e.reasons.map(x=>x.replaceAll('_',' ')).join(' · '),'notice'));
+    if(renewal)elig.append(el('p','Latest evidence renewal: '+renewal.kind+' · '+renewal.status,'caption'));
+    if(renewal?.status!=='PENDING'){
+      let kind=selectControl(['CLEANLINESS','FULL'],'Evidence renewal type'),fixture=selectControl(['VALID_TEST_EVIDENCE','INVALID_TEST_EVIDENCE'],'Synthetic renewal evidence');
+      elig.append(el('p','Submit a new synthetic cleanliness check or document renewal; approval is independent. Existing evidence is unchanged until approval.','caption'),kind,fixture,button('Submit renewal for review',async()=>{await api('/eligibility/renewal',{request_id:uid(),expected_version:renewal?.version||0,kind:kind.value,fixture:fixture.value});await refresh()}));
+    }
+    for(let h of holds){let hc=card('Precautionary restriction',h.status+' · review due '+new Date(h.review_due_at).toLocaleString());hc.append(el('p','A reviewed precaution is not a finding of wrongdoing. Other cases and reporter details are private.','caption'));if(h.review_due)hc.append(el('p','Review overdue; restriction remains until reviewed.','notice'));if(h.appeal_status)hc.append(el('p','Review request: '+h.appeal_status,'caption'));if(h.status==='ACTIVE'&&!h.appeal_status)hc.append(button('Request independent review',async()=>{await api('/safety-restrictions/'+h.id+'/appeal',{request_id:uid(),expected_version:h.version});await refresh()}));elig.append(hc)}
+    box.append(elig);
+  }
   let w=await api('/wallet');if(actor()!==who)return;
   let wallet=card('Simulated driver earnings','Available: '+money(w.available_cents)+' · Held '+money(w.held_cents)+' · Simulated paid: '+money(w.simulated_paid_cents));
   for(let r of w.rides)wallet.append(el('p',r.ride_id.slice(0,8)+' · '+money(r.driver_earnings_cents)+' · '+r.payout_status,'caption'));
@@ -276,7 +301,7 @@ async function pilotReviewerPanels(box,who){
   if(!pilot)return;
   let queue=await api('/onboarding-queue');if(actor()!==who)return;
   box.append(el('h2','Test driver applications'));
-  for(let o of queue){let c=card(o.username,o.fixture+' · '+o.status+' · '+(o.vehicle||'SEDAN')+' · child seats '+(o.child_seats||0)+' · wheelchair '+Boolean(o.wheelchair_accessible));if(o.status==='PENDING')for(let d of ['APPROVE','REJECT'])c.append(button(d,async()=>{await api('/onboarding/'+o.driver_id+'/decision',{request_id:uid(),expected_version:o.version,decision:d,reason:d==='APPROVE'?'SYNTHETIC_DOCUMENT_CHECKED':'EXPIRED_OR_INVALID'});await refresh()}));box.append(c)}
+  for(let o of queue){let c=card(o.username,o.fixture+' · '+o.status+' · '+(o.vehicle||'SEDAN')+' · child seats '+(o.child_seats||0)+' · wheelchair '+Boolean(o.wheelchair_accessible));if(o.status==='PENDING')for(let d of ['APPROVE','REJECT'])c.append(button(d,async()=>{await api('/onboarding/'+o.driver_id+'/decision',{request_id:uid(),expected_version:o.version,decision:d,reason:d==='APPROVE'?'SYNTHETIC_DOCUMENT_CHECKED':'EXPIRED_OR_INVALID'});await refresh()}));if(o.renewal){let n=o.renewal;c.append(el('p','Renewal: '+n.kind+' · '+n.fixture+' · '+n.status+' · '+new Date(n.submitted_at).toLocaleString(),'caption'));if(n.status==='PENDING')for(let d of ['APPROVE','REJECT'])c.append(button(d==='APPROVE'?'Approve evidence renewal':'Reject evidence renewal',async()=>{await api('/eligibility/'+o.driver_id+'/decision',{request_id:uid(),expected_version:n.version,decision:d});await refresh()}))}box.append(c)}
   let rows=await api('/finance-desk');if(actor()!==who)return;
   box.append(el('h2','Simulated finance desk'));
   for(let p of rows){let c=card('Ride '+p.ride_id.slice(0,8),p.state+' · '+money(p.amount_cents)+' · '+p.payout_status);
@@ -323,6 +348,7 @@ async function refresh(){
       by('listTitle').textContent='Scoped invitations and assignments';const canDrive=await pilotDriverPanels(box,who);if(actor()!==who)return;let rows=await api('/invitations'),booked=await api('/assignments'),anchors=await api('/return-anchors'),availability=await api('/availability');if(actor()!==who)return;
       let av=card('Ride availability',availability.effective?'Available for new invitations until '+new Date(availability.until).toLocaleString():'Not accepting new invitations');
       av.append(el('p','Going offline does not cancel confirmed rides.','caption'));
+      if(availability.available&&availability.eligibility_reasons?.length)av.append(el('p','Availability consent is on, but eligibility review blocks new rides.','notice'));
       if(who!=='driver-unverified'&&canDrive){
         let until=el('input');until.type='datetime-local';until.value=localDate(new Date(Date.now()+24*3600000));until.setAttribute('aria-label','Available until');av.append(until,
           button('Set available until',async()=>{await api('/availability',{request_id:uid(),expected_version:availability.version,available:true,until:new Date(until.value).toISOString()});await refresh()}),
@@ -349,6 +375,11 @@ async function refresh(){
       let desk=await api('/recovery-desk');if(actor()!==who)return;box.append(el('h2','Synthetic recovery desk'));
       for(const r of desk){let c=card(r.zone+' · '+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);
         if(r.direction==='FROM_AIRPORT'&&['REQUESTED','ASSIGNED','RECOVERY_PENDING'].includes(r.status))timeControl(c,r,'Mock flight readiness (arrival + terminal buffer)','flight',new Date(new Date(r.pickup_at).getTime()+45*60000).toISOString());
+        if(pilot&&r.status==='ASSIGNED'){
+          if(r.coordination_reset_requested&&!r.safety_review_required&&!r.driver_eligibility_review)c.append(button('Approve pickup correction',async()=>{if(!window.confirm('After reviewing the contact and identity evidence, reset pickup coordination once? Old arrival and PIN are invalidated.'))return;await requestAction(r,'review-reset');await refresh()}));
+          const reasons=[];if(r.driver_eligibility_review)reasons.push('ELIGIBILITY');if(r.safety_review_required)reasons.push('SAFETY');if(r.no_show_reported||['LOCKED','SUPPORT_REQUIRED'].includes(r.pin_status))reasons.push('COORDINATION');if(r.schedule_status==='CONFLICT'||r.pickup_change_pending)reasons.push('SCHEDULE');
+          if(reasons.length){let reason=selectControl(reasons,'Backup recovery reason');c.append(reason,button('Release and search for backup',async()=>{if(!window.confirm('Release this unstarted assignment? Keep the passenger booking and locked fare; search only eligible backups. No replacement is guaranteed.'))return;await requestAction(r,'review-recovery',{reason:reason.value});await refresh()}))}
+        }
         if(r.status==='RECOVERY_PENDING')c.append(button('Retry eligible backup search',async()=>{await requestAction(r,'retry');notify('Recovery search refreshed');await refresh()}));
         box.append(c)}}
     await showCases(box,who);
