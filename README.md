@@ -1,4 +1,4 @@
-# RideGuru — AeroRide v0.11 (draft)
+# RideGuru — AeroRide v0.12 (draft)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
 AeroRide is the rider-facing community project; AeroLoop is the route-optimization engine.
@@ -10,6 +10,10 @@ infrastructure and operating approvals remain unverified.
 ## Authenticated first-ride pilot (zero cloud cost)
 
 See [First ride test guide](docs/FIRST_RIDE_READY.md). Run `python pilot_local.py --init-reviewer test-reviewer` once, then `python pilot_local.py` and open http://127.0.0.1:8082/. Separate synthetic accounts, driver review, consented location test, simulated checkout, receipt and payout. No real identities or funds.
+
+## Rider and driver experience
+
+See [v0.12 release notes](docs/COMMUNITY_RELEASE_V0.12.md): saved/preferred drivers with opt-in and explicit fallback, fresh repeat trips, five reviewed synthetic vehicle classes, equipment requirements and bounded stops with schedule allowances.
 
 ## Route-aware return advisory
 
