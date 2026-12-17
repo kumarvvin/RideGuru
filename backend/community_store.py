@@ -11,8 +11,11 @@ import json
 import sqlite3
 
 from .community_market import CommunityMarket
+from .pilot_market import PilotMarket, PILOT_MAPS
+from .pilot_tracking import LocationBuffer
+from .app import Problem
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
         "_availability", "_dispatch_state", "_journeys", "_cases")
@@ -35,7 +38,12 @@ def decoded(bucket, payload):
     return value
 
 class SQLiteMarket:
-    def __init__(self, path, clock=lambda: datetime.now(timezone.utc)):
+    def __init__(self, path, clock=lambda: datetime.now(timezone.utc), mode="demo", allow_device_gps=False):
+        if mode not in ("demo","pilot"):raise ValueError("Invalid local database mode")
+        self.mode=mode
+        self.maps=MAPS+(PILOT_MAPS if mode=="pilot" else ())
+        self.factory=PilotMarket if mode=="pilot" else CommunityMarket
+        self.location_buffer=LocationBuffer(allow_device_gps) if mode=="pilot" else None
         self.path = Path(path).resolve()
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.clock = clock
@@ -45,6 +53,7 @@ class SQLiteMarket:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
                     raise RuntimeError("Refusing to initialize an unrecognized database")
                 for statement in (
+                    "CREATE TABLE market_meta(mode TEXT PRIMARY KEY CHECK(mode IN ('demo','pilot')))",
                     """CREATE TABLE entities(bucket TEXT NOT NULL, entity_key TEXT NOT NULL,
                        payload TEXT NOT NULL, owner TEXT, ride_id TEXT, status TEXT,
                        position INTEGER NOT NULL, PRIMARY KEY(bucket,entity_key))""",
@@ -58,14 +67,18 @@ class SQLiteMarket:
                        kind TEXT NOT NULL, delivered_at TEXT NOT NULL)""",
                 ):
                     db.execute(statement)
-                self.save(db, CommunityMarket(clock), {}, 0)
+                db.execute("INSERT INTO market_meta VALUES(?)",(self.mode,))
+                self.save(db, self.factory(clock), {}, 0)
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 1:
-                # Additive logical buckets use the existing entity table. No old
-                # status implies verification; existing in-progress rides may finish.
+            elif version in (1,2):
+                if self.mode!="demo":raise RuntimeError("Legacy demo data cannot be opened as authenticated pilot")
+                db.execute("CREATE TABLE market_meta(mode TEXT PRIMARY KEY CHECK(mode IN ('demo','pilot')))")
+                db.execute("INSERT INTO market_meta VALUES('demo')")
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif version != SCHEMA_VERSION:
                 raise RuntimeError("Unsupported market schema; migration required")
+            modes=db.execute("SELECT mode FROM market_meta").fetchall()
+            if modes!=[(self.mode,)]:raise RuntimeError("Database mode mismatch; demo and pilot data must be isolated")
         if self.path.is_file():
             self.path.chmod(0o600)
 
@@ -85,12 +98,14 @@ class SQLiteMarket:
             db.close()
 
     def load(self, db):
-        m = CommunityMarket(self.clock)
-        for bucket in MAPS:
+        m = self.factory(self.clock)
+        if self.mode=="pilot":m.location_buffer=self.location_buffer
+        for bucket in self.maps:
             setattr(m, bucket, {})
         old = {}
         for bucket, key, payload, owner, ride_id, status, position in db.execute(
                 "SELECT bucket,entity_key,payload,owner,ride_id,status,position FROM entities ORDER BY bucket,position"):
+            if bucket not in self.maps:raise RuntimeError("Unrecognized entity bucket")
             k = tuple(json.loads(key)) if bucket in TUPLE_KEYS else key
             getattr(m, bucket)[k] = decoded(bucket, payload)
             old[(bucket,key)] = (payload,owner,ride_id,status,position)
@@ -99,7 +114,7 @@ class SQLiteMarket:
 
     def save(self, db, m, old, event_count):
         current = {}
-        for bucket in MAPS:
+        for bucket in self.maps:
             for index,(key,value) in enumerate(getattr(m,bucket).items()):
                 k = encode(key) if bucket in TUPLE_KEYS else key
                 owner = ride_id = status = None
@@ -131,18 +146,36 @@ class SQLiteMarket:
             db.execute("UPDATE outbox SET delivered_at=? WHERE event_id=?",(now,event_id))
         return len(rows)
 
-    def dispatch(self, method, path, actor, body):
+    def _execute(self,path,operation):
         with self.transaction() as db:
-            m, old, count = self.load(db)
-            status, result = m.dispatch(method,path,actor,body)
+            m,old,count=self.load(db)
+            status,result=operation(m)
             self.save(db,m,old,count)
-            if path == "/health":
-                result["persistence"] = "sqlite"
-            if path in ("/ops-status","/dispatch-cycle"):
-                if path == "/dispatch-cycle":
-                    result["local_deliveries"] = self.drain(db)
-                result["outbox_pending"] = db.execute("SELECT count(*) FROM outbox WHERE delivered_at IS NULL").fetchone()[0]
-                result["outbox_delivered"] = db.execute("SELECT count(*) FROM local_sink").fetchone()[0]
-                result["audit_events"] = db.execute("SELECT count(*) FROM audit").fetchone()[0]
-                result["persistence"] = "sqlite"
+            if path=="/health":result["persistence"]="sqlite"
+            if status<400 and path in ("/ops-status","/dispatch-cycle"):
+                if path=="/dispatch-cycle":result["local_deliveries"]=self.drain(db)
+                result["outbox_pending"]=db.execute("SELECT count(*) FROM outbox WHERE delivered_at IS NULL").fetchone()[0]
+                result["outbox_delivered"]=db.execute("SELECT count(*) FROM local_sink").fetchone()[0]
+                result["audit_events"]=db.execute("SELECT count(*) FROM audit").fetchone()[0]
+                result["persistence"]="sqlite"
             return status,result
+
+    def dispatch(self, method, path, actor, body):
+        if self.mode!="demo":raise Problem(403,"Pilot requires authenticated sessions")
+        return self._execute(path,lambda m:m.dispatch(method,path,actor,body))
+
+    def pilot_dispatch(self,method,path,token,body):
+        if self.mode!="pilot":raise Problem(403,"Pilot requires separate database")
+        return self._execute(path,lambda m:m.pilot_dispatch(method,path,token,body))
+
+    def bootstrap_reviewer(self,name,password):
+        if self.mode!="pilot":raise Problem(403,"Pilot database required")
+        return self._execute("/bootstrap",lambda m:(201,m.create_account(name,password,"reviewer")))[1]
+
+    def tick(self):
+        # Local scheduler only; no impersonated reviewer HTTP identity.
+        def run(m):
+            if self.mode=="pilot":self.location_buffer.prune(self.clock())
+            m._refresh()
+            return 200,m.dispatch_cycle()
+        return self._execute("/dispatch-cycle",run)
