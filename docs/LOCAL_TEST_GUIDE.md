@@ -1,4 +1,4 @@
-# Run RideGuru / AeroRide v0.8 (local test only)
+# Run RideGuru / AeroRide v0.9 (local test only)
 
 This draft includes the preceding v0.6, v0.7 recovery and v0.7.1 return-advisory
 work. It is not the default branch and is not a public ride service.
@@ -10,8 +10,8 @@ Install Git and Python 3.12 first if needed. Start in a folder that does not con
 a previous RideGuru clone; no Python packages are needed for this local slice.
 
 ```powershell
-git clone --branch feature/08-persistent-dispatch --single-branch https://github.com/kumarvvin/RideGuru.git RideGuru-v08
-cd RideGuru-v08
+git clone --branch feature/09-pickup-safety --single-branch https://github.com/kumarvvin/RideGuru.git RideGuru-v09
+cd RideGuru-v09
 python --version
 python community_local.py
 ```
@@ -59,6 +59,24 @@ the rider sees no offer until the reviewer records an explicit decision. Low
 price alone does not establish dangerous intent. To test rejected eligibility,
 select the unverified driver, which has no invitations. No real verification occurs.
 
+## Test pickup verification and safety
+
+Start with a fresh test booking with pickup a few minutes in the future. Assign
+a driver. As Passenger, share your manual readiness status. As the assigned Driver,
+choose En route then Arrived (within 30 minutes of pickup). As Passenger, Refresh,
+check the fabricated driver and plate, then Generate pickup PIN. Record the
+one-time code; switch to the Driver and refresh. Try a wrong PIN first, then
+enter the correct code **after the scheduled pickup time**; the ride starts only
+after verification. Complete the ride and inspect the driver's completed history.
+The unassigned driver cannot see it.
+
+Test a separate booking: create a private identity-mismatch safety report before
+pickup. The booking is held for review; the other actor cannot see report details.
+As Safety reviewer, acknowledge then resolve the synthetic case; generate a
+new PIN after the cooldown. No reviewer can bypass PIN verification.
+A real emergency requires calling emergency services directly: this demo is
+not monitored and does not contact any responders.
+
 ## Automated tests
 
 Open another terminal in the checkout, or stop the local server. The tests and
@@ -67,9 +85,10 @@ smoke test use isolated temporary data, not your demo DB.
 ```powershell
 python -m unittest discover -s tests -p "test_community*.py" -v
 python scripts/community_smoke.py
+python scripts/community_journey_smoke.py
 ```
 
-Expected at this revision: 54 community tests pass; the HTTP smoke prints PASS
+Expected at this revision: 66 community tests pass; both HTTP smoke scripts print PASS
 including server restart, privacy, assignment recovery, return advisory and outbox.
 For the full historical suite, optional dev dependencies include boto3; install
 only if wanted (`python -m pip install -r requirements-dev.txt`).
@@ -89,4 +108,4 @@ selects the old ephemeral mode; `AERO_COMMUNITY_TICK_SECONDS=0` disables the
 **Known boundaries:** two approved synthetic sedan drivers; modeled corridors,
 no real traffic/flight/GPS integration, no real end-user authentication, no
 payments, no mobile stores, no live permits/coverage, no real incident response.
-The app is not production-ready. See [v0.8 release](COMMUNITY_RELEASE_V0.8.md).
+The app is not production-ready. See [v0.9 release](COMMUNITY_RELEASE_V0.9.md).
