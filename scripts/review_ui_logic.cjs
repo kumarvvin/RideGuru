@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Framework-free regression of real frontend functions with a DOM stub.
+// Not a browser, screenshot, screen-reader or layout test.
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),cp=require('node:child_process');
+const raw=fs.readFileSync('web/community.html','utf8');
+let source=raw.split('<script>')[1].split('</script>')[0];
+source=source.slice(0,source.indexOf("by('actor').addEventListener"));
+class Node {
+ constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.value='';this.attributes={};this.className=''}
+ append(...items){this.children.push(...items)}
+ addEventListener(type,fn){this.listener=fn}
+ setAttribute(k,v){this.attributes[k]=v}
+ setCustomValidity(value){this.validationMessage=value}
+ focus(){this.focused=true}
+}
+const ids={pickup:new Node('input'),vehicle:new Node('select'),seats:new Node('input'),bags:new Node('input')};
+ids.vehicle.value='SEDAN';ids.seats.value='4';ids.bags.value='4';
+const dom={getElementById:id=>ids[id]||(ids[id]=new Node('div')),createElement:tag=>new Node(tag),body:{dataset:{pilot:'true'}}};
+let ctx=vm.createContext({document:dom,console,Date,Intl,crypto:require('crypto').webcrypto});
+vm.runInContext(source,ctx);
+const flatten=n=>[n,...n.children.flatMap(flatten)];
+(async()=>{
+  ctx.box=new Node('div');
+  await vm.runInContext(`(async()=>{session={id:'reviewer-test-uuid',role:'reviewer'};api=async()=>[{id:'test-case',category:'IDENTITY_MISMATCH',status:'OPEN',created_at:new Date().toISOString(),reporter_role:'passenger',version:1}];await showCases(box,actor());updateCaps()})()`,ctx);
+  let labels=flatten(ctx.box).map(n=>n.textContent);
+  assert.ok(labels.includes('Safety case desk'));assert.ok(labels.includes('Acknowledge report'));
+  ctx.box=new Node('div');await vm.runInContext(`(async()=>{session={id:'reviewer-test-uuid',role:'passenger'};await showCases(box,actor())})()`,ctx);
+  assert.ok(!flatten(ctx.box).map(n=>n.textContent).includes('Acknowledge report'));
+  const backend=JSON.parse(cp.execFileSync('python',['-c','import json;from backend.community_experience import CAPACITY;print(json.dumps(CAPACITY))'],{encoding:'utf8'}));
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(vehicleCaps)',ctx)),backend);
+  assert.equal(ids.bags.max,2);
+  ids.vehicle.value='XL';ids.seats.value='4';ids.wheelchair.value='true';
+  vm.runInContext('updateCaps()',ctx);assert.equal(ids.bags.max,3);assert.equal(ids.seats.max,5);
+  ids.vehicle.value='SEDAN';vm.runInContext('updateCaps()',ctx);assert.ok(ids.wheelchair.validationMessage);
+  const keys=JSON.parse(vm.runInContext(`JSON.stringify((()=>{let a=bookingKey({seats:2}),b=bookingKey({seats:2}),c=bookingKey({seats:3});session={id:'new-rider',role:'passenger'};let d=bookingKey({seats:3});return [a,b,c,d]})())`,ctx));
+  assert.equal(keys[0],keys[1]);assert.notEqual(keys[1],keys[2]);assert.notEqual(keys[2],keys[3]);
+  vm.runInContext("requestMessage('test failure',true)",ctx);assert.equal(ids.requestMessage.textContent,'test failure');assert.equal(ids.requestMessage.focused,true);
+  vm.runInContext('updatePickupHint();updateOptionalFields()',ctx);
+  assert.ok(ids.houstonPickup.textContent.includes('Houston pickup:'));
+  assert.equal(ids.preferencePolicy.disabled,true);assert.equal(ids.minutes1.disabled,true);
+  assert.ok(raw.includes('<details id="optionalPreferences">'));assert.ok(raw.includes("window.confirm('Cancel this ride?"));
+  console.log('PASS: actual frontend role controls, capacity table parity and equipment validation, request retry key, inline error, Houston time, optional controls and cancellation confirmation. DOM stub, not rendered UI.');
+})().catch(e=>{console.error(e);process.exitCode=1});
