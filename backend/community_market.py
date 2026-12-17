@@ -588,6 +588,9 @@ class CommunityMarket:
     def _journey(self,r):
         return self._journeys.setdefault(r["id"],journey.new_journey())
 
+    def _flight_hold(self,rid):
+        return False  # Authenticated pilot supplies the flight continuity policy.
+
     def _safety_block(self,rid):
         return any(c["ride_id"]==rid and c["status"]!="RESOLVED" and c["category"] in ("IDENTITY_MISMATCH","EMERGENCY","UNSAFE_DRIVING","HARASSMENT")
                    for c in self._cases.values())
@@ -635,7 +638,7 @@ class CommunityMarket:
         generated=[]
         def operation(r):
             if body["identity_matched"] is not True:raise Problem(409,"Confirm the assigned driver and vehicle before issuing PIN")
-            if r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or not self._eligible(r["driver"],r):
+            if r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or self._flight_hold(rid) or not self._eligible(r["driver"],r):
                 raise Problem(409,"Pickup requires review before verification")
             code=journey.issue(self._journey(r),self.clock())
             generated.append(code)
@@ -659,7 +662,7 @@ class CommunityMarket:
         safe={k:v for k,v in body.items() if k!="pin"}
         def operation(r):
             now=self.clock()
-            if r["status"]!="ASSIGNED" or r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or not self._eligible(uid,r):
+            if r["status"]!="ASSIGNED" or r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or self._flight_hold(rid) or not self._eligible(uid,r):
                 raise Problem(409,"Ride cannot start; resolve assignment or safety review first")
             if now<dt(r["pickup_at"]) or any(x["status"]=="IN_PROGRESS" or dt(x["pickup_at"])<dt(r["pickup_at"]) for x in self._driver_rides(uid,rid)):
                 raise Problem(409,"Pickup not due or another ride is in progress")
@@ -762,6 +765,7 @@ class CommunityMarket:
                     raise Problem(400,"Invalid completion estimate")
                 r.update(estimated_end_at=end.isoformat(),delay_observed_at=observed.isoformat())
             elif action=="no-show":
+                if self._flight_hold(rid):raise Problem(409,"Passenger flight review required; seek support instead of reporting no-show")
                 journey.assert_no_show(self._journey(r),r,now,body["contact_attempted"])
                 journey.clear_pin(self._journey(r))
                 r["no_show_reported"]=True  # Support review only; no cancellation or fees.
@@ -783,6 +787,8 @@ class CommunityMarket:
             if oid:self._offers[oid]["status"]="CANCELLED"
             self._close_market(rid)
             fee="NOT_APPLICABLE" if not r.get("locked_pricing") or r["status"]=="RECOVERY_PENDING" or dt(r["pickup_at"])-self.clock()>timedelta(hours=1) else "POLICY_REVIEW_REQUIRED"
+            if fee=="POLICY_REVIEW_REQUIRED" and self._flight_hold(rid):
+                fee="FLIGHT_DISRUPTION_REVIEW_REQUIRED"
             r.update(status="CANCELLED",cancellation_fee_status=fee,version=r["version"]+1)
             for key in ("schedule_status","schedule_conflicts","recovery_status","coordination_reset_requested"):
                 r.pop(key,None)
