@@ -165,4 +165,52 @@ class ReturnTests(unittest.TestCase):
         self.now+=timedelta(minutes=31)
         self.bad(409,lambda:self.plan(a,at_airport_if_completed=True))
 
+
+    def road_matrix(self, *, unavailable=False, detour=False, slow_outbound=False):
+        from backend.return_routing import Matrix
+        legs={("Katy","IAH"):(450,120 if slow_outbound else 60),("IAH","Katy"):(450,60),
+              ("IAH","West Houston"):(330,45),("West Houston","Katy"):(400 if detour else 130,70 if detour else 20),
+              ("IAH","IAH"):(0,0),("Katy","Katy"):(0,0),("West Houston","West Houston"):(0,0)}
+        if unavailable:legs.pop(("IAH","Katy"))
+        return Matrix("OSRM_LOCAL_MATRIX",legs,"Synthetic OSRM fixture")
+
+    def test_road_matrix_enables_partial_return_beyond_fixed_corridor(self):
+        a=self.anchor("Katy");self.create("rider-b","FROM_AIRPORT",190,"West Houston")
+        self.assertEqual(self.plan(a)["decision"],"LEAVE_IF_NO_MATCH")
+        p=self.market.return_plan("driver-a",self.body(a),matrix=self.road_matrix())
+        self.assertEqual(p["decision"],"CONSIDER_RETURN_OFFER")
+        x=p["recommended"]
+        self.assertEqual((x["kind"],x["paid_miles10"],x["empty_miles10"],x["additional_physical_miles10"]),("PARTIAL_RETURN",330,130,10))
+        self.assertEqual(p["routing_source"],"OSRM_LOCAL_MATRIX")
+        self.assertEqual(x["incremental_headroom_cents"],x["projected_driver_payout_cents"]-x["incremental_target_payout_cents"])
+        self.assertGreaterEqual(x["standalone_time_valued_cost_cents"],x["projected_vehicle_cost_cents"])
+        self.assertEqual(x["incremental_value_cents"],x["incremental_headroom_cents"]+1)
+        self.assertFalse(p["bookable"])
+        self.assertNotIn("passenger",x)
+
+    def test_matrix_detour_rejected_and_unreachable_not_guessed(self):
+        a=self.anchor("Katy");self.create("rider-b","FROM_AIRPORT",190,"West Houston")
+        p=self.market.return_plan("driver-a",self.body(a),matrix=self.road_matrix(detour=True))
+        self.assertEqual(p["decision"],"LEAVE_IF_NO_MATCH")
+        p=self.market.return_plan("driver-a",self.body(a),matrix=self.road_matrix(unavailable=True))
+        self.assertEqual(p["decision"],"ROUTE_UNAVAILABLE")
+        self.assertIsNone(p["recommended"])
+
+    def test_road_duration_protects_pickup_and_existing_commitment(self):
+        a=self.anchor("Katy")
+        b=self.create("rider-b","FROM_AIRPORT",190,"West Houston")
+        self.assign(b,rider="rider-b")
+        p=self.market.return_plan("driver-a",self.body(a),matrix=self.road_matrix(slow_outbound=True))
+        self.assertEqual(p["decision"],"COMMITMENT_REVIEW")
+        self.assertIsNone(p["recommended"])
+        self.assertEqual(self.call("rider-b","/requests")[0]["status"],"ASSIGNED")
+
+    def test_confirmed_detour_not_financially_rejected(self):
+        a=self.anchor("Katy")
+        b=self.create("rider-b","FROM_AIRPORT",190,"West Houston")
+        self.assign(b,rider="rider-b")
+        p=self.market.return_plan("driver-a",self.body(a),matrix=self.road_matrix(detour=True))
+        self.assertEqual(p["decision"],"KEEP_CONFIRMED")
+        self.assertEqual(p["recommended"]["assignment_id"],b["id"])
+
 if __name__=="__main__":unittest.main()
