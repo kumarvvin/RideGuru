@@ -194,10 +194,11 @@ class JourneyTests(unittest.TestCase):
     def test_v1_migration_preserves_booking_and_requires_verification(self):
         with sqlite3.connect(self.path) as db:
             db.execute("DELETE FROM entities WHERE bucket IN ('_journeys','_cases')")
+            db.execute("DROP TABLE market_meta")
             db.execute("PRAGMA user_version=1")
         self.market=self.reopen()
         self.assertEqual(self.current()["id"],self.r["id"])
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
         self.arrive()
         self.bad(409,lambda:self.action("driver-a","start",pin="123456"))
