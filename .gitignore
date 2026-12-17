@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+.aws-sam/
+.env
+.env.*
+.samconfig.toml
+samconfig.toml
+
+# Credentials and local/private development data
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.json
+secrets/
+private/
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.log
+.venv/
+venv/

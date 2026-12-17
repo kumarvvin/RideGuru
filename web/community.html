@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AeroRide — Community sandbox</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#14332c;background:#f3f7f5;line-height:1.5}*{box-sizing:border-box}body{margin:0}header{background:#0e3c33;color:white;padding:1.5rem max(1.5rem,calc((100vw - 1080px)/2))}h1{font-size:1.6rem;margin:0}header p{margin:.35rem 0 0;color:#d2e6dc}main{max-width:1080px;margin:auto;padding:1.5rem}section{background:white;border:1px solid #d9e6df;border-radius:12px;padding:1.2rem;margin:1rem 0}h2{margin:0 0 .8rem;font-size:1.25rem}label{display:block;font-size:.85rem;font-weight:600;margin-bottom:.25rem}input,select,button{font:inherit;padding:.65rem;border:1px solid #a3bcb2;border-radius:7px;max-width:100%}input,select{width:100%;background:white;color:#14332c}button{background:#0e684f;color:white;border-color:#0e684f;cursor:pointer}button.secondary{background:white;color:#0e684f}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f4b525;outline-offset:2px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:1rem}.row{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}.card{border:1px solid #dae4df;border-radius:9px;padding:1rem;margin:.75rem 0}.caption{font-size:.85rem;color:#4f655d}.money{font-size:1.4rem;font-weight:700;letter-spacing:-.03em}.notice{background:#fff5dc;border:1px solid #f2c66a;color:#614201;padding:.75rem;border-radius:8px}#status{min-height:1.5em;font-weight:600}#status.error{color:#982d19}.hidden{display:none}.card h3{margin:0 0 .4rem}dl{display:grid;grid-template-columns:1fr auto;margin:.5rem 0;gap:.2rem 1rem}dt,dd{margin:0}dd{font-variant-numeric:tabular-nums;text-align:right}
+</style></head><body>
+<header><h1>AeroRide</h1><p>Community marketplace · development sandbox</p></header>
+<main>
+<p class="notice"><strong>Synthetic demo only.</strong> No real passengers, verification, payments or rides. Data resets when the server restarts.</p>
+<section><div class="row"><label for="actor">Test identity</label><select id="actor" style="width:auto"><option value="rider-a">Passenger A</option><option value="rider-b">Passenger B</option><option value="driver-a">Driver A (synthetic approved)</option><option value="driver-b">Driver B (synthetic approved)</option><option value="driver-unverified">Driver (unverified)</option><option value="reviewer">Safety reviewer</option></select><button id="refresh" class="secondary">Refresh</button></div><div id="status" aria-live="polite"></div></section>
+<section id="requestPanel"><h2>Request a ride</h2><form id="requestForm"><div class="grid">
+<div><label for="airport">Airport</label><select id="airport"><option>IAH</option><option>HOU</option></select></div>
+<div><label for="zone">Corridor</label><select id="zone"><option>Katy</option><option>West Houston</option><option>Cypress</option><option>Sugar Land</option><option>Downtown</option><option>Galveston</option></select></div>
+<div><label for="direction">Direction</label><select id="direction"><option value="TO_AIRPORT">To airport</option><option value="FROM_AIRPORT">From airport</option></select></div>
+<div><label for="pickup">Pickup (your system time)</label><input type="datetime-local" id="pickup" required></div>
+<div><label for="seats">Passenger seats</label><input type="number" id="seats" min="1" max="4" value="1" required></div>
+<div><label for="bags">Bags</label><input type="number" id="bags" min="0" max="4" value="1" required></div>
+</div><p class="caption">Sedan only in this increment. No address or passenger personal data is collected.</p><button type="submit">Request independent offers</button></form></section>
+<section><h2 id="listTitle">Your requests</h2><div id="items"></div></section>
+</main>
+<script>
+const by=id=>document.getElementById(id), actor=()=>by('actor').value, uid=()=>crypto.randomUUID();
+const date=new Date(Date.now()+86400000);date.setMinutes(date.getMinutes()-date.getTimezoneOffset());by('pickup').value=date.toISOString().slice(0,16);
+const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+function el(tag,value,cls){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n}
+function notify(t,error=false){by('status').textContent=t;by('status').className=error?'error':''}
+async function api(route,body){const r=await fetch(route,{method:body?'POST':'GET',headers:{'X-Demo-Actor':actor(),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok)throw new Error(j.error||'Request failed');return j}
+function card(title,description){const c=el('article',undefined,'card');c.append(el('h3',title),el('p',description,'caption'));return c}
+function button(label,action){let b=el('button',label);b.addEventListener('click',async()=>{b.disabled=true;try{await action()}catch(e){notify(e.message,true)}finally{b.disabled=false}});return b}
+function price(p){let n=el('div');n.append(el('div',money(p.total_cents),'money'));let d=el('dl');for(const [key,c] of [['Driver fare / payout',p.driver_payout_cents],['Operating contribution',p.operating_fee_cents],['External fees (placeholder)',p.external_fee_cents],['Processing estimate',p.estimated_processing_cents],['Platform commission',p.commission_cents]]){d.append(el('dt',key),el('dd',money(c)))}n.append(d);return n}
+async function refresh(){
+  let who=actor();let box=by('items');box.replaceChildren();by('requestPanel').classList.toggle('hidden',!who.startsWith('rider'));
+  try{
+    if(who.startsWith('rider')){
+      by('listTitle').textContent='Your requests';let rows=await api('/requests');if(actor()!==who)return;
+      if(!rows.length)box.append(el('p','No ride requests yet.','caption'));
+      for(const r of rows){let c=card(r.zone+(r.direction==='TO_AIRPORT'?' → ':' ← ')+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());if(r.locked_pricing)c.append(el('p','Assigned: '+r.driver),price(r.locked_pricing));else{let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
+        if(!offers.length)c.append(el('p','Waiting for eligible offers.','caption'));
+        for(let o of offers){let v=card(o.driver_label,'Independent offer');v.append(price(o.pricing),button('Accept this offer',async()=>{await api('/requests/'+r.id+'/accept',{offer_id:o.offer_id});notify('Synthetic assignment confirmed.');await refresh()}));c.append(v)}}
+        box.append(c);
+      }
+    }else if(who.startsWith('driver')){
+      by('listTitle').textContent='Scoped invitations and assignments';let rows=await api('/invitations'),booked=await api('/assignments');if(actor()!==who)return;
+      for(const r of booked){let c=card('Assigned: '+r.zone+' · '+r.airport,new Date(r.pickup_at).toLocaleString());c.append(price(r.locked_pricing));box.append(c)}
+      if(!rows.length)box.append(el('p','No active eligible invitations.','caption'));
+      for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
+    }else{by('listTitle').textContent='Independent offer review';let rows=await api('/reviews');if(actor()!==who)return;if(!rows.length)box.append(el('p','No pending reviews.','caption'));for(let o of rows){let c=card(o.driver_label,'Unusual synthetic fare · manual review');let reason=el('input');reason.placeholder='Record review reason (at least 8 characters)';reason.setAttribute('aria-label','Review reason');c.append(price(o.pricing),reason);for(const decision of ['APPROVE','REJECT'])c.append(button(decision==='APPROVE'?'Approve offer':'Reject offer',async()=>{await api('/reviews/'+o.offer_id+'/decision',{decision,reason:reason.value});notify('Review recorded');await refresh()}));box.append(c)}}
+  }catch(e){notify(e.message,true)}
+}
+by('actor').addEventListener('change',()=>{notify('');refresh()});by('refresh').addEventListener('click',refresh);
+by('requestForm').addEventListener('submit',async e=>{e.preventDefault();let b=e.submitter;if(b)b.disabled=true;try{await api('/requests',{request_id:uid(),airport:by('airport').value,zone:by('zone').value,direction:by('direction').value,pickup_at:new Date(by('pickup').value).toISOString(),vehicle:'SEDAN',seats:Number(by('seats').value),bags:Number(by('bags').value)});notify('Request created. Switch to a driver to submit a private offer.');await refresh()}catch(err){notify(err.message,true)}finally{if(b)b.disabled=false}});
+refresh();
+</script></body></html>

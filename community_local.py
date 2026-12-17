@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+"""Local synthetic API only. DO NOT expose behind a proxy or deploy to AWS."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import json
+import os
+from backend.app import Problem
+from backend.community_market import CommunityMarket, DEMO_ACTORS
+
+market = CommunityMarket()
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/":
+            data=(Path(__file__).parent/"web"/"community.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type","text/html; charset=utf-8")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Content-Security-Policy","default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self.api()
+    def do_POST(self): self.api()
+    def api(self):
+        try:
+            # Only loopback browser use, no cross-origin calls or real auth.
+            host=self.headers.get("Host","")
+            if host not in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}"):
+                raise Problem(403,"Only localhost is allowed")
+            if self.headers.get("Origin") not in (None, f"http://{host}"):
+                raise Problem(403,"Origin rejected")
+            if self.headers.get("Transfer-Encoding"):
+                raise Problem(400,"Unsupported transfer encoding")
+            size=int(self.headers.get("Content-Length","0"))
+            if not 0<=size<=16384: raise Problem(413,"Request too large")
+            body=json.loads(self.rfile.read(size) or "{}")
+            if not isinstance(body,dict):raise Problem(400,"JSON object required")
+            code,result=market.dispatch(self.command,self.path,DEMO_ACTORS.get(self.headers.get("X-Demo-Actor")),body)
+        except Problem as e: code,result=e.status,{"error":e.message}
+        except (ValueError,TypeError):code,result=400,{"error":"Invalid request"}
+        self.send_response(code)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+if __name__=="__main__":
+    port=int(os.getenv("AERO_COMMUNITY_PORT","8081"))
+    print(f"AeroRide synthetic community demo: http://127.0.0.1:{port}",flush=True)
+    ThreadingHTTPServer(("127.0.0.1",port),Handler).serve_forever()
