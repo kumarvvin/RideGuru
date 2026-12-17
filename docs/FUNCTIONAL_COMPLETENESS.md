@@ -3,6 +3,7 @@
 Evaluation against AeroRide master requirements v5.0, charter v1.0 and pinned
 [Namma Yatri parity register](MOBILITY_REFERENCE_REVIEW.md). This is a code/evidence
 assessment of the local community path, not a production launch checklist.
+See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINESS.md) for current blockers and evidence. AeroRide remains airport-first; RideGuru may expand later.
 **S** = implemented and tested locally (limited synthetic workflow);
 **P** = partial, with remaining functionality explicitly listed;
 **N** = not active in the community path. Legacy prototype functions do not count.
@@ -61,6 +62,8 @@ assessment of the local community path, not a production launch checklist.
 4. **v0.12** customer/driver experience: saved/preferred drivers, repeat rides,
    additional vehicles, modeled access needs and stops (draft/tested).
    Ordinary ratings, lost-and-found and support workflow move to the next increment.
+   **v0.12.1** readiness hardening and measured audit (proposal #19). Launch-blocking
+   renewal, safety triage and no-show/PIN recovery must receive priority.
 5. **v0.13** airport integration abstractions, consented location/ETA, flight
    adapter and notifications; use synthetic or free permitted data until approved.
 6. **v0.14** return efficiency: real route alignment, driver consent, interest,
