@@ -183,6 +183,7 @@ class FlightContinuity:
         Stable keys preserve read status during restart and repeated scheduler ticks.
         No itinerary or flight identifier in invitation notices.
         """
+        self._refresh_return_offers()
         now = self.clock()
         old, current = self._inbox, {}
         reviewers = [uid for uid, a in self._accounts.items() if a["role"] == "reviewer"]
@@ -236,6 +237,8 @@ class FlightContinuity:
         for iid, i in self._invites.items():
             if i["active"] and i["expires_at"] > now:
                 put(i["driver"], "RIDE_INVITATION", iid, 1, invitation_id=iid)
+        for uid, iid, revision in self.return_watch_notifications():
+            put(uid, "RETURN_MATCH_AVAILABLE", iid, revision, invitation_id=iid)
         self._inbox = current
 
     def notices(self, uid):
