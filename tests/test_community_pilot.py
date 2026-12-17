@@ -643,3 +643,220 @@ class PilotTests(unittest.TestCase):
         c=self.get("review-test","/safety-cases")[0]
         self.assertEqual(c["assignment_driver"],self.actors["driver-test"])
         self.assertFalse(self.current(r)["safety_review_required"])
+
+    def feedback(self,r,who="rider-test",rating=5,tags=None,body=None,expected=201):
+        return self.post(who,f"/requests/{r['id']}/feedback",body or {
+            "request_id":self.token(),"rating":rating,"tags":tags or []},expected)
+
+    def support(self,r,kind="BOOKING",who="rider-test",item=None,share=False,body=None,expected=201):
+        return self.post(who,f"/requests/{r['id']}/support",body or {
+            "request_id":self.token(),"kind":kind,"item_category":item,"share_with_counterpart":share},expected)
+
+    def support_action(self,c,who,action,body=None,**extra):
+        return self.post(who,f"/support-cases/{c['id']}/{action}",body or {
+            "request_id":self.token(),"expected_version":c["version"],**extra})
+
+    def test_feedback_private_both_sides_completed_only_and_idempotent(self):
+        r=self.assigned()
+        self.bad(409,lambda:self.feedback(r))
+        self.bad(409,lambda:self.feedback(r,"driver-test"))
+        self.complete(r)
+        payment=self.payinfo(r)
+        self.register("rider-other","passenger");self.register("driver-other","driver")
+        self.bad(404,lambda:self.feedback(r,"rider-other"))
+        self.bad(404,lambda:self.feedback(r,"driver-other"))
+        self.bad(404,lambda:self.feedback(r,"review-test"))
+        for rating,tags in [(0,[]),(6,[]),(True,[]),(4,["private phone"]),(4,["PUNCTUAL","PUNCTUAL"]),(4,["READY_AT_PICKUP"]),(4,[{}])]:
+            self.bad(400,lambda:self.feedback(r,rating=rating,tags=tags))
+        body={"request_id":self.token(),"rating":1,"tags":["COURTEOUS"]}
+        first=self.feedback(r,body=body)
+        self.market=self.reopen()
+        self.assertEqual(self.feedback(r,body=body),first)
+        self.bad(409,lambda:self.feedback(r,body={**body,"rating":2}))
+        self.bad(409,lambda:self.feedback(r))
+        self.assertEqual(self.get("driver-test","/feedback"),[])
+        d=self.feedback(r,"driver-test",4,["READY_AT_PICKUP"])
+        self.assertEqual(self.get("rider-test","/feedback"),[first])
+        self.assertEqual(self.get("driver-test","/feedback"),[d])
+        self.assertEqual(self.get("rider-other","/feedback"),[])
+        self.assertEqual(self.get("driver-other","/feedback"),[])
+        self.assertEqual(len(self.get("review-test","/feedback")),2)
+        self.assertNotIn("author",first)
+        self.assertNotIn("rating",self.current(r))
+        self.assertEqual(self.get("driver-test","/safety-restrictions"),[])
+        self.assertEqual(self.payinfo(r),payment)
+        self.assertTrue(self.get("driver-test","/eligibility")["eligible_now"])
+
+    def test_support_private_review_and_one_appeal_no_finance_effect(self):
+        r=self.assigned();before=self.payinfo(r)
+        self.register("rider-other","passenger")
+        c=self.support(r,"PAYMENT")
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+        self.assertEqual(self.get("rider-other","/support-cases"),[])
+        self.assertEqual(self.get("review-test","/support-cases")[0]["access"],"REVIEWER")
+        self.assertNotIn("reporter",c)
+        self.bad(409,lambda:self.support(r,"PAYMENT"))
+        self.bad(404,lambda:self.support_action(c,"rider-other","withdraw"))
+        self.bad(404,lambda:self.support_action(c,"rider-test","decision",decision="ACKNOWLEDGE",reason="REVIEW_IN_PROGRESS"))
+        self.bad(409,lambda:self.support_action(c,"review-test","decision",decision="RESOLVE",reason="REFERRED_TO_FINANCE"))
+        a=self.support_action(c,"review-test","decision",decision="ACKNOWLEDGE",reason="REVIEW_IN_PROGRESS")
+        self.bad(409,lambda:self.support_action(c,"review-test","decision",decision="RESOLVE",reason="REFERRED_TO_FINANCE"))
+        self.bad(400,lambda:self.support_action(a,"review-test","decision",decision="RESOLVE",reason="REFUND"))
+        res=self.support_action(a,"review-test","decision",decision="RESOLVE",reason="REFERRED_TO_FINANCE")
+        self.market=self.reopen()
+        self.assertEqual(self.get("rider-test","/support-cases")[0]["resolution"],"REFERRED_TO_FINANCE")
+        re=self.support_action(res,"rider-test","reopen")
+        self.assertTrue(re["appeal_used"])
+        a=self.support_action(re,"review-test","decision",decision="ACKNOWLEDGE",reason="REVIEW_IN_PROGRESS")
+        res=self.support_action(a,"review-test","decision",decision="RESOLVE",reason="INFORMATION_PROVIDED")
+        self.bad(409,lambda:self.support_action(res,"rider-test","reopen"))
+        self.assertEqual(self.payinfo(r),before)
+        self.assertEqual(self.get("review-test","/finance-journal"),[])
+        self.assertEqual(self.get("review-test","/safety-cases"),[])
+
+    def test_lost_item_opt_in_scope_response_revocation_and_reopen(self):
+        r=self.assigned()
+        self.bad(409,lambda:self.support(r,"LOST_ITEM",item="BAG",share=True))
+        self.complete(r)
+        self.register("rider-other","passenger");self.register("driver-other","driver")
+        c=self.support(r,"LOST_ITEM",item="BAG")
+        self.assertFalse(c["shared"])
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+        self.bad(404,lambda:self.support_action(c,"driver-test","respond",response="POSSIBLE_MATCH"))
+        c=self.support_action(c,"rider-test","share",enabled=True)
+        self.assertTrue(c["shared"])
+        self.assertEqual(self.get("driver-other","/support-cases"),[])
+        self.assertEqual(self.get("rider-other","/support-cases"),[])
+        visible=self.get("driver-test","/support-cases")[0]
+        self.assertEqual(visible["access"],"COUNTERPART")
+        for key in ("reporter","counterpart","driver","passenger","username","address","phone"):self.assertNotIn(key,visible)
+        self.bad(404,lambda:self.support_action(c,"rider-test","respond",response="POSSIBLE_MATCH"))
+        self.bad(404,lambda:self.support_action(c,"driver-other","respond",response="POSSIBLE_MATCH"))
+        b={"request_id":self.token(),"expected_version":visible["version"],"response":"POSSIBLE_MATCH"}
+        response=self.support_action(visible,"driver-test","respond",body=b)
+        self.assertEqual(self.support_action(visible,"driver-test","respond",body=b),response)
+        report=self.get("rider-test","/support-cases")[0]
+        self.assertEqual(report["response"],"POSSIBLE_MATCH")
+        c=self.support_action(report,"rider-test","share",enabled=False)
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+        self.bad(404,lambda:self.support_action(visible,"driver-test","respond",body=b))
+        c=self.support_action(c,"rider-test","share",enabled=True)
+        a=self.support_action(c,"review-test","decision",decision="ACKNOWLEDGE",reason="REVIEW_IN_PROGRESS")
+        res=self.support_action(a,"review-test","decision",decision="RESOLVE",reason="EXTERNAL_COORDINATION_REQUIRED")
+        self.assertFalse(res["shared"])
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+        reopen=self.support_action(res,"rider-test","reopen")
+        self.assertFalse(reopen["shared"])
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+        reopen=self.support_action(reopen,"rider-test","share",enabled=True)
+        self.assertTrue(reopen["shared"])
+        withdrawn=self.support_action(reopen,"rider-test","withdraw")
+        self.assertEqual(withdrawn["status"],"WITHDRAWN")
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+
+    def test_found_item_driver_sharing_expires_and_no_direct_contact(self):
+        r=self.assigned();self.complete(r)
+        c=self.support(r,"FOUND_ITEM",who="driver-test",item="ELECTRONICS",share=True)
+        self.assertEqual(self.get("rider-test","/support-cases")[0]["access"],"COUNTERPART")
+        a=self.support_action(c,"rider-test","respond",response="UNSURE")
+        self.assertEqual(a["response"],"UNSURE")
+        self.now+=timedelta(days=7);self.login("rider-test");self.login("driver-test");self.login("review-test")
+        self.assertEqual(self.get("rider-test","/support-cases"),[])
+        c=self.get("driver-test","/support-cases")[0]
+        self.assertFalse(c["shared"])
+        self.assertEqual(c["status"],"OPEN")
+        self.bad(404,lambda:self.support_action(c,"rider-test","respond",response="POSSIBLE_MATCH"))
+        c=self.support_action(c,"driver-test","share",enabled=False)
+        self.bad(409,lambda:self.support_action(c,"driver-test","share",enabled=True))
+        self.assertFalse(self.get("review-test","/support-cases")[0]["shared"])
+
+    def test_support_rejects_free_text_invalid_categories_and_sharing_nonitems(self):
+        r=self.assigned()
+        for b in [
+            {"request_id":self.token(),"kind":"BOOKING","item_category":None,"share_with_counterpart":True},
+            {"request_id":self.token(),"kind":"BOOKING","item_category":"BAG","share_with_counterpart":False},
+            {"request_id":self.token(),"kind":"SAFETY","item_category":None,"share_with_counterpart":False},
+            {"request_id":self.token(),"kind":"BOOKING","item_category":None,"share_with_counterpart":"true"},
+            {"request_id":self.token(),"kind":"BOOKING","item_category":None,"share_with_counterpart":False,"note":"PII-DO-NOT-STORE"}]:
+            self.bad(400,lambda:self.support(r,body=b))
+        self.bad(400,lambda:self.support(r,"FOUND_ITEM",item="BAG",share=True))
+        self.bad(400,lambda:self.support(r,"LOST_ITEM",who="driver-test",item="BAG"))
+        self.assertEqual(self.get("review-test","/support-cases"),[])
+        with sqlite3.connect(self.path) as db:
+            data=[s for s, in db.execute("SELECT payload FROM entities UNION ALL SELECT payload FROM audit")]
+        self.assertFalse(any("PII-DO-NOT-STORE" in s for s in data))
+
+    def test_prior_driver_private_support_only_after_replacement_and_cancel(self):
+        r=self.assigned();self.register("driver-other","driver");self.approve("driver-other")
+        self.register("driver-stranger","driver");self.approve("driver-stranger")
+        self.action(r,"driver-test","release",reason="VEHICLE_ISSUE")
+        i=self.get("driver-other","/invitations")[0]
+        self.post("driver-other",f"/invitations/{i['invitation_id']}/replacement",
+            {"request_id":self.token(),"expected_version":i["expected_version"],"driver_fare_cents":7500})
+        self.assertEqual(self.get("driver-test","/support-prior-rides"),[{"id":r["id"]}])
+        self.assertEqual(self.get("driver-stranger","/support-prior-rides"),[])
+        self.bad(404,lambda:self.support(r,"BOOKING",who="driver-stranger"))
+        c=self.support(r,"BOOKING",who="driver-test")
+        self.assertEqual(self.get("rider-test","/support-cases"),[])
+        self.assertEqual(self.get("driver-other","/support-cases"),[])
+        self.bad(404,lambda:self.feedback(r,"driver-test"))
+        self.bad(404,lambda:self.support(r,"FOUND_ITEM",who="driver-test",item="BAG"))
+        self.action(r,"rider-test","cancel")
+        self.market=self.reopen()
+        self.assertEqual(self.get("driver-other","/support-prior-rides"),[{"id":r["id"]}])
+        self.assertEqual(self.get("driver-test","/support-cases"),[c])
+        self.support(r,"PAYMENT",who="driver-other")
+        self.assertEqual(self.get("rider-test","/support-cases"),[])
+        self.assertEqual(self.get("driver-stranger","/support-cases"),[])
+
+    def test_concurrent_support_creation_and_feedback_once(self):
+        r=self.assigned();self.complete(r)
+        for action,data in [("support",{"kind":"SERVICE","item_category":None,"share_with_counterpart":False}),
+                            ("feedback",{"rating":4,"tags":[]})]:
+            bodies=[{**data,"request_id":self.token()} for _ in range(2)]
+            markets=[self.reopen(),self.reopen()]
+            def submit(i):
+                try:return self.result("rider-test","POST",f"/requests/{r['id']}/{action}",bodies[i],markets[i])[0]
+                except Problem as err:return err.status
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                self.assertEqual(sorted(pool.map(submit,range(2))),[201,409])
+        self.assertEqual(len(self.get("rider-test","/feedback")),1)
+        self.assertEqual(len(self.get("rider-test","/support-cases")),1)
+
+    def test_concurrent_support_actions_only_one_wins(self):
+        r=self.assigned();c=self.support(r)
+        bodies=[{"request_id":self.token(),"expected_version":c["version"],
+                 "decision":"ACKNOWLEDGE","reason":"REVIEW_IN_PROGRESS"} for _ in range(2)]
+        markets=[self.reopen(),self.reopen()]
+        def submit(i):
+            try:return self.result("review-test","POST",f"/support-cases/{c['id']}/decision",bodies[i],markets[i])[0]
+            except Problem as err:return err.status
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(submit,range(2))),[200,409])
+        self.assertEqual(self.get("rider-test","/support-cases")[0]["version"],2)
+
+    def test_v3_pilot_migration_preserves_active_booking_and_mode(self):
+        r=self.assigned();payment=self.payinfo(r)
+        with sqlite3.connect(self.path) as db:
+            db.execute("PRAGMA user_version=3")
+        with self.assertRaises(RuntimeError):SQLiteMarket(self.path,lambda:self.now,mode="demo")
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
+        self.market=self.reopen()
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
+        self.assertEqual(self.current(r)["status"],"ASSIGNED")
+        self.assertEqual(self.payinfo(r),payment)
+        self.assertEqual(self.get("rider-test","/support-cases"),[])
+        c=self.support(r)
+        self.market=self.reopen()
+        self.assertEqual(self.get("rider-test","/support-cases"),[c])
+
+    def test_support_open_replay_preserves_one_case_after_restart(self):
+        r=self.assigned()
+        b={"request_id":self.token(),"kind":"SERVICE","item_category":None,"share_with_counterpart":False}
+        c=self.support(r,body=b)
+        self.market=self.reopen()
+        self.assertEqual(self.support(r,body=b),c)
+        self.bad(409,lambda:self.support(r,body={**b,"kind":"PAYMENT"}))
+        self.assertEqual(len(self.get("rider-test","/support-cases")),1)
