@@ -7,7 +7,8 @@ from datetime import timedelta
 import re
 from .app import Problem, dt, integer
 from .community_market import CommunityMarket, fields, request_id, get_enum, new_id, synthetic_profile
-from . import pilot_accounts as accounts, pilot_finance as finance
+from . import pilot_accounts as accounts, pilot_finance as finance, community_experience as experience
+from .community_recovery import OPEN
 
 PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests")
 
@@ -72,8 +73,105 @@ class PilotMarket(CommunityMarket):
         self._action_keys[key]=(deepcopy(body),[code,deepcopy(value)])
         return code,value
 
+    def _request_details(self,passenger,body):
+        required=("request_id","airport","zone","direction","pickup_at","vehicle","seats","bags")
+        fields(body,required+("experience",) if isinstance(body,dict) and "experience" in body else required)
+        saved=list(self._accounts[passenger].get("favorites",[]))
+        # Historical idempotent retries remain valid if the favorite was since removed.
+        prior=self._request_keys.get((passenger,request_id(body["request_id"])))
+        if prior:
+            previous=self._original_requests[prior].get("preferred_driver_id")
+            if previous:saved.append(previous)
+        return experience.request_details(body,saved)
+
+    def _preference_consent(self,driver):
+        return self._accounts.get(driver,{}).get("preference_consent") is True
+
+    def _available(self,driver,ride):
+        preferred=ride.get("preferred_driver_id")
+        if ride.get("preferred_policy")=="PREFERRED_ONLY" and driver!=preferred:return False
+        if preferred==driver and not self._preference_consent(driver):return False
+        return super()._available(driver,ride)
+
+    def _invitation_candidates(self,ride,round_number):
+        candidates=super()._invitation_candidates(ride,round_number)
+        preferred=ride.get("preferred_driver_id")
+        if (ride.get("preferred_policy")=="PREFERRED_FIRST" and ride["status"]=="REQUESTED"
+            and round_number==1 and preferred in candidates):
+            return [preferred]
+        return candidates
+
+    def favorites(self,uid):
+        return [{"driver_id":d,"accepts_preference":self._preference_consent(d)}
+                for d in self._accounts[uid].get("favorites",[])]
+
+    def save_favorite(self,uid,body):
+        fields(body,("request_id","ride_id","save"))
+        if not isinstance(body["ride_id"],str) or type(body["save"]) is not bool:raise Problem(400,"Invalid favorite action")
+        r=self.owner(body["ride_id"],uid)
+        if r["status"]!="COMPLETED":raise Problem(409,"Completed ride required")
+        driver=r["driver"]
+        def operation():
+            saved=self._accounts[uid].setdefault("favorites",[])
+            if body["save"] and driver not in saved:
+                if len(saved)>=20:raise Problem(409,"Saved driver limit reached")
+                saved.append(driver)
+            elif not body["save"] and driver in saved:saved.remove(driver)
+            self._event("PREFERENCE_SAVED" if body["save"] else "PREFERENCE_REMOVED",r["id"],uid)
+            return 200,self.favorites(uid)
+        return self._once(uid,r["id"],"favorite",body,operation)
+
+    def preference_consent(self,uid,body):
+        fields(body,("request_id","enabled"))
+        if type(body["enabled"]) is not bool:raise Problem(400,"Boolean consent required")
+        def operation():
+            if uid not in self._profiles:raise Problem(403,"Reviewed profile required")
+            self._accounts[uid]["preference_consent"]=body["enabled"]
+            self._expire_market()
+            self._event("PREFERENCE_CONSENT_CHANGED",uid,uid)
+            return 200,{"enabled":self._preference_consent(uid)}
+        return self._once(uid,uid,"preference-consent",body,operation)
+
+    def allow_fallback(self,uid,rid,body):
+        fields(body,("request_id","expected_version"))
+        self.owner(rid,uid)
+        def operation():
+            r=self.owner(rid,uid)
+            if r["status"] not in OPEN or r.get("preferred_policy")!="PREFERRED_ONLY":
+                raise Problem(409,"Exclusive search is not open")
+            if integer(body["expected_version"],1,1000000,"expected_version")!=r["version"]:
+                raise Problem(409,"Ride changed; refresh")
+            self._close_market(rid)
+            r.update(preferred_policy="ANY",preferred_driver_id=None,version=r["version"]+1)
+            self._invite(r)
+            self._refresh_recovery(r)
+            self._event("PREFERENCE_FALLBACK_ALLOWED",rid,uid)
+            return 200,self._request_view(r)
+        return self._once(uid,rid,"preference-fallback",body,operation)
+
+    def repeat(self,uid,rid,body):
+        fields(body,("request_id","pickup_at"))
+        r=self.owner(rid,uid)
+        if r["status"]!="COMPLETED":raise Problem(409,"Completed ride required")
+        fresh={k:r[k] for k in ("airport","zone","direction","vehicle","seats","bags")}
+        fresh.update(request_id=body["request_id"],pickup_at=body["pickup_at"])
+        fresh["experience"]={k:deepcopy(r.get(k,default)) for k,default in (
+            ("stops",[]),("child_seats",0),("wheelchair_accessible",False))}
+        fresh["experience"].update(preferred_policy="ANY",preferred_driver_id=None)
+        return self._once(uid,rid,"repeat",body,lambda:(201,self.create(uid,fresh)))
+
+    def passenger_offers(self,rid,uid):
+        rows=super().passenger_offers(rid,uid)
+        saved=self._accounts[uid].get("favorites",[])
+        for o in rows:o["saved_driver"]=o["driver_label"] in saved
+        return rows
+
     def onboarding_submit(self,uid,body):
-        fields(body,("request_id","fixture"))
+        extended=isinstance(body,dict) and "vehicle" in body
+        fields(body,("request_id","fixture","vehicle","child_seats","wheelchair_accessible") if extended else ("request_id","fixture"))
+        vehicle=get_enum(body["vehicle"],experience.CAPACITY,"test vehicle") if extended else "SEDAN"
+        child,wheelchair=experience.equipment(body) if extended else (0,False)
+        if wheelchair and vehicle not in ("XL","SUV"):raise Problem(400,"Test wheelchair fixture requires XL or SUV")
         fixture=get_enum(body["fixture"],("VALID_TEST_DOCUMENTS","EXPIRED_TEST_DOCUMENTS"),"sample document set")
         def operation():
             old=self._onboarding.get(uid)
@@ -81,6 +179,7 @@ class PilotMarket(CommunityMarket):
                 raise Problem(409,"Existing pending or approved test application")
             row={"driver_id":uid,"username":self._accounts[uid]["username"],"fixture":fixture,"status":"PENDING",
                  "version":(old["version"]+1 if old else 1),"submitted_at":self.clock().isoformat(),"synthetic":True}
+            if extended:row.update(vehicle=vehicle,child_seats=child,wheelchair_accessible=wheelchair)
             self._onboarding[uid]=row
             self._event("TEST_ONBOARDING_SUBMITTED",uid,uid)
             return 201,deepcopy(row)
@@ -98,7 +197,7 @@ class PilotMarket(CommunityMarket):
             if decision=="APPROVE":
                 if row["fixture"]!="VALID_TEST_DOCUMENTS" or reason!="SYNTHETIC_DOCUMENT_CHECKED":
                     raise Problem(409,"Test evidence fails approval")
-                self._profiles[uid]=synthetic_profile(self.clock())
+                self._profiles[uid]=experience.fixture_profile(synthetic_profile(self.clock()),row.get("vehicle","SEDAN"),row.get("child_seats",0),row.get("wheelchair_accessible",False))
                 self._profiles[uid]["test_only"]=True
                 self._availability[uid]={"available":False,"until":None,"version":1}
             row.update(status="APPROVED" if decision=="APPROVE" else "REJECTED",version=row["version"]+1,
@@ -270,6 +369,17 @@ class PilotMarket(CommunityMarket):
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
             return 200,{"status":"LOGGED_OUT"}
+        if path=="/favorites" and role=="passenger":
+            if method=="GET":return 200,self.favorites(uid)
+            if method=="POST":return self.save_favorite(uid,body)
+        if path=="/preference-consent" and role=="driver":
+            if method=="GET":return 200,{"enabled":self._preference_consent(uid)}
+            if method=="POST":return self.preference_consent(uid,body)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(repeat|allow-fallback)",path)
+        if m and role=="passenger" and method=="POST":
+            self._refresh()
+            rid,action=m.groups()
+            return self.repeat(uid,rid,body) if action=="repeat" else self.allow_fallback(uid,rid,body)
         if path=="/onboarding" and role=="driver":
             if method=="GET":return 200,deepcopy(self._onboarding.get(uid,{"status":"NOT_SUBMITTED","synthetic":True}))
             if method=="POST":return self.onboarding_submit(uid,body)
@@ -284,7 +394,7 @@ class PilotMarket(CommunityMarket):
             rid,action=m.groups()
             if action=="route-preview" and method=="GET":
                 r=self.location_context(uid,role,rid,active=False)
-                return 200,{k:r[k] for k in ("zone","airport","direction","distance_miles10","duration_min")}
+                return 200,{k:r[k] for k in ("zone","airport","direction","distance_miles10","duration_min","stop_extra_minutes","stop_extra_miles10") if k in r}
             return self.location(uid,role,rid,action,method,body)
         m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(checkout|accept|payment|refund-request)",path)
         if m:
