@@ -1,0 +1,24 @@
+## Change and requirements
+- Problem and requirement/issue:
+- Expected behavior (before/after):
+- Affected users and workflows:
+
+## Evidence
+- Tests added and run:
+- Failure paths and regression coverage:
+- Actual results / CI links:
+- Known limitations:
+
+## Risk and safe operation
+- Safety, pricing/payment, privacy/security, dispatch, or governance impact:
+- Data/schema/API compatibility:
+- Rollback and existing ride continuity:
+- New dependencies, licenses, costs:
+- Human reviewers and relevant expertise needed:
+
+## Contributor checklist
+- [ ] Changes are scoped and documented.
+- [ ] No real passenger/driver data, secrets or production access.
+- [ ] I have rights to contribute this code under AGPL-3.0-only and preserve notices.
+- [ ] Relevant negative and regression tests are included.
+- [ ] I have not claimed AI output is an approval or hidden failed checks.

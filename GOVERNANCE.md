@@ -19,3 +19,5 @@ safety contributors, with transparent decisions and without permanent founder, C
 This is a public proposal, not an adopted charter, legal entity, promise of compensation or
 licensed transportation operation. Initial repository access is necessarily held by its owner;
 ratification, transfer/continuity arrangements, role permissions and dispute rules are future work.
+
+Development review uses the [AI-enabled governance foundation](docs/AI_DEVELOPMENT_GOVERNANCE.md); AI assists qualified independent reviewers but never replaces accountable authorization.

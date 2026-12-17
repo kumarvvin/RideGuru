@@ -18,3 +18,5 @@ User input needed only at decision gates: restricted repository access, dedicate
 and budget confirmation, legal/operator/insurance decisions, review of UX and pricing scenarios.
 Development defaults: Houston airport-only, synthetic data, no unsolicited spending, no paid
 API, no public service deployment before safety, governance and operating gates. Current public source is AGPL-3.0-only.
+
+Cross-cutting development control: [AI-enabled development governance](AI_DEVELOPMENT_GOVERNANCE.md) is an advisory foundation, with enforced independent review, evaluated model agents and protected deployment to follow.

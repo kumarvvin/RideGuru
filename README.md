@@ -66,3 +66,7 @@ releases; earlier grants are not revoked.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for proposals and changes and
 [SECURITY.md](SECURITY.md) for responsible disclosure. Governance is an interim proposal,
 not an incorporated entity or a funded commitment. No real rides are authorized by this demo.
+
+## AI-enabled development governance
+
+See the [review governance design](docs/AI_DEVELOPMENT_GOVERNANCE.md). The repository has a no-cost, deterministic risk/evidence planner and an advisory PR workflow. AI model integration is future work; no AI agent can approve a merge or deploy.

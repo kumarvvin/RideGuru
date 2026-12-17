@@ -11,3 +11,5 @@ and third-party notices. A Developer Certificate of Origin sign-off (`git commit
 for each contribution; no copyright assignment to a founder or investor is requested.
 Unsolicited contributions do not guarantee payment. Compensated tasks require transparent funded
 agreements, independent acceptance, lawful classification and approvals under the future adopted charter.
+
+Before submission, read the [AI-enabled development governance policy](docs/AI_DEVELOPMENT_GOVERNANCE.md). Use the PR template to provide evidence; AI findings and local checks never authorize merging or production deployment.
