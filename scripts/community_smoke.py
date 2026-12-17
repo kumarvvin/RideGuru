@@ -68,7 +68,21 @@ def main():
         current=call("rider-b","/requests")[0]
         assert current["driver"]=="driver-b" and current["locked_pricing"]==a2["locked_pricing"]
         assert len(call("driver-a","/assignments"))==1
-        print("PASS: local HTTP booking, privacy, $1 hold/review, assignment, release, replacement and locked fare")
+        # Actual scoped complementary return invitation; this calculation does not book.
+        anchor=call("driver-a","/return-anchors")[0]
+        ready=datetime.fromisoformat(anchor["estimated_airport_arrival"])+timedelta(minutes=20)
+        next_hour=(ready+timedelta(hours=1)).replace(minute=0,second=0,microsecond=0)
+        r3=call("rider-b","/requests",dict(request_id="smoke-ride-return",airport="IAH",zone="Katy",direction="FROM_AIRPORT",
+               pickup_at=(next_hour+timedelta(minutes=5)).isoformat(),vehicle="SEDAN",seats=2,bags=2),201)
+        plan=call("driver-a","/return-plan",dict(anchor_id=anchor["id"],destination="Katy",
+                 deadline=(ready+timedelta(hours=6)).isoformat(),max_wait_min=180,vehicle_cost_cents_per_mile=45,
+                 time_value_cents_per_hour=1000,min_incremental_value_cents=0,hypothetical_driver_fare_cents=7500,
+                 at_airport_if_completed=False))
+        assert plan["decision"]=="CONSIDER_RETURN_OFFER",plan
+        assert plan["recommended"]["empty_miles10"]==0 and plan["recommended"]["certainty"]=="HYPOTHETICAL_FARE"
+        assert not plan["bookable"] and "pickup_at" not in plan["recommended"]
+        assert any(r["id"]==r3["id"] and r["status"]=="REQUESTED" for r in call("rider-b","/requests"))
+        print("PASS: local HTTP booking, privacy, anomalous fare review, release, locked replacement and return advisory")
     finally:
         proc.terminate();proc.wait(timeout=5)
 if __name__=="__main__":main()
