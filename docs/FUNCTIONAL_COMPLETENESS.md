@@ -1,4 +1,4 @@
-# Functional completeness register — v0.12 evaluation
+# Functional completeness register — v0.15 evaluation
 
 Evaluation against AeroRide master requirements v5.0, charter v1.0 and pinned
 [Namma Yatri parity register](MOBILITY_REFERENCE_REVIEW.md). This is a code/evidence
@@ -8,27 +8,27 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
 **P** = partial, with remaining functionality explicitly listed;
 **N** = not active in the community path. Legacy prototype functions do not count.
 
-| REF | Scope | v0.12 | Working evidence | Missing / next |
+| REF | Scope | v0.15 | Working evidence | Missing / next |
 |---|---|---|---|---|
 | 01 | Search/estimate/confirmation | P | Authenticated local passenger, private request, qualified independent offers, simulated checkout and assignment | live addresses, on-demand, guest booking, actual vehicle verification |
-| 02 | Driver verification | P | local driver account and independent synthetic review, eligibility flags/expiry, cleanliness, capacity, safety hold | actual identity/background checks, renewals, document verification, photos, bank account |
+| 02 | Driver verification | P | local driver account and independent synthetic review/renewal, eligibility flags/expiry, cleanliness, capacity, reviewed safety hold/appeal | actual identity/background checks, real renewal/document verification, photos, bank account |
 | 03 | Eligible private offers | S | scoped invitations, independent bid, held anomaly review, concurrent accept | real users, expanded markets, informed choice and accessibility |
 | 04 | Advance booking & schedule | P | versioning, locked price, conflict check, persistent assignment | live distance/traffic, robust rest/working hours, deposits |
-| 05 | Cancellation accounting | P | passenger cancellation, authorization void, review within 1h, release, no-show evidence | configured waiver/fee/compensation, real dispute and settlement |
+| 05 | Cancellation accounting | P | passenger cancellation, authorization void, review within 1h, disruption-specific review, release, no-show protection/evidence | configured waiver/fee/compensation, real dispute and settlement |
 | 06 | Release and replacement | P | released driver denied, locked fare, bounded eligible retry, support state | dedicated reserve supply and staffed fallback |
 | 07 | Two-way and partial return | P | private route-aware advisory, local mock-verified road matrix, bounded detours, incremental payout headroom, offline assignment benchmark | actual road/traffic validation, driver opt-in discounts, interest watchlist, scaled dispatch and pooling |
 | 08 | Airport pickup guidance | N | coarse route zones, optional local OSRM preview | real terminal/curb zones, staging and permitted pickup, airport maps |
-| 09 | Flight/readiness | P | mock flight feed; optional manual immigration/baggage/walking/ready and staleness | live flight/terminal/traffic feed, geofenced updates, notification |
+| 09 | Flight/readiness | P | validated synthetic flight adapter, passenger confirmation, disruption holds, check-in warnings, opt-in manual readiness, private reminders | licensed live flight/terminal/traffic feed, geofenced updates, external notification delivery |
 | 10 | GPS/ETA/live sharing | P | driver approach/arrival, passenger status, opt-in ephemeral test GPS, staleness and revocation | device GPS validation, real ETA, map/navigation, trusted share link, multi-node location and notifications |
 | 11 | Identity/PIN | P | sample vehicle and driver label, rider affirmative check, expiring and rate-limited PIN, verified start | real verified identity, vehicle plate/photo, in-person safety, credential security |
 | 12 | SOS/reports/appeals | P | separate private category report, pre-start hold, acknowledgment/resolution; no automatic sanction | real SOS and emergency routing, staffed coverage, evidence, findings and appeal |
 | 13 | Pricing/payments/receipts | P | locked fare, simulated checkout/capture, receipt, balanced refund/payout ledger | provider sandbox, settlement/reconciliation, actual cost/tax and compliant invoices |
-| 14 | Favorite driver/history | P | passenger requests, completed driver history, saved driver with consent and explicit fallback, new repeat itinerary | canceled/released driver history, actual identity and contact |
+| 14 | Favorite driver/history | P | passenger requests, completed driver history, saved driver with consent and explicit fallback, new repeat itinerary | full canceled/released driver history (private former-assignment support exists), actual identity and contact |
 | 15 | Stops/luggage/accessibility | P | five modeled classes, reviewed synthetic child seat/access equipment, occupied cargo checks, bounded stops/time/distance | actual vehicle/child restraint/accessibility certification, service animal and real stop routing |
-| 16 | Ratings/feedback/masked contact | P | participant safety case and own report history | ordinary ratings, lost item, masked contact, dispute/appeal |
+| 16 | Ratings/feedback/masked contact | P | private completion ratings, support cases/reopen, consented item category sharing, safety reports | staffed resolution and handoff, masked contact, actual dispute/appeal |
 | 17 | Community governance | N (runtime) | repository proposal/review foundation separate from app | verified members, vote, proposal versions, rotating duty mandates, contribution ledger |
 | 18 | Coverage/insurance/maintenance | P | eligibility flags and availability | real coverage period, evidence, insurer handoff, maintenance logs |
-| 19 | Events/audit/admin/auth | P | durable audit, local mock outbox, authenticated local role scope, ops/finance desk | real notifications, identity proof and MFA/recovery, audit retention, evidence access, support queues |
+| 19 | Events/audit/admin/auth | P | durable audit, local mock outbox, scoped actionable inbox, authenticated local role scope, ops/finance desk | external notification transport and delivery receipts, identity proof and MFA/recovery, audit retention, evidence access, support queues |
 | 20 | Transparent operating economics | P | zero commission, clearly illustrative fee | decision on sustainable cost recovery, funding, promotion reserve, actual accounting |
 | 21 | Concierge, food, gifts, rental | N | legacy only | request, quote, merchant/order, substitution, authorized budget, deadline check, fulfillment, refund |
 | 22 | Transit/interoperability | N | reference research | read-only transit integration, data rights, optional later expansion |
@@ -64,15 +64,13 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
    Ordinary ratings, lost-and-found and support workflow move to the next increment.
    **v0.12.1** readiness hardening and measured audit (proposal #19). Launch-blocking
    renewal, safety triage and no-show/PIN recovery must receive priority.
-5. **v0.13** airport integration abstractions, consented location/ETA, flight
-   adapter and notifications; use synthetic or free permitted data until approved.
-6. **v0.14** return efficiency: real route alignment, driver consent, interest,
-   economical offers, discount accounting and passenger flight protection.
-7. **v0.15** concierge/merchant/order flows, business/executive service packages,
-   rewards/deals, expense and privacy guardrails.
-8. **v0.16** membership, contributor tasks, vote/mandates, finance controls,
-   incident adjudication/appeal and continuity simulations.
-9. Functional parity review, integrated acceptance/negative scenarios, UX audit.
+5. **v0.13** safety continuity and reviewed renewal, restrictions/appeal and booking recovery (draft/tested).
+6. **v0.14** private trip ratings, service/support cases, consented item coordination (draft/tested).
+7. **v0.15** synthetic normalized flight observations, explicit passenger pickup decisions, flight disruption protection and private reminders (draft/tested).
+8. **Next** return efficiency: driver opt-in, interest/watchlist, economical offers, transparent discount accounting and passenger flight protection.
+9. Concierge/merchant/order flows, business/executive service packages, rewards/deals, expense and privacy guardrails.
+10. Membership, contributor tasks, vote/mandates, finance controls, incident adjudication/appeal and continuity simulations.
+11. Functional parity review, integrated acceptance/negative scenarios, UX audit.
    **Then** choose deployment/scale strategy (AWS or alternative) using measured
    workload, actual operations, budget and risk. Existing local backend is not
    production architecture. Real payments, real rides and operation need separate
