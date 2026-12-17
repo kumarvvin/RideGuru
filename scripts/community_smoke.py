@@ -52,7 +52,23 @@ def main():
         assert accepted["locked_pricing"]["driver_payout_cents"]==100
         assert call("driver-a","/assignments")[0]["id"]==rid
         assert call("driver-b","/assignments")==[]
-        print("PASS: local HTTP health, HTML, request, scoped invite, $1 review hold, approval, assignment, payout, access control")
+        # Independent second ride with regular fare for replacement. Original anomalous
+        # $1 fare cannot be reused by another driver without separate review.
+        ride2=call("rider-b","/requests",dict(request_id="smoke-ride-2",airport="IAH",zone="Katy",direction="FROM_AIRPORT",
+               pickup_at=(datetime.now(timezone.utc)+timedelta(hours=5)).isoformat(),vehicle="SEDAN",seats=2,bags=2),201)
+        i2=call("driver-a","/invitations")[0]
+        o2=call("driver-a","/invitations/"+i2["invitation_id"]+"/bid",{"request_id":"smoke-bid-2","driver_fare_cents":7500},201)
+        a2=call("rider-b","/requests/"+ride2["id"]+"/accept",{"offer_id":o2["offer_id"]})
+        r2=call("driver-a","/requests/"+ride2["id"]+"/release",{"request_id":"smoke-release-2","expected_version":a2["version"],"reason":"VEHICLE_ISSUE"})
+        assert r2["status"]=="RECOVERY_PENDING"
+        backup=call("driver-b","/invitations")[0]
+        assert backup["replacement_driver_fare_cents"]==7500
+        replaced=call("driver-b","/invitations/"+backup["invitation_id"]+"/replacement",{"request_id":"smoke-replace-2","expected_version":backup["expected_version"],"driver_fare_cents":7500})
+        assert replaced["status"]=="ASSIGNED"
+        current=call("rider-b","/requests")[0]
+        assert current["driver"]=="driver-b" and current["locked_pricing"]==a2["locked_pricing"]
+        assert len(call("driver-a","/assignments"))==1
+        print("PASS: local HTTP booking, privacy, $1 hold/review, assignment, release, replacement and locked fare")
     finally:
         proc.terminate();proc.wait(timeout=5)
 if __name__=="__main__":main()
