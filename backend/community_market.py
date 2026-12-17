@@ -2,7 +2,7 @@
 """Local-only v0.6 community marketplace. Synthetic data, no payment or provider calls.
 
 Legacy commission pricing never enters this path. All currency is integer cents.
-Single process transaction lock; durable storage and actual auth/coverage are future gates.
+Domain transaction lock; SQLite adapter provides durable local transactions. Actual auth/coverage are future gates.
 """
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -103,9 +103,13 @@ class CommunityMarket:
         self._bid_keys={}
         self._profiles={name:synthetic_profile(clock()) for name in ("driver-a","driver-b")}
         self._events=[]
+        # Only pre-approved synthetic demo identities start with consent.
+        self._availability={name:{"available":True,"until":(clock()+timedelta(days=30)).isoformat(),"version":1}
+                            for name in self._profiles}
+        self._dispatch_state={}
 
     def _event(self, kind, subject, actor):
-        self._events.append({"type":kind,"subject":subject,"actor":actor,"at":self.clock().isoformat()})
+        self._events.append({"event_id":new_id(),"type":kind,"subject":subject,"actor":actor,"at":self.clock().isoformat()})
 
     def _eligible(self, driver, ride):
         return not evaluate(self._profiles.get(driver),ride,self.clock())
@@ -123,6 +127,9 @@ class CommunityMarket:
         return rides
 
     def _available(self, driver, ride):
+        consent=self._availability.get(driver,{})
+        if not consent.get("available") or dt(consent["until"])<=self.clock() or dt(consent["until"])<dt(ride["pickup_at"])+timedelta(minutes=ride["duration_min"]):
+            return False
         if driver in self._released.get(ride["id"],set()):
             return False
         if not self._eligible(driver,ride) or dt(ride["pickup_at"])<=self.clock():
@@ -132,8 +139,51 @@ class CommunityMarket:
         candidate={**ride,"status":"ASSIGNED"}
         return not conflicts(self._itinerary(driver,ride["id"])+[candidate],self.clock())
 
-    def _invite(self, ride):
+    def availability(self,driver,body=None):
+        current=self._availability.get(driver,{"available":False,"until":None,"version":0})
+        if body is None:
+            return deepcopy({**current,"effective":bool(current["available"] and dt(current["until"])>self.clock())})
+        fields(body,("available","until","expected_version","request_id"))
+        key=(driver,"availability","set",request_id(body["request_id"]))
+        prior=self._action_keys.get(key)
+        if prior:
+            if prior[0]!=body: raise Problem(409,"Request ID reused with different availability")
+            return deepcopy(prior[1])
+        if len(self._action_keys)>=2000:raise Problem(409,"Synthetic action capacity reached")
+        if driver not in self._profiles:raise Problem(403,"Approved synthetic profile required")
+        if type(body["available"]) is not bool:raise Problem(400,"Boolean availability required")
+        if integer(body["expected_version"],0,1000000,"expected_version")!=current["version"]:
+            raise Problem(409,"Availability changed; refresh")
+        until=None
+        if body["available"]:
+            until=dt(body["until"])
+            if not self.clock()<until<=self.clock()+timedelta(days=30):
+                raise Problem(400,"Availability must end within 30 days")
+            until=until.isoformat()
+        elif body["until"] is not None:
+            raise Problem(400,"Offline availability must have null until")
+        self._availability[driver]={"available":body["available"],"until":until,"version":current["version"]+1}
+        self._expire_market()
+        self._event("DRIVER_AVAILABILITY_UPDATED",driver,driver)
+        result=self.availability(driver)
+        self._action_keys[key]=(deepcopy(body),deepcopy(result))
+        return result
+
+    def _expire_market(self):
+        for i in self._invites.values():
+            if i["active"]:
+                try:self._active_invite(i["driver"],i["id"])
+                except Problem:i["active"]=False
+        for o in self._offers.values():
+            if o["status"] in ("OFFERED","REVIEW_REQUIRED") and not self._invites[o["invitation"]]["active"]:
+                o["status"]="CLOSED"
+
+    def _invite(self, ride, reset=True):
         now=self.clock()
+        rid=ride["id"]
+        state=self._dispatch_state.get(rid,{"rounds":0})
+        self._dispatch_state[rid]={"rounds":1 if reset else state["rounds"]+1,
+                                  "next_retry_at":(now+timedelta(minutes=10)).isoformat()}
         # A reviewed anomalous fare is approved for its original driver only.
         # A replacement needs a separate review flow; fail closed in this slice.
         if ride["status"]=="RECOVERY_PENDING" and ride["locked_pricing"]["driver_payout_cents"]<REVIEW_UNDER:
@@ -148,7 +198,31 @@ class CommunityMarket:
                                     "active":True}
 
     def _request_view(self, ride):
-        return deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at")})
+        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at")})
+        if ride["status"] in OPEN:
+            state=self._dispatch_state.get(ride["id"],{"rounds":0})
+            active=any(i["request"]==ride["id"] and i["active"] for i in self._invites.values())
+            result["dispatch_status"]="SEARCHING" if active else "SUPPORT_REQUIRED" if state["rounds"]>=3 or dt(ride["pickup_at"])<=self.clock() else "AWAITING_RETRY"
+            result["dispatch_rounds"]=state["rounds"]
+        return result
+
+    def dispatch_cycle(self):
+        self._expire_market()
+        retried=0
+        for ride in self._requests.values():
+            if ride["status"] not in OPEN or dt(ride["pickup_at"])<=self.clock():
+                continue
+            state=self._dispatch_state.get(ride["id"],{"rounds":0,"next_retry_at":self.clock().isoformat()})
+            if state["rounds"]>=3 or dt(state["next_retry_at"])>self.clock():
+                continue
+            if any(i["request"]==ride["id"] and i["active"] for i in self._invites.values()):
+                continue
+            self._invite(ride,reset=False)
+            self._refresh_recovery(ride)
+            self._event("DISPATCH_RETRY",ride["id"],"system")
+            retried+=1
+        return {"retried":retried,"open_requests":sum(r["status"] in OPEN for r in self._requests.values())}
+
 
     def create(self, passenger, body):
         fields(body,("request_id","airport","zone","direction","pickup_at","vehicle","seats","bags"))
@@ -175,7 +249,7 @@ class CommunityMarket:
         if not self.clock() < pickup <= self.clock()+timedelta(days=30):
             raise Problem(400,"Pickup must be within the next 30 days")
         if len(self._requests)>=MAX_REQUESTS:
-            raise Problem(409,"Synthetic demo capacity reached; restart")
+            raise Problem(409,"Synthetic demo capacity reached; reset synthetic database after stopping server")
         ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True}
         self._requests[ride["id"]]=ride
         self._original_requests[ride["id"]]=deepcopy(requested)
@@ -360,6 +434,7 @@ class CommunityMarket:
             self._event("RECOVERY_"+recovery,ride["id"],"system")
 
     def _refresh(self):
+        self._expire_market()
         for driver in self._profiles:
             self._recheck(driver)
         for r in self._requests.values():
@@ -538,8 +613,13 @@ class CommunityMarket:
         def operation(r):
             if r["status"]!="RECOVERY_PENDING":
                 raise Problem(409,"Ride is not awaiting replacement")
+            state=self._dispatch_state.get(rid,{"rounds":0,"next_retry_at":self.clock().isoformat()})
+            if state["rounds"]>=3 or dt(state["next_retry_at"])>self.clock():
+                raise Problem(409,"Retry cooldown or limit reached; support review required")
+            if any(i["request"]==rid and i["active"] for i in self._invites.values()):
+                raise Problem(409,"Replacement search already active")
             self._close_market(rid)
-            self._invite(r)
+            self._invite(r,reset=False)
             r["version"]+=1
             self._refresh_recovery(r)
             self._event("RECOVERY_RETRIED",rid,uid)
@@ -626,6 +706,14 @@ class CommunityMarket:
                 raise Problem(401,"Synthetic identity required")
             uid,role=actor
             self._refresh()
+            if path=="/availability" and role=="driver":
+                if method=="GET":return 200,self.availability(uid)
+                if method=="POST":return 200,self.availability(uid,body)
+            if path=="/ops-status" and role=="reviewer" and method=="GET":
+                return 200,{"persistence":"memory","audit_events":len(self._events),"open_requests":sum(r["status"] in OPEN for r in self._requests.values())}
+            if path=="/dispatch-cycle" and role=="reviewer" and method=="POST":
+                fields(body,())
+                return 200,self.dispatch_cycle()
             if path=="/requests" and role=="passenger":
                 if method=="POST": return 201,self.create(uid,body)
                 if method=="GET": return 200,[self._request_view(r) for r in self._requests.values() if r["passenger"]==uid]
