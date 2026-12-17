@@ -19,4 +19,21 @@ jobs:
       - run: python scripts/community_smoke.py
       - run: python scripts/community_journey_smoke.py
       - run: python scripts/pilot_first_ride_smoke.py
+      - run: python scripts/pilot_return_route_smoke.py
+      - run: python scripts/return_assignment_benchmark.py
       - run: cfn-lint template.yaml
+  optimization-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-optimization.txt
+      - run: python -m unittest discover -s tests -p "test_community_return*.py" -v
+        env:
+          AERO_REQUIRE_OPT_DEPS: '1'
+      - run: python scripts/return_assignment_benchmark.py
