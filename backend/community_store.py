@@ -15,7 +15,7 @@ from .pilot_market import PilotMarket, PILOT_MAPS
 from .pilot_tracking import LocationBuffer
 from .app import Problem
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 DEMO_SCHEMA_VERSION = 3
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
@@ -77,13 +77,13 @@ class SQLiteMarket:
                 db.execute("CREATE TABLE market_meta(mode TEXT PRIMARY KEY CHECK(mode IN ('demo','pilot')))")
                 db.execute("INSERT INTO market_meta VALUES('demo')")
                 db.execute(f"PRAGMA user_version={target_version}")
-            elif version not in (3,target_version):
+            elif version not in ((3,4,5) if self.mode=="pilot" else (3,)):
                 raise RuntimeError("Unsupported market schema; migration required")
             modes=db.execute("SELECT mode FROM market_meta").fetchall()
             if modes!=[(self.mode,)]:raise RuntimeError("Database mode mismatch; demo and pilot data must be isolated")
-            if version==3 and self.mode=="pilot":
+            if version in (3,4) and self.mode=="pilot":
                 # Additive entity buckets; update only after verifying mode.
-                # Older pilot code refuses v4 rather than silently ignoring support.
+                # Older pilot code refuses v5 rather than silently ignoring flight controls.
                 db.execute(f"PRAGMA user_version={target_version}")
         if self.path.is_file():
             self.path.chmod(0o600)
@@ -131,6 +131,10 @@ class SQLiteMarket:
                 if bucket in ("_feedback","_support_cases"):
                     owner=value.get("author") or value.get("reporter")
                     ride_id=value["ride_id"];status=value.get("status")
+                if bucket=="_inbox":
+                    owner=value["recipient"];ride_id=value.get("ride_id");status=value["kind"]
+                if bucket=="_flight_plans":
+                    ride_id=key;owner=m._requests[key]["passenger"]
                 current[(bucket,k)] = (encode(value),owner,ride_id,status,index)
         for bucket,key in old.keys() - current.keys():
             db.execute("DELETE FROM entities WHERE bucket=? AND entity_key=?", (bucket,key))
@@ -159,6 +163,7 @@ class SQLiteMarket:
         with self.transaction() as db:
             m,old,count=self.load(db)
             status,result=operation(m)
+            if self.mode=="pilot" and status<400 and path!="/health":m.reconcile_notices()
             self.save(db,m,old,count)
             if path=="/health":result["persistence"]="sqlite"
             if status<400 and path in ("/ops-status","/dispatch-cycle"):
