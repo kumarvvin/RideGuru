@@ -247,7 +247,7 @@ class PilotTests(unittest.TestCase):
             db.execute("PRAGMA user_version=4")
         self.market=self.reopen()
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
         self.assertEqual(self.get("rider-test","/support-cases"),[c])
         self.assertIn("BOOKING_CONFIRMED",self.notice_kinds("rider-test"))
 
@@ -265,6 +265,189 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(self.get("rider-test","/flight-plans"),[])
         self.assertEqual(self.get("rider-test","/notifications"),[])
         self.bad(409,lambda:self.action(r,"rider-test","flight-plan",flight_ref="TEST-1",scheduled_at=self.now.isoformat(),buffer_minutes=45))
+
+    def outbound_watch(self,zone="Katy",fare=5500):
+        self.approve()
+        self.register("other-rider","passenger")
+        a=self.post("rider-test","/requests",{"request_id":self.token(),"airport":"IAH","zone":zone,
+            "direction":"TO_AIRPORT","pickup_at":(self.now+timedelta(hours=1)).isoformat(),"vehicle":"SEDAN","seats":2,"bags":2},201)
+        self.checkout(a,self.bid())
+        plan={"anchor_id":a["id"],"destination":zone,"deadline":(self.now+timedelta(hours=9)).isoformat(),
+              "max_wait_min":180,"vehicle_cost_cents_per_mile":45,"time_value_cents_per_hour":1000,
+              "min_incremental_value_cents":1,"hypothetical_driver_fare_cents":fare,"at_airport_if_completed":False}
+        watch=self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":0,"enabled":True,"plan":plan})
+        return a,watch
+
+    def return_request(self,zone="Katy",minutes=185):
+        return self.post("other-rider","/requests",{"request_id":self.token(),"airport":"IAH","zone":zone,
+            "direction":"FROM_AIRPORT","pickup_at":(self.now+timedelta(minutes=minutes)).isoformat(),"vehicle":"SEDAN","seats":2,"bags":2},201)
+
+    def return_offer(self,watch=None):
+        watch=watch or self.get("driver-test","/return-watch")
+        self.assertEqual(len(watch["matches"]),1,watch)
+        iid=watch["matches"][0]["invitation_id"]
+        body={"request_id":self.token(),"expected_version":watch["version"]}
+        return self.post("driver-test",f"/invitations/{iid}/return-offer",body,201)
+
+    def accept_return(self,r,o):
+        return self.post("other-rider",f"/requests/{r['id']}/checkout",{"request_id":self.token(),"offer_id":o["offer_id"],"scenario":"APPROVE_TEST"})
+
+    def test_return_watch_notifies_after_new_request_and_creates_no_automatic_bid(self):
+        a,w=self.outbound_watch()
+        self.assertEqual(w["matches"],[])
+        b=self.return_request()
+        w=self.get("driver-test","/return-watch")
+        self.assertEqual(len(w["matches"]),1,w)
+        match=w["matches"][0]
+        self.assertEqual(match["kind"],"FULL_RETURN")
+        self.assertGreater(match["incremental_value_cents"],0)
+        self.assertNotIn(b["id"],str(w))
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/offers"),[])
+        notices=[n for n in self.get("driver-test","/notifications") if n["kind"]=="RETURN_MATCH_AVAILABLE"]
+        self.assertEqual(len(notices),1)
+        self.assertNotIn("ride_id",notices[0])
+        self.market=self.reopen()
+        self.assertEqual(self.get("driver-test","/return-watch"),w)
+        o=self.return_offer(w)
+        self.assertEqual(o["offer_kind"],"DRIVER_CHOSEN_RETURN")
+        self.assertEqual(o["pricing"]["driver_payout_cents"],5500)
+        offers=self.get("other-rider",f"/requests/{b['id']}/offers")
+        self.assertEqual(len(offers),1)
+        self.assertEqual({k:offers[0][k] for k in o},o)
+        self.assertNotIn("anchor_id",str(o));self.assertNotIn("incremental_value",str(o))
+        self.assertNotIn("RETURN_MATCH_AVAILABLE",self.notice_kinds("driver-test"))
+        self.accept_return(b,o)
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/payment")["state"],"AUTHORIZED")
+        self.assertEqual(self.payinfo(a)["state"],"AUTHORIZED")
+        self.assertEqual(self.current(a)["status"],"ASSIGNED")
+
+    def test_return_watch_partial_galveston_and_affordability(self):
+        a,w=self.outbound_watch("Galveston",6000)
+        b=self.return_request("League City",minutes=245)
+        w=self.get("driver-test","/return-watch")
+        self.assertEqual(len(w["matches"]),1,w)
+        m=w["matches"][0]
+        self.assertEqual(m["kind"],"PARTIAL_RETURN")
+        self.assertEqual(m["empty_miles_converted10"],490)
+        self.assertEqual(m["additional_physical_miles10"],0)
+        self.assertGreater(m["incremental_value_cents"],0)
+        o=self.return_offer(w)
+        self.assertEqual(o["pricing"]["driver_fare_cents"],6000)
+
+    def test_return_offer_stop_preserves_confirmed_ride_and_retires_open_quote(self):
+        a,w=self.outbound_watch()
+        b=self.return_request();o=self.return_offer()
+        self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":w["version"],"enabled":False,"plan":None})
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/offers"),[])
+        self.bad(409,lambda:self.accept_return(b,o))
+        self.assertEqual(self.current(a)["status"],"ASSIGNED")
+        self.assertEqual(self.payinfo(a)["state"],"AUTHORIZED")
+        self.assertEqual(self.get("driver-test","/return-watch")["status"],"STOPPED")
+
+    def test_return_watch_cannot_revoke_accepted_return(self):
+        a,w=self.outbound_watch();b=self.return_request();o=self.return_offer()
+        self.accept_return(b,o)
+        self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":w["version"],"enabled":False,"plan":None})
+        self.assertEqual(self.get("other-rider","/requests")[0]["status"],"ASSIGNED")
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/payment")["state"],"AUTHORIZED")
+        self.assertEqual(self.current(a)["status"],"ASSIGNED")
+        self.assertEqual(self.get("review-test","/return-impact")["confirmed_or_completed_return_rides"],1)
+
+    def test_return_watch_flight_disruption_closes_quote_without_touching_anchor(self):
+        a,w=self.outbound_watch();b=self.return_request();o=self.return_offer()
+        self.link(a,120,self.now+timedelta(hours=5))
+        self.observe(a,"CANCELLED")
+        self.assertEqual(self.get("driver-test","/return-watch")["status"],"SUSPENDED")
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/offers"),[])
+        self.bad(409,lambda:self.accept_return(b,o))
+        self.assertEqual(self.current(a)["status"],"ASSIGNED")
+        self.assertEqual(self.payinfo(a)["state"],"AUTHORIZED")
+
+    def test_return_watch_role_version_idempotency_and_invitation_expiry(self):
+        a,w=self.outbound_watch()
+        self.bad(404,lambda:self.get("rider-test","/return-watch"))
+        self.bad(404,lambda:self.get("driver-test","/return-impact"))
+        self.register("other-driver","driver");self.approve("other-driver")
+        self.assertEqual(self.get("other-driver","/return-watch")["matches"],[])
+        self.bad(409,lambda:self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":0,"enabled":False,"plan":None}))
+        b=self.return_request();w=self.get("driver-test","/return-watch");iid=w["matches"][0]["invitation_id"]
+        payload={"request_id":self.token(),"expected_version":w["version"]}
+        self.bad(409,lambda:self.post("other-driver",f"/invitations/{iid}/return-offer",payload,201))
+        o=self.post("driver-test",f"/invitations/{iid}/return-offer",payload,201)
+        self.market=self.reopen()
+        self.assertEqual(self.post("driver-test",f"/invitations/{iid}/return-offer",payload,201),o)
+        self.now+=timedelta(minutes=11);self.market.tick()
+        self.bad(409,lambda:self.accept_return(b,o))
+        self.assertEqual(self.get("review-test","/return-impact")["completed_paired_cycles"],0)
+
+    def test_return_watch_does_not_offer_unprofitable_or_unaligned_demand(self):
+        a,w=self.outbound_watch(fare=500)
+        b=self.return_request()
+        self.assertEqual(self.get("driver-test","/return-watch")["matches"],[])
+        self.assertNotIn("RETURN_MATCH_AVAILABLE",self.notice_kinds("driver-test"))
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/offers"),[])
+        other=self.return_request("Galveston",minutes=360)
+        self.assertEqual(self.get("driver-test","/return-watch")["matches"],[])
+
+    def test_return_impact_counts_only_both_completed_same_driver(self):
+        a,w=self.outbound_watch();b=self.return_request();o=self.return_offer();self.accept_return(b,o)
+        self.assertEqual(self.get("review-test","/return-impact")["completed_paired_cycles"],0)
+        self.complete(a)
+        self.assertEqual(self.get("review-test","/return-impact")["completed_paired_cycles"],0)
+        self.now=datetime.fromisoformat(b["pickup_at"])
+        route=f"/requests/{b['id']}/"
+        def act(who,kind,**extra):
+            version=self.get("other-rider","/requests")[0]["version"]
+            return self.post(who,route+kind,{"request_id":self.token(),"expected_version":version,**extra})
+        act("driver-test","driver-stage",stage="EN_ROUTE");act("driver-test","driver-stage",stage="ARRIVED")
+        pin=act("other-rider","issue-pin",identity_matched=True)["pin"]
+        act("driver-test","start",pin=pin)
+        act("driver-test","complete")
+        result=self.get("review-test","/return-impact")
+        self.assertEqual(result["completed_paired_cycles"],1)
+        self.assertEqual(result["modeled_empty_miles_converted10"],450)
+        self.assertEqual(result["modeled_additional_physical_miles10"],0)
+        self.assertGreater(result["modeled_incremental_net_cents"],0)
+        self.market=self.reopen()
+        self.assertEqual(self.get("review-test","/return-impact"),result)
+
+    def test_return_watch_presence_required_after_completion(self):
+        a,w=self.outbound_watch()
+        self.bad(409,lambda:self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":w["version"],"enabled":True,"plan":{**w["plan"],"at_airport_if_completed":True}}))
+        self.complete(a)
+        self.assertEqual(self.get("driver-test","/return-watch")["status"],"SUSPENDED")
+        renewed={**w["plan"],"at_airport_if_completed":True}
+        after=self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":w["version"],"enabled":True,"plan":renewed})
+        self.assertEqual(after["status"],"WATCHING")
+
+    def test_return_watch_stop_vs_checkout_atomic(self):
+        a,w=self.outbound_watch();b=self.return_request();o=self.return_offer()
+        stop={"request_id":self.token(),"expected_version":w["version"],"enabled":False,"plan":None}
+        accept={"request_id":self.token(),"offer_id":o["offer_id"],"scenario":"APPROVE_TEST"}
+        markets=[self.reopen(),self.reopen()]
+        def run(i):
+            try:
+                return self.result("driver-test" if i==0 else "other-rider","POST","/return-watch" if i==0 else f"/requests/{b['id']}/checkout",stop if i==0 else accept,markets[i])[0]
+            except Problem as err:return err.status
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            states=list(pool.map(run,range(2)))
+        self.assertEqual(states[0],200)
+        self.assertIn(states[1],(200,409))
+        self.assertEqual(self.current(a)["status"],"ASSIGNED")
+        r=self.get("other-rider","/requests")[0]
+        self.assertEqual(r["status"],"ASSIGNED" if states[1]==200 else "REQUESTED")
+        self.assertEqual(self.get("driver-test","/return-watch")["status"],"STOPPED")
+
+    def test_return_watch_schema_upgrade_v5(self):
+        a,w=self.outbound_watch()
+        with sqlite3.connect(self.path) as db:
+            db.execute("DELETE FROM entities WHERE bucket='_return_watches'")
+            db.execute("PRAGMA user_version=5")
+        self.market=self.reopen()
+        self.assertEqual(self.get("driver-test","/return-watch")["version"],0)
+        self.assertEqual(self.current(a)["status"],"ASSIGNED")
+        with sqlite3.connect(self.path) as db:self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
+
 
     def test_authenticated_registration_and_isolation(self):
         self.bad(401,lambda:self.get(None,"/requests"))
@@ -1042,7 +1225,7 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
         self.market=self.reopen()
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
         self.assertEqual(self.current(r)["status"],"ASSIGNED")
         self.assertEqual(self.payinfo(r),payment)
         self.assertEqual(self.get("rider-test","/support-cases"),[])
