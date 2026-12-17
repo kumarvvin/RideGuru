@@ -15,7 +15,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m unittest discover -s tests -v
-      - run: python -m compileall -q backend local.py community_local.py scripts governance
+      - run: python -m compileall -q backend local.py community_local.py pilot_local.py scripts governance
       - run: python scripts/community_smoke.py
       - run: python scripts/community_journey_smoke.py
+      - run: python scripts/pilot_first_ride_smoke.py
       - run: cfn-lint template.yaml
