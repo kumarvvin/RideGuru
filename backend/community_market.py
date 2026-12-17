@@ -184,6 +184,9 @@ class CommunityMarket:
             if o["status"] in ("OFFERED","REVIEW_REQUIRED") and not self._invites[o["invitation"]]["active"]:
                 o["status"]="CLOSED"
 
+    def _invitation_candidates(self, ride, round_number):
+        return [d for d in sorted(self._profiles) if self._available(d,ride)]
+
     def _invite(self, ride, reset=True):
         now=self.clock()
         rid=ride["id"]
@@ -196,7 +199,7 @@ class CommunityMarket:
             return
         # Real dispatch must use indexed, consented availability and location scope.
         # Synthetic drivers are Houston-local and available unless schedule conflicts.
-        for driver in sorted(self._profiles)[:MAX_INVITES]:
+        for driver in self._invitation_candidates(ride,self._dispatch_state[rid]["rounds"])[:MAX_INVITES]:
             if self._available(driver,ride):
                 iid=new_id()
                 self._invites[iid]={"id":iid,"driver":driver,"request":ride["id"],
@@ -204,7 +207,7 @@ class CommunityMarket:
                                     "active":True}
 
     def _request_view(self, ride, share_readiness=True):
-        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at")})
+        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id")})
         if ride["status"] in OPEN:
             state=self._dispatch_state.get(ride["id"],{"rounds":0})
             active=any(i["request"]==ride["id"] and i["active"] for i in self._invites.values())
@@ -241,22 +244,26 @@ class CommunityMarket:
         return {"retried":retried,"open_requests":sum(r["status"] in OPEN for r in self._requests.values())}
 
 
-    def create(self, passenger, body):
+    def _request_details(self, passenger, body):
         fields(body,("request_id","airport","zone","direction","pickup_at","vehicle","seats","bags"))
-        key=request_id(body["request_id"])
-        airport=get_enum(body["airport"],ROUTES,"airport")
-        zone=get_enum(body["zone"],ROUTES[airport],"zone")
-        direction=get_enum(body["direction"],("TO_AIRPORT","FROM_AIRPORT"),"direction")
         vehicle=get_enum(body["vehicle"],("SEDAN",),"vehicle (SEDAN only in v0.6)")
-        pickup=dt(body["pickup_at"])
         seats=integer(body["seats"],1,4,"seats")
         bags=integer(body["bags"],0,4,"bags")
         if bags > {"1":4,"2":4,"3":3,"4":2}[str(seats)]:
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
+        return dict(vehicle=vehicle,seats=seats,bags=bags)
+
+    def create(self, passenger, body):
+        details=self._request_details(passenger,body)
+        key=request_id(body["request_id"])
+        airport=get_enum(body["airport"],ROUTES,"airport")
+        zone=get_enum(body["zone"],ROUTES[airport],"zone")
+        direction=get_enum(body["direction"],("TO_AIRPORT","FROM_AIRPORT"),"direction")
+        pickup=dt(body["pickup_at"])
         miles,minutes=ROUTES[airport][zone]
-        requested=dict(airport=airport,zone=zone,direction=direction,vehicle=vehicle,
-                       pickup_at=pickup.isoformat(),seats=seats,bags=bags,
-                       distance_miles10=miles,duration_min=minutes)
+        requested=dict(airport=airport,zone=zone,direction=direction,pickup_at=pickup.isoformat(),
+                       distance_miles10=miles+details.get("stop_extra_miles10",0),
+                       duration_min=minutes+details.get("stop_extra_minutes",0),**deepcopy(details))
         previous=self._request_keys.get((passenger,key))
         if previous:
             old=self._requests[previous]
@@ -304,6 +311,8 @@ class CommunityMarket:
                            "vehicle":r["vehicle"],"seats":r["seats"],"bags":r["bags"],
                            "distance_miles10":r["distance_miles10"],"duration_min":r["duration_min"],
                            "expires_at":i["expires_at"].isoformat()}
+            for key in ("child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
+                if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":
                 item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_payout_cents"]
                 item["expected_version"]=r["version"]
