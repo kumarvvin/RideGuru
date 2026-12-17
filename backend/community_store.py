@@ -15,7 +15,8 @@ from .pilot_market import PilotMarket, PILOT_MAPS
 from .pilot_tracking import LocationBuffer
 from .app import Problem
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+DEMO_SCHEMA_VERSION = 3
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
         "_availability", "_dispatch_state", "_journeys", "_cases")
@@ -41,6 +42,7 @@ class SQLiteMarket:
     def __init__(self, path, clock=lambda: datetime.now(timezone.utc), mode="demo", allow_device_gps=False):
         if mode not in ("demo","pilot"):raise ValueError("Invalid local database mode")
         self.mode=mode
+        target_version=SCHEMA_VERSION if mode=="pilot" else DEMO_SCHEMA_VERSION
         self.maps=MAPS+(PILOT_MAPS if mode=="pilot" else ())
         self.factory=PilotMarket if mode=="pilot" else CommunityMarket
         self.location_buffer=LocationBuffer(allow_device_gps) if mode=="pilot" else None
@@ -69,16 +71,20 @@ class SQLiteMarket:
                     db.execute(statement)
                 db.execute("INSERT INTO market_meta VALUES(?)",(self.mode,))
                 self.save(db, self.factory(clock), {}, 0)
-                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                db.execute(f"PRAGMA user_version={target_version}")
             elif version in (1,2):
                 if self.mode!="demo":raise RuntimeError("Legacy demo data cannot be opened as authenticated pilot")
                 db.execute("CREATE TABLE market_meta(mode TEXT PRIMARY KEY CHECK(mode IN ('demo','pilot')))")
                 db.execute("INSERT INTO market_meta VALUES('demo')")
-                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version != SCHEMA_VERSION:
+                db.execute(f"PRAGMA user_version={target_version}")
+            elif version not in (3,target_version):
                 raise RuntimeError("Unsupported market schema; migration required")
             modes=db.execute("SELECT mode FROM market_meta").fetchall()
             if modes!=[(self.mode,)]:raise RuntimeError("Database mode mismatch; demo and pilot data must be isolated")
+            if version==3 and self.mode=="pilot":
+                # Additive entity buckets; update only after verifying mode.
+                # Older pilot code refuses v4 rather than silently ignoring support.
+                db.execute(f"PRAGMA user_version={target_version}")
         if self.path.is_file():
             self.path.chmod(0o600)
 
@@ -122,6 +128,9 @@ class SQLiteMarket:
                     owner = value.get("passenger") or value.get("driver")
                     ride_id = value.get("request") or value.get("id")
                     status = value.get("status") or ("ACTIVE" if value["active"] else "CLOSED")
+                if bucket in ("_feedback","_support_cases"):
+                    owner=value.get("author") or value.get("reporter")
+                    ride_id=value["ride_id"];status=value.get("status")
                 current[(bucket,k)] = (encode(value),owner,ride_id,status,index)
         for bucket,key in old.keys() - current.keys():
             db.execute("DELETE FROM entities WHERE bucket=? AND entity_key=?", (bucket,key))
