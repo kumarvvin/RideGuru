@@ -9,10 +9,11 @@ from .app import Problem, dt, integer
 from .community_market import CommunityMarket, fields, request_id, get_enum, new_id, synthetic_profile
 from . import pilot_accounts as accounts, pilot_finance as finance, community_experience as experience
 from .community_recovery import OPEN
+from .pilot_safety import SafetyContinuity
 
 PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests")
 
-class PilotMarket(CommunityMarket):
+class PilotMarket(SafetyContinuity, CommunityMarket):
     def __init__(self,clock):
         super().__init__(clock)
         # No fabricated preapproved actors in authenticated mode.
@@ -369,6 +370,27 @@ class PilotMarket(CommunityMarket):
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
             return 200,{"status":"LOGGED_OUT"}
+        if path=="/eligibility" and role=="driver" and method=="GET":
+            return 200,self.eligibility_status(uid)
+        if path=="/eligibility/renewal" and role=="driver" and method=="POST":
+            return self.renewal_submit(uid,body)
+        m=re.fullmatch(r"/eligibility/([a-z0-9-]{1,80})/decision",path)
+        if m and role=="reviewer" and method=="POST":
+            return self.renewal_decide(uid,m.group(1),body)
+        if path=="/safety-restrictions" and role=="driver" and method=="GET":
+            return 200,self.driver_holds(uid)
+        m=re.fullmatch(r"/safety-restrictions/([a-f0-9-]{36})/(decision|appeal)",path)
+        if m and method=="POST":
+            cid,action=m.groups()
+            if role=="reviewer" and action=="decision":return self.hold_decide(uid,cid,body)
+            if role=="driver" and action=="appeal":return self.appeal_hold(uid,cid,body)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(request-reset|review-reset|review-recovery)",path)
+        if m and method=="POST":
+            rid,action=m.groups()
+            self._refresh()
+            if role=="passenger" and action=="request-reset":return 200,self.request_reset(uid,rid,body)
+            if role=="reviewer" and action=="review-reset":return 200,self.reset_coordination(uid,rid,body)
+            if role=="reviewer" and action=="review-recovery":return 200,self.review_recovery(uid,rid,body)
         if path=="/favorites" and role=="passenger":
             if method=="GET":return 200,self.favorites(uid)
             if method=="POST":return self.save_favorite(uid,body)
