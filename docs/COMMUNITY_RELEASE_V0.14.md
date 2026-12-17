@@ -1,6 +1,6 @@
 # v0.14 — Private feedback and trip support
 
-Implements proposal #18 on v0.13 safety continuity. RideGuru remains the broader platform, AeroRide the Houston airport-transfer product, and AeroLoop the optimizer. General ride inventory, live operations and external contact remain disabled. This is an independently reviewable draft, not approval to operate.
+Implements proposal #18 on v0.13 safety continuity. RideGuru is a general-purpose mobility platform with Houston airport transfers as its first implementation and an internal return-trip optimizer. General ride inventory, live operations and external contact remain disabled. This is an independently reviewable draft, not approval to operate.
 
 ## Workflows
 

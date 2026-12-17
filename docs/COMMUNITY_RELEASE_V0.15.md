@@ -1,6 +1,6 @@
 # v0.15 — Flight-aware continuity and private notifications
 
-Proposal #24, based on v0.14. RideGuru remains airport-first via AeroRide, with AeroLoop optimization. The authenticated loopback pilot accepts only synthetic flight references, never real booking locators, passenger names or tickets. No actual airline feed, push/SMS, travel assurance or public operation.
+Proposal #24, based on v0.14. RideGuru supports an airport-transfer pilot with an internal return-trip optimizer. The authenticated loopback pilot accepts only synthetic flight references, never real booking locators, passenger names or tickets. No actual airline feed, push/SMS, travel assurance or public operation.
 
 ## Flight scenarios and decisions
 

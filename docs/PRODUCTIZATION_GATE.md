@@ -1,7 +1,7 @@
-# RideGuru / AeroRide — productization decision gate
+# RideGuru — productization decision gate
 
 ## Recommendation
-Go for controlled technical validation of the airport-only value proposition; no-go for commercial launch on the current code. v0.15 development CI passed 247 tests including HTTP/browser. v0.16's return watch moves from advice to an opt-in quote and paired completion attribution, not real-world proof. Existing requirements remain the backlog, but breadth must not displace the core outcome.
+Go for controlled technical validation of the initial airport-transfer value proposition; no-go for commercial launch on the current code. v0.15 development CI passed 247 tests including HTTP/browser. v0.16's return watch moves from advice to an opt-in quote and paired completion attribution, not real-world proof. Existing requirements remain the backlog, but breadth must not displace the core outcome.
 
 ## Smallest valuable product
 Houston airport advance bookings, verified driver and correct vehicle, safe dispatch, transparent fare, rider choice, secure checkout, return pairing, on-time pickup and staffed contingency. Defer concierge, rewards, general city rides and richer marketplaces until the core is proven. Do not use live passengers with the synthetic pilot or collect their information in this local test application.

@@ -1,6 +1,6 @@
 # Incremental development plan (living backlog)
 
-Guiding documents: AeroRide master v5.0 §§61–74 and Open Enterprise Charter v1.0. Preserve v4
+Guiding documents: master requirements v5.0 §§61–74 and Open Enterprise Charter v1.0. Preserve v4
 requirements where not superseded. Each release has tests, release scope, limitations and next gates.
 No real passenger data, charge, registration, permit claim, cloud spend or commercial service until authorized.
 
@@ -12,14 +12,15 @@ No real passenger data, charge, registration, permit claim, cloud spend or comme
 | 0.9 | Pickup safety and coordination | Expiring PIN, approach/arrival, consented status, safety-case simulation, completed history |
 | 0.10 | Authenticated first-ride pilot (local synthetic) | Test accounts, independent synthetic onboarding, checkout/capture, receipt, refund, payout, scoped location and optional local routing preview; no actual providers |
 | 0.11 | Route-aware return advisory and offline optimization | Optional local OSRM table, H3 metadata, incremental economics, offline exact/OR-Tools benchmark, no automatic assignments |
-| 0.12+ | Functional completion, then infrastructure | Follow the [functional completeness register](FUNCTIONAL_COMPLETENESS.md): ledger, rider/driver experience, airport interfaces, efficiency, concierge, governance; evaluate hosting/scale only after functional completeness |
+| 0.12–0.16 | Functional core and synthetic evidence | See the [functional completeness register](FUNCTIONAL_COMPLETENESS.md) |
+| P1–P5 | Production database, security, payments, continuity and operations | [Production engineering plan](PRODUCTION_ENGINEERING_PLAN.md); defer nonessential scope, preserve requirements, verify each stage independently |
 | Pilot gate | Real operations only after written approval | Operator, permit(s), insurance, staffing, labor classification, tax, pricing/antitrust, provider contracts, security testing, emergency drills, reserve/funding and community ratification |
 
 User input needed only at decision gates: restricted repository access, dedicated AWS account
 and budget confirmation, legal/operator/insurance decisions, review of UX and pricing scenarios.
-Development defaults: Houston airport-only, synthetic data, no unsolicited spending, no paid
+Development defaults: Houston airport transfers as the first implementation, synthetic data, no unsolicited spending, no paid
 API, no public service deployment before safety, governance and operating gates. Current public source is AGPL-3.0-only.
 
 Cross-cutting development control: [AI-enabled development governance](AI_DEVELOPMENT_GOVERNANCE.md) is an advisory foundation, with enforced independent review, evaluated model agents and protected deployment to follow.
 
-Current functional-first sequencing and detailed remaining requirements: [FUNCTIONAL_COMPLETENESS.md](FUNCTIONAL_COMPLETENESS.md). All cloud and commercial pilot decisions are deferred.
+Current production-first sequence: [PRODUCTION_ENGINEERING_PLAN.md](PRODUCTION_ENGINEERING_PLAN.md). [FUNCTIONAL_COMPLETENESS.md](FUNCTIONAL_COMPLETENESS.md) retains all feature requirements. Paid infrastructure and commercial pilot remain gated.

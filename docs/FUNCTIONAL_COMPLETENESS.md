@@ -1,9 +1,9 @@
 # Functional completeness register — v0.16 evaluation
 
-Evaluation against AeroRide master requirements v5.0, charter v1.0 and pinned
+Evaluation against master requirements v5.0, charter v1.0 and pinned
 [Namma Yatri parity register](MOBILITY_REFERENCE_REVIEW.md). This is a code/evidence
 assessment of the local community path, not a production launch checklist.
-See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINESS.md) for current blockers and evidence. AeroRide remains airport-first; RideGuru may expand later.
+See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINESS.md) for current blockers and evidence. RideGuru is a general-purpose mobility platform; airport transfers remain the first implementation.
 **S** = implemented and tested locally (limited synthetic workflow);
 **P** = partial, with remaining functionality explicitly listed;
 **N** = not active in the community path. Legacy prototype functions do not count.
@@ -51,7 +51,7 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
 - Full accessibility, multilingual interfaces, native/mobile background updates,
   notifications and resilience still need implementation and testing.
 
-## Execution order (functional first)
+## Execution order (production readiness follows the existing functional core)
 
 1. **v0.9** pickup verification, arrival, coarse readiness, reports, trip history
    (prior draft, safety advanced before community runtime).
@@ -68,14 +68,15 @@ See [v0.12 measured readiness audit and v0.12.1 hardening](REVIEW_V0.12_READINES
 6. **v0.14** private trip ratings, service/support cases, consented item coordination (draft/tested).
 7. **v0.15** synthetic normalized flight observations, explicit passenger pickup decisions, flight disruption protection and private reminders (draft/tested).
 8. **v0.16** opt-in driver return watch, actual local synthetic inventory alerts, independently chosen return quote, checkout revalidation and completed-pair impact (draft/tested). Next validate core value against actual lawful operating baseline before broadening scope.
-9. Concierge/merchant/order flows, business/executive service packages, rewards/deals, expense and privacy guardrails.
-10. Membership, contributor tasks, vote/mandates, finance controls, incident adjudication/appeal and continuity simulations.
-11. Functional parity review, integrated acceptance/negative scenarios, UX audit.
-   **Then** choose deployment/scale strategy (AWS or alternative) using measured
-   workload, actual operations, budget and risk. Existing local backend is not
-   production architecture. Real payments, real rides and operation need separate
-   authorization; scale testing, security, actual permits and accountable response
-   remain release gates.
+9. Follow the [production engineering plan](PRODUCTION_ENGINEERING_PLAN.md):
+   PostgreSQL, security, provider sandbox payments, continuity, operations,
+   performance validation and restricted launch gates.
+10. Deferred until core readiness: concierge/merchant/order flows, business and
+    executive services, rewards/deals, broader ride categories, membership,
+    contribution marketplace and advanced governance/finance workflows.
+    Preserve the full requirements backlog and separate governance controls.
+11. Ongoing reference parity, integrated acceptance/negative cases and UX audit.
+    No launch or actual passenger data without all applicable gates.
 
 Each increment must provide an explicit feature proposal, independent review
 before merge, runnable acceptance tests and an honest evidence/limitations record.

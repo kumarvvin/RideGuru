@@ -1,4 +1,4 @@
-# Run RideGuru / AeroRide v0.9 (local test only)
+# Run RideGuru v0.9 (local test only)
 
 This draft includes the preceding v0.6, v0.7 recovery and v0.7.1 return-advisory
 work. It is not the default branch and is not a public ride service.

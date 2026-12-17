@@ -1,4 +1,4 @@
-# RideGuru / AeroRide — v0.12 technical, functional, performance and UX audit
+# RideGuru — v0.12 technical, functional, performance and UX audit
 
 **2026-12-17 | Baseline: v0.12, commit b80d068951eced1d290aef59c4c1c0286fea142d (PR #17).**
 Hardening proposal #19 (v0.12.1 draft). No production authorization, paid provider calls,
@@ -15,8 +15,7 @@ commercial readiness are proven.
 
 The current Master Requirements v5.0 (sections 1–4 and controlling sections 61–63)
 explicitly restricts launch to airport transport (OE-02). RideGuru is the broader open
-community platform; AeroRide remains its airport-transfer product, AeroLoop the return
-optimizer. Make identity, ride lifecycle, eligibility, assignment, ledger, support,
+community mobility platform with an internal return-trip optimizer. Make identity, ride lifecycle, eligibility, assignment, ledger, support,
 events and governance reusable. General local/intercity rides, immediate dispatch and
 sharing require separate service availability, route and fare policy, risk review and
 operating approvals. No non-airport API or product is enabled by this review.
