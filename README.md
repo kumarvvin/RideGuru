@@ -1,4 +1,4 @@
-# RideGuru — AeroRide v0.9 (draft)
+# RideGuru — AeroRide v0.10 (draft)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
 AeroRide is the rider-facing community project; AeroLoop is the route-optimization engine.
@@ -7,7 +7,11 @@ The existing commission-based app and AWS template are retained for historical r
 The legacy template is not suitable for launching the community service. Production security,
 infrastructure and operating approvals remain unverified.
 
-## Start with zero cloud cost
+## Authenticated first-ride pilot (zero cloud cost)
+
+See [First ride test guide](docs/FIRST_RIDE_READY.md). Run `python pilot_local.py --init-reviewer test-reviewer` once, then `python pilot_local.py` and open http://127.0.0.1:8082/. Separate synthetic accounts, driver review, consented location test, simulated checkout, receipt and payout. No real identities or funds.
+
+## Existing demo (zero cloud cost)
 
 Python 3.12, standard library only. Use the [local launch and test guide](docs/LOCAL_TEST_GUIDE.md) for clone instructions, recovery, return matching, availability, restart and reset. From the checkout:
 
@@ -37,7 +41,8 @@ No commission is withheld, and no funds move.
 python -m unittest discover -s tests -p "test_community*.py" -v
 python scripts/community_smoke.py
 python scripts/community_journey_smoke.py
-python -m compileall -q backend community_local.py
+python scripts/pilot_first_ride_smoke.py
+python -m compileall -q backend community_local.py pilot_local.py
 ```
 
 For historical v0.5 regression tests only, install optional dev requirements (boto3/cfn-lint)
@@ -46,7 +51,7 @@ Do not treat the old app's synthetic rates/behavior as the new product policy.
 
 ## Roadmap
 
-See [v0.9 release status](docs/COMMUNITY_RELEASE_V0.9.md), [functional completeness and backlog](docs/FUNCTIONAL_COMPLETENESS.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
+See [v0.10 release status](docs/COMMUNITY_RELEASE_V0.10.md), [v0.9 release status](docs/COMMUNITY_RELEASE_V0.9.md), [functional completeness and backlog](docs/FUNCTIONAL_COMPLETENESS.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
 [governance proposal](GOVERNANCE.md) and [public requirements](docs/REQUIREMENTS.md).
 No AWS setup or paid API is necessary for local tests.
 
