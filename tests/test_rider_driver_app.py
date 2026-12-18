@@ -50,6 +50,26 @@ class AppPageContent(unittest.TestCase):
         shown = re.findall(r'\["([A-Z_]+)", "', PAGE.split("const RELEASE_REASONS")[1].split("];")[0])
         self.assertEqual(shown, expected)
 
+    def test_help_categories_match_backend(self):
+        from backend import pilot_support
+        market = (ROOT / "backend" / "community_market.py").read_text(encoding="utf-8")
+        safety = re.search(r'get_enum\(body\["category"\],\(([^)]*)\),"safety category"\)', market).group(1)
+        help_data = embedded_json("help-data")
+        self.assertEqual(help_data["safety"], re.findall(r'"([A-Z_]+)"', safety))
+        self.assertEqual(help_data["support"], {k: list(v) for k, v in pilot_support.SUPPORT_KINDS.items()})
+        self.assertEqual(help_data["items"], list(pilot_support.ITEM_CATEGORIES))
+        self.assertEqual(help_data["feedback"], {k: list(v) for k, v in pilot_support.FEEDBACK_TAGS.items()})
+
+    def test_every_help_code_has_a_label(self):
+        help_data = embedded_json("help-data")
+        codes = set(help_data["safety"] + help_data["items"])
+        for group in ("support", "feedback"):
+            for values in help_data[group].values():
+                codes.update(values)
+        names = PAGE.split("const HELP_NAMES = {")[1].split("};")[0]
+        for code in codes:
+            self.assertIn(code + ":", names)
+
     def test_no_html_parsing_of_server_text(self):
         # Every server string must go through textContent, never markup.
         for risky in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):

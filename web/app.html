@@ -147,7 +147,7 @@ nav.tabs button[aria-current="page"] { color: var(--ink); font-weight: 800; }
 .choice[aria-pressed="true"] { border: 2px solid var(--ink); }
 .empty { padding: 24px 16px; text-align: center; color: var(--muted); border: 1px dashed #b7c1d6; border-radius: 16px; font-size: 14px; line-height: 1.45; }
 .inset { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
-.past { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.past { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
 @media (prefers-reduced-motion: no-preference) {
   .card { transition: border-color .15s; }
 }
@@ -175,6 +175,12 @@ nav.tabs button[aria-current="page"] { color: var(--ink); font-weight: 800; }
 </script>
 <script type="application/json" id="capacity-data">
 {"SEDAN":[4,4,3,2],"COMFORT":[5,5,4,4],"XL":[6,6,6,5,4,4],"SUV":[8,8,8,7,6,6],"PREMIUM":[4,4,3,3]}
+</script>
+<script type="application/json" id="help-data">
+{"safety":["IDENTITY_MISMATCH","UNSAFE_DRIVING","HARASSMENT","EMERGENCY","OTHER"],
+ "support":{"passenger":["BOOKING","PAYMENT","SERVICE","ACCESSIBILITY","LOST_ITEM"],"driver":["BOOKING","PAYMENT","SERVICE","ACCESSIBILITY","FOUND_ITEM"]},
+ "items":["BAG","ELECTRONICS","CLOTHING","TRAVEL_ESSENTIAL","OTHER"],
+ "feedback":{"passenger":["PUNCTUAL","CLEAN_VEHICLE","COURTEOUS","HELPFUL","SMOOTH_RIDE"],"driver":["READY_AT_PICKUP","COURTEOUS","CLEAR_COMMUNICATION"]}}
 </script>
 <script type="application/json" id="points-data">
 {"IAH":[29.9902,-95.3368],"HOU":[29.6454,-95.2789],
@@ -207,6 +213,15 @@ const IDENTITIES = [
   ["driver-a", "Driver A", "driver"],
   ["driver-b", "Driver B", "driver"],
 ];
+const HELP = JSON.parse(document.getElementById("help-data").textContent);
+const HELP_NAMES = {
+  IDENTITY_MISMATCH: "Wrong person or car", UNSAFE_DRIVING: "Unsafe driving", HARASSMENT: "Harassment",
+  EMERGENCY: "Emergency", OTHER: "Something else", BOOKING: "Booking", PAYMENT: "Payment",
+  SERVICE: "Service", ACCESSIBILITY: "Accessibility", LOST_ITEM: "I lost an item", FOUND_ITEM: "I found an item",
+  BAG: "Bag", ELECTRONICS: "Electronics", CLOTHING: "Clothing", TRAVEL_ESSENTIAL: "Travel document or essential",
+  PUNCTUAL: "On time", CLEAN_VEHICLE: "Clean car", COURTEOUS: "Courteous", HELPFUL: "Helpful",
+  SMOOTH_RIDE: "Smooth ride", READY_AT_PICKUP: "Ready at pickup", CLEAR_COMMUNICATION: "Clear communication",
+};
 const ACTIVE = ["REQUESTED", "RECOVERY_PENDING", "ASSIGNED", "IN_PROGRESS"];
 
 const view = document.getElementById("view");
@@ -467,6 +482,114 @@ function sketch(zone, airport, toAirport) {
   return svg;
 }
 
+
+// ---------- Help, safety and ratings ----------
+
+function sheet(title, build) {
+  const close = () => bg.remove();
+  const bg = h("div", { class: "sheet-bg", onclick: e => { if (e.target === bg) close(); } });
+  const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "sheet-title", style: "max-height:90vh;overflow:auto" },
+    h("h2", { id: "sheet-title" }, title), ...build(close).filter(Boolean),
+    h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"));
+  bg.append(box);
+  document.body.append(bg);
+  box.querySelector("button, a, select").focus();
+}
+
+// Like btn(), but closes the sheet after success and keeps it open on error.
+function sheetBtn(label, cls, close, fn) {
+  const b = h("button", { type: "button", class: cls }, label);
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try {
+      await fn();
+      close();
+      render();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      b.disabled = false;
+    }
+  });
+  return b;
+}
+
+function openHelp(r) {
+  const myRole = role() === "driver" ? "driver" : "passenger";
+  sheet("Get help", close => {
+    const parts = [
+      h("div", { class: "banner warn" }, "In danger? Call 911 now. RideGuru doesn't contact emergency services."),
+      h("a", { href: "tel:911", class: "btn dark", style: "display:flex;align-items:center;justify-content:center;text-decoration:none" }, "Call 911"),
+      h("h2", { style: "margin-top:8px" }, "Report a safety problem"),
+    ];
+    const safety = h("select", { id: "safety-kind", class: "choice" },
+      HELP.safety.map(k => h("option", { value: k }, HELP_NAMES[k])));
+    parts.push(h("label", { for: safety.id, class: "small muted" }, "What happened?"), safety,
+      sheetBtn("Send safety report", "btn", close, async () => {
+        await api("/requests/" + r.id + "/safety-report", { category: safety.value }, "safety:" + r.id + ":" + safety.value);
+        toast("Report sent privately. Support will review it.");
+      }));
+    if (PILOT) {
+      const done = r.status === "COMPLETED";
+      const kinds = HELP.support[myRole].filter(k => done || !["LOST_ITEM", "FOUND_ITEM"].includes(k));
+      const kind = h("select", { id: "support-kind", class: "choice" }, kinds.map(k => h("option", { value: k }, HELP_NAMES[k])));
+      const item = h("select", { id: "item-kind", class: "choice" }, HELP.items.map(k => h("option", { value: k }, HELP_NAMES[k])));
+      const share = h("input", { id: "item-share", type: "checkbox" });
+      const itemBox = h("div", { class: "stack", hidden: true },
+        h("label", { for: item.id, class: "small muted" }, "Type of item"), item,
+        h("label", { for: share.id, class: "row", style: "justify-content:flex-start;gap:10px;min-height:44px" }, share,
+          h("span", { class: "small" }, "Share only the item type with the other person")));
+      kind.addEventListener("change", () => { itemBox.hidden = !["LOST_ITEM", "FOUND_ITEM"].includes(kind.value); });
+      parts.push(h("h2", { style: "margin-top:8px" }, "Other help"),
+        h("label", { for: kind.id, class: "small muted" }, "What do you need help with?"), kind, itemBox,
+        sheetBtn("Open a support case", "btn ghost", close, async () => {
+          const isItem = ["LOST_ITEM", "FOUND_ITEM"].includes(kind.value);
+          await api("/requests/" + r.id + "/support", {
+            kind: kind.value, item_category: isItem ? item.value : null, share_with_counterpart: isItem && share.checked,
+          }, "support:" + r.id + ":" + kind.value);
+          toast("Support case opened. We'll update you here.");
+        }));
+    }
+    return parts;
+  });
+}
+
+function openRating(r) {
+  const myRole = role() === "driver" ? "driver" : "passenger";
+  const picked = { rating: 0, tags: new Set() };
+  sheet(myRole === "driver" ? "Rate this rider" : "Rate your ride", close => {
+    const stars = h("div", { class: "grid3", style: "grid-template-columns:repeat(5,minmax(0,1fr))", role: "group", "aria-label": "Rating" });
+    const tagBox = h("div", { class: "chips", role: "group", "aria-label": "What went well (up to 3)" });
+    const draw = () => {
+      stars.replaceChildren(...[1, 2, 3, 4, 5].map(n => h("button", {
+        type: "button", class: "choice", style: "text-align:center", "aria-pressed": String(picked.rating === n),
+        "aria-label": n + (n === 1 ? " star" : " stars"), onclick: () => { picked.rating = n; draw(); },
+      }, n + "★")));
+      tagBox.replaceChildren(...HELP.feedback[myRole].map(t => h("button", {
+        type: "button", class: "chip", style: "min-height:40px;border:1px solid var(--line)" + (picked.tags.has(t) ? ";background:var(--ink);color:#fff" : ""),
+        "aria-pressed": String(picked.tags.has(t)),
+        onclick: () => {
+          if (picked.tags.has(t)) picked.tags.delete(t);
+          else if (picked.tags.size < 3) picked.tags.add(t);
+          draw();
+        },
+      }, HELP_NAMES[t])));
+    };
+    draw();
+    return [
+      h("p", { class: "muted small" }, "Private: the other person never sees your rating."),
+      stars,
+      h("p", { class: "small", style: "font-weight:600" }, "What went well? (up to 3)"),
+      tagBox,
+      sheetBtn("Submit rating", "btn", close, async () => {
+        if (!picked.rating) throw new Error("Choose 1 to 5 stars.");
+        await api("/requests/" + r.id + "/feedback", { rating: picked.rating, tags: [...picked.tags] }, "feedback:" + r.id);
+        toast("Thanks. Your rating was recorded.");
+      }),
+    ];
+  });
+}
+
 // ---------- Rider: book ----------
 
 // Value for a datetime-local input, in the device's time zone.
@@ -703,17 +826,21 @@ function liveCard(r) {
         h("span", { class: "muted small" }, "Plate " + (id.sample_plate || "shown at pickup"))))));
   if (r.status === "ASSIGNED") card.append(pinBlock(r));
   if (p) card.append(h("div", { class: "row" }, h("span", { class: "muted" }, "Total, charged after the ride"), h("b", {}, money(p.total_cents))));
+  card.append(h("button", { type: "button", class: "btn ghost", onclick: () => openHelp(r) }, "Get help"));
   if (r.status === "ASSIGNED") card.append(cancelButton(r));
   return card;
 }
 
-function pastRow(r) {
+function pastRow(r, rated) {
   const labels = { COMPLETED: "Completed", CANCELLED: "Cancelled", EXPIRED: "No driver booked" };
   return h("div", { class: "past" },
     h("div", { class: "stack" }, h("b", {}, routeText(r)), h("span", { class: "muted small" }, when(r.pickup_at))),
     h("div", { class: "stack", style: "align-items:flex-end" },
       h("span", { class: "chip" }, labels[r.status] || r.status.replaceAll("_", " ").toLowerCase()),
-      r.status === "COMPLETED" && r.locked_pricing ? h("b", { class: "small" }, money(r.locked_pricing.total_cents)) : null));
+      r.status === "COMPLETED" && r.locked_pricing ? h("b", { class: "small" }, money(r.locked_pricing.total_cents)) : null),
+    PILOT && r.status === "COMPLETED" ? h("div", { class: "row", style: "width:100%;justify-content:flex-end;gap:4px" },
+      rated ? h("span", { class: "chip ok" }, "Rated") : h("button", { type: "button", class: "link", onclick: () => openRating(r) }, "Rate"),
+      h("button", { type: "button", class: "link", onclick: () => openHelp(r) }, "Help")) : null);
 }
 
 async function renderTrips() {
@@ -731,7 +858,8 @@ async function renderTrips() {
     parts.push(r.status === "REQUESTED" || r.status === "RECOVERY_PENDING" ? await offersCard(r) : liveCard(r));
   }
   if (past.length) {
-    parts.push(h("h2", { style: "margin-top:8px" }, "Past rides"), ...past.slice(0, 10).map(pastRow));
+    const rated = PILOT ? new Set((await api("/feedback")).map(f => f.ride_id)) : new Set();
+    parts.push(h("h2", { style: "margin-top:8px" }, "Past rides"), ...past.slice(0, 10).map(r => pastRow(r, rated.has(r.id))));
   }
   return parts;
 }
@@ -887,7 +1015,8 @@ function tripCard(r) {
         h("span", { class: "muted small" }, count(r.seats, "rider") + " · " + count(r.bags, "bag") + " · " + miles(r.distance_miles10)))),
     p ? h("div", { class: "row" }, h("span", { class: "muted" }, "You earn"), h("span", { class: "price" }, money(p.driver_payout_cents))) : null);
   if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "A safety review is open on this ride. Wait for support before continuing."));
-  card.append(nextStep(r), mapsLinks(r));
+  card.append(nextStep(r), mapsLinks(r),
+    h("button", { type: "button", class: "btn ghost", onclick: () => openHelp(r) }, "Get help"));
   if (r.status === "ASSIGNED") card.append(releaseBlock(r));
   return card;
 }
@@ -928,9 +1057,13 @@ async function renderEarnings() {
       h("div", { class: "stack" }, h("span", { class: "muted small" }, "Completed trips (test mode)"), h("b", { style: "font-size:28px" }, money(total))),
       h("span", { class: "chip" }, count(trips.length, "trip"))));
   }
+  const rated = PILOT ? new Set((await api("/feedback")).map(f => f.ride_id)) : new Set();
   parts.push(trips.length ? h("div", { class: "stack", style: "gap:8px" }, trips.map(t => h("div", { class: "past" },
     h("div", { class: "stack" }, h("b", {}, routeText(t)), h("span", { class: "muted small" }, when(t.completed_at || t.pickup_at))),
-    h("b", {}, money(t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0)))))
+    h("div", { class: "stack", style: "align-items:flex-end" },
+      h("b", {}, money(t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0)),
+      PILOT ? (rated.has(t.id) ? h("span", { class: "chip ok" }, "Rated")
+        : h("button", { type: "button", class: "link", style: "min-height:36px", onclick: () => openRating(t) }, "Rate rider")) : null))))
     : h("div", { class: "empty" }, "Completed trips and what you earned appear here."));
   return parts;
 }
