@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Text, View } from "react-native";
 import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
-import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, money, niceName, routeText, when } from "../format";
+import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, money, niceName, routeText, when } from "../format";
 import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 
@@ -60,6 +60,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
                 <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
               </Row>
               {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <Muted small>{feeLine(o.pricing)}</Muted>
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
             </Card>

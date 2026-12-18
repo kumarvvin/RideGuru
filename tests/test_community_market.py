@@ -30,7 +30,8 @@ class CommunityMarketTests(unittest.TestCase):
         p=breakdown(10000,"IAH")
         self.assertEqual(p["driver_payout_cents"],10000)
         self.assertEqual(p["commission_cents"],0)
-        self.assertEqual(p["total_cents"],sum(p[k] for k in ["driver_fare_cents","operating_fee_cents","external_fee_cents","estimated_processing_cents","tax_cents"]))
+        self.assertEqual(p["total_cents"],sum(p[k] for k in ["driver_fare_cents","operating_fee_cents","insurance_cents","external_fee_cents","estimated_processing_cents","tax_cents"]))
+        self.assertEqual(p["operating_fee_cents"],0)  # v5: no platform fee per ride
         self.assertEqual(p["estimated_processing_cents"],(p["total_cents"]*290+9999)//10000+30)
     def test_fare_values_and_fee_rounding(self):
         for f in (0,1,100,499,500,12345,100000):

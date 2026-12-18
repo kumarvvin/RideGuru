@@ -75,6 +75,11 @@ function InvitationCard({ i }: { i: Invitation }) {
   const [fare, setFare] = useState("");
   const [sent, setSent] = useState<{ cents: number; status: string } | null>(null);
   const own = i.my_offer;
+  const send = async (cents: number) => {
+    const o = await api.post<{ status: string }>("/invitations/{id}/bid", { driver_fare_cents: cents },
+      { id: i.invitation_id, action: "bid:" + i.invitation_id + ":" + cents });
+    setSent({ cents, status: o.status });
+  };
   const mine = own ? (own.status === "REJECTED" ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
   return (
     <Card>
@@ -101,7 +106,20 @@ function InvitationCard({ i }: { i: Invitation }) {
       ) : (
         <>
           {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
-          <Text style={s.label}>Your price (you keep this; the rider sees it plus fees)</Text>
+          {i.fare_steps_cents && i.suggested_fare_cents !== undefined ? (
+            <>
+              <Text style={{ fontWeight: "700", color: C.ink }}>Suggested fare {money(i.suggested_fare_cents)}. You keep all of it.</Text>
+              <Row>
+                {i.fare_steps_cents.map((cents, n) => (
+                  <View key={cents} style={{ flexBasis: "47%", flexGrow: 1 }}>
+                    <Button kind={n ? "ghost" : "primary"} label={["Suggested", "+10%", "+20%", "+30%"][n] + " " + money(cents)}
+                      onPress={act(() => send(cents), "Offer sent.")} />
+                  </View>
+                ))}
+              </Row>
+            </>
+          ) : null}
+          <Text style={s.label}>{i.fare_steps_cents ? "Or another amount" : "Your price (you keep all of it)"}</Text>
           <Row>
             <TextInput accessibilityLabel={"Your price for " + routeText(i)} testID={"fare-" + i.invitation_id} value={fare} onChangeText={setFare}
               keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={C.muted} style={[s.input, { flex: 1 }]} />
@@ -109,11 +127,11 @@ function InvitationCard({ i }: { i: Invitation }) {
               const dollars = Number(fare);
               if (!fare || !(dollars > 0) || dollars > 1000) throw new Error("Enter a price between $1 and $1,000.");
               const cents = Math.round(dollars * 100);
-              const o = await api.post<{ status: string; pricing: { total_cents: number } }>("/invitations/{id}/bid",
-                { driver_fare_cents: cents }, { id: i.invitation_id, action: "bid:" + i.invitation_id });
-              setSent({ cents, status: o.status });
+              if (i.max_fare_cents !== undefined && cents > i.max_fare_cents) throw new Error("The most you can ask is " + money(i.max_fare_cents) + ".");
+              await send(cents);
             }, "Offer sent.")} />
           </Row>
+          <Muted small>The rider sees your price plus trip insurance, airport and card costs, passed through at cost.</Muted>
         </>
       )}
     </Card>
@@ -203,6 +221,7 @@ export function EarningsScreen() {
   const { data } = useLoad(() => api.get<Ride[]>("/trip-history"));
   const { data: wallet } = useLoad(() => (conn.mode === "pilot" ? api.get<{ available_cents: number; held_cents: number }>("/wallet") : Promise.resolve(null)));
   const { data: rated } = useLoad(() => (conn.mode === "pilot" ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])));
+  const { data: sub } = useLoad(() => api.get<components["schemas"]["Subscription"]>("/subscription"));
   const trips = (data ?? []).filter((t) => t.status === "COMPLETED");
   const payout = (t: Ride) => t.locked_pricing?.driver_payout_cents ?? 0;
   const total = trips.reduce((sum, t) => sum + payout(t), 0);
@@ -214,6 +233,15 @@ export function EarningsScreen() {
         <Text testID="earnings-total" style={{ fontSize: 30, fontWeight: "800", color: C.ink }}>{money(wallet ? wallet.available_cents : total)}</Text>
         <Muted small>{count(trips.length, "trip")}{wallet ? ` · ${money(wallet.held_cents)} on hold` : ""}</Muted>
       </Card>
+      {sub ? (
+        <Card>
+          <H2>Your RideGuru subscription</H2>
+          <Muted>You keep every fare. {money(sub.per_trip_cents)} per trip, never more than {money(sub.daily_cap_cents)} a day, nothing on days you don't drive.</Muted>
+          <Text testID="subscription-today" style={{ color: C.ink }}>{sub.member_since
+            ? `${sub.today.free ? `Free until ${sub.free_until}. ` : ""}Today: ${count(sub.today.trips, "trip")}, ${money(sub.today.dues_cents)}. Last 30 days: ${money(sub.last_30_days.dues_cents)} over ${count(sub.last_30_days.days_driven, "day")}.`
+            : `Your first ${sub.free_days} days are free, starting with your first trip.`}</Text>
+        </Card>
+      ) : null}
       {trips.map((t) => (
         <Card key={t.id}>
           <Row style={{ justifyContent: "space-between" }}>

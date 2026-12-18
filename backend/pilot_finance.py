@@ -7,7 +7,11 @@ def locked_total(pricing):
     keys=("driver_payout_cents","commission_cents","operating_fee_cents","external_fee_cents","estimated_processing_cents","tax_cents","total_cents")
     if any(type(pricing.get(k)) is not int or pricing[k]<0 for k in keys):
         raise Problem(409,"Invalid locked monetary components")
-    expected=sum(pricing[k] for k in keys[:-1])
+    # Quotes locked before fair fares (v5) carry no insurance line.
+    insurance=pricing.get("insurance_cents",0)
+    if type(insurance) is not int or insurance<0:
+        raise Problem(409,"Invalid locked monetary components")
+    expected=sum(pricing[k] for k in keys[:-1])+insurance
     if expected!=pricing["total_cents"] or pricing["commission_cents"]!=0 or pricing["driver_payout_cents"]!=pricing.get("driver_fare_cents"):
         raise Problem(409,"Locked quote does not balance")
     return expected
@@ -35,6 +39,7 @@ def capture(payment,ride,journal,now):
         ("processor_clearing",total,0),
         ("driver_payable:"+driver,0,q["driver_payout_cents"]),
         ("operating_cost_contribution",0,q["operating_fee_cents"]),
+        ("insurance_payable",0,q.get("insurance_cents",0)),
         ("external_fee_payable",0,q["external_fee_cents"]),
         ("processing_fee_payable",0,q["estimated_processing_cents"]),
         ("tax_payable",0,q["tax_cents"]),

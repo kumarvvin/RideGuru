@@ -15,13 +15,16 @@ from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
 from . import itineraries
+from . import fair_fares
+from .subscriptions import DriverSubscriptions
 from .city_routes import ZONES, estimate
 from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start, driver_guidance, connection_label
 from .community_return import plan as return_advisory
 from . import community_journey as journey
 
 POLICY_VERSION = "community-simulation-v1"
-OPERATING_FEE = 350  # illustrative cost allocation, not approved production fee
+# Requirements v5: no platform fee per ride; RideGuru is funded by driver subscriptions.
+OPERATING_FEE = 0
 EXTERNAL_FEES = {None: 0, "IAH": 300, "HOU": 275}  # placeholders, not current airport charges
 # Sandbox risk threshold only: review, not a bid floor or crime conclusion.
 REVIEW_UNDER = 500
@@ -86,13 +89,15 @@ def get_enum(value, choices, label):
         raise Problem(400,"Invalid "+label)
     return value
 
-def breakdown(fare, airport):
-    """Fund processing exactly under illustrative 2.9% + 30c per transaction.
-    Iterative fixed point with integer rounding. No commission, no collective fare floor.
-    No taxes, discounts, tips, tolls or actual settlement in this increment.
+def breakdown(fare, airport, suggested=None):
+    """Driver keeps the whole fare; the rider pays itemized pass-through costs (PRICE-04).
+
+    Processing is funded exactly under an illustrative 2.9% + 30c per transaction
+    (iterative fixed point, integer rounding). Trip insurance is a sandbox
+    allocation. No commission, platform fee, taxes, tips or tolls in this increment.
     """
     integer(fare, 0, 100_000, "driver_fare_cents")
-    base = fare + EXTERNAL_FEES[airport] + OPERATING_FEE
+    base = fare + EXTERNAL_FEES[airport] + OPERATING_FEE + fair_fares.TRIP_INSURANCE_CENTS
     processing = 0
     # 2.9% is an illustrative processor rate. Round up conservatively.
     for _ in range(20):
@@ -102,14 +107,18 @@ def breakdown(fare, airport):
         processing = fee
     else:
         raise RuntimeError("Fee convergence failed")
-    return {"driver_fare_cents":fare, "driver_payout_cents":fare,
-            "commission_cents":0, "operating_fee_cents":OPERATING_FEE,
-            "external_fee_cents":EXTERNAL_FEES[airport],
-            "estimated_processing_cents":processing, "tax_cents":0,
-            "total_cents":base+processing, "policy_version":POLICY_VERSION,
-            "synthetic":True}
+    out = {"driver_fare_cents":fare, "driver_payout_cents":fare,
+           "commission_cents":0, "operating_fee_cents":OPERATING_FEE,
+           "insurance_cents":fair_fares.TRIP_INSURANCE_CENTS,
+           "external_fee_cents":EXTERNAL_FEES[airport],
+           "estimated_processing_cents":processing, "tax_cents":0,
+           "total_cents":base+processing, "policy_version":POLICY_VERSION,
+           "fare_policy_version":fair_fares.POLICY_VERSION, "synthetic":True}
+    if suggested is not None:
+        out.update(suggested_fare_cents=suggested, driver_raise_cents=fare-suggested)
+    return out
 
-class CommunityMarket:
+class CommunityMarket(DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -419,6 +428,10 @@ class CommunityMarket:
             if r["status"]=="RECOVERY_PENDING":
                 item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_payout_cents"]
                 item["expected_version"]=r["version"]
+            else:
+                suggested=fair_fares.suggested_fare(r)
+                item.update(suggested_fare_cents=suggested,max_fare_cents=fair_fares.max_fare(suggested),
+                            fare_steps_cents=fair_fares.raise_steps(suggested))
             # This driver's own latest offer, so a reload shows it (#40). Never other drivers' offers.
             mine=[o for o in self._offers.values() if o["invitation"]==iid and o["driver"]==driver]
             if mine:
@@ -444,10 +457,14 @@ class CommunityMarket:
             raise Problem(409,"Replacement invitations accept the locked driver fare; no bidding")
         if any(o["invitation"]==iid and o["status"] in ("OFFERED","REVIEW_REQUIRED") for o in self._offers.values()):
             raise Problem(409,"One active offer per invitation")
+        suggested=fair_fares.suggested_fare(r)
+        if fare>fair_fares.max_fare(suggested):
+            # PRICE-01: drivers may raise the rate-card fare, but only up to the published cap.
+            raise Problem(400,f"Offer at most ${fair_fares.max_fare(suggested)/100:.2f}, 30% above the suggested ${suggested/100:.2f}")
         oid=new_id()
         offer={"id":oid,"request":r["id"],"driver":driver,"invitation":iid,
                "status":"REVIEW_REQUIRED" if fare<REVIEW_UNDER else "OFFERED",
-               "pricing":breakdown(fare,r["airport"]),"expires_at":i["expires_at"]}
+               "pricing":breakdown(fare,r["airport"],suggested),"expires_at":i["expires_at"]}
         self._offers[oid]=offer
         self._bid_keys[(driver,key)]=oid
         self._event("OFFER_CREATED",oid,driver)
@@ -1047,6 +1064,8 @@ class CommunityMarket:
             case_match=re.fullmatch(r"/safety-cases/([a-f0-9-]{36})/decision",path)
             if case_match and role=="reviewer" and method=="POST":
                 return 200,self.case_decision(uid,case_match.group(1),body)
+            if path=="/subscription" and role=="driver" and method=="GET":
+                return 200,self.subscription(uid)
             if path=="/availability" and role=="driver":
                 if method=="GET":return 200,self.availability(uid)
                 if method=="POST":return 200,self.availability(uid,body)

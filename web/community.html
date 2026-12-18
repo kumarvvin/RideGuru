@@ -353,7 +353,7 @@ function impactPanel(m){
     el('p','Modeled incremental driver net '+money(m.modeled_incremental_net_cents)+' · time-adjusted value '+money(m.modeled_incremental_value_cents)));
   return c;
 }
-function price(p){let n=el('div');n.append(el('div',money(p.total_cents),'money'));let d=el('dl');for(const [key,c] of [['Driver fare / payout',p.driver_payout_cents],['Operating contribution',p.operating_fee_cents],['External fees (placeholder)',p.external_fee_cents],['Processing estimate',p.estimated_processing_cents],['Platform commission',p.commission_cents]]){d.append(el('dt',key),el('dd',money(c)))}n.append(d);return n}
+function price(p){let n=el('div');n.append(el('div',money(p.total_cents),'money'));let d=el('dl');for(const [key,c] of [['Driver fare / payout',p.driver_payout_cents],['Operating contribution',p.operating_fee_cents],['Trip insurance (pass-through)',p.insurance_cents||0],['External fees (placeholder)',p.external_fee_cents],['Processing estimate',p.estimated_processing_cents],['Platform commission',p.commission_cents]]){d.append(el('dt',key),el('dd',money(c)))}n.append(d);return n}
 function returnPlanner(anchors,who,watch=null){
   let c=el('article',undefined,'card');c.append(el('h3','Plan your return from the airport'),el('p','Private scenario calculator. No guaranteed trips, fare changes, subsidy or automatic assignment.','caption'));
   if(!anchors.length){c.append(el('p','An eligible assigned airport drop-off, or recent completed drop-off, is required.','caption'));return c}
