@@ -147,6 +147,12 @@ class DurableMarketTests(unittest.TestCase):
         self.assertEqual(self.call("reviewer","POST","/dispatch-cycle")["retried"],1)
         self.now+=timedelta(minutes=20)
         self.assertEqual(self.call("reviewer","POST","/dispatch-cycle")["retried"],0)
+        # Three rounds used. Pickup is 80 minutes away: too close for another automatic
+        # window, but the rider may still ask again (#43). Within an hour, support takes over.
+        ride=self.call("rider-a","GET","/requests")[0]
+        self.assertEqual((ride["dispatch_status"],ride.get("search_again_available"),ride.get("next_search_at")),
+                         ("AWAITING_RETRY",True,None))
+        self.now+=timedelta(minutes=25)
         self.assertEqual(self.call("rider-a","GET","/requests")[0]["dispatch_status"],"SUPPORT_REQUIRED")
 
     def test_retry_newly_available_and_expired_consent(self):

@@ -42,6 +42,10 @@ class FlightContinuity:
         o = p.get("observation")
         stale = not o or self.clock() - dt(o["observed_at"]) > FRESH
         candidate = p.get("proposed_pickup_at")
+        # A suggestion that is past or no later than the current pickup is superseded:
+        # the rider already moved the pickup, so don't offer an action that must fail (#48).
+        if candidate and (dt(candidate) <= self.clock() or dt(candidate) <= dt(r["pickup_at"])):
+            candidate = None
         feasible = None
         if candidate and not stale and dt(candidate) > self.clock() and r.get("driver"):
             test = {**r, "pickup_at": candidate}

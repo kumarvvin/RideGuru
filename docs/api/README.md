@@ -2,7 +2,7 @@
 # RideGuru app API contract
 
 `app-openapi.json` is the contract between the rider and driver apps and the
-backend. It lists the 42 calls the apps make, the fields they send, the main
+backend. It lists the 43 calls the apps make, the fields they send, the main
 fields they read back, who makes each call and which local server serves it.
 
 It exists so the backend can be rebuilt (PostgreSQL, PostGIS, real routing,

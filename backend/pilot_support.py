@@ -132,7 +132,18 @@ class SupportDesk:
             if len(self._support_cases)>=MAX_SUPPORT_CASES:raise Problem(409,"Local support capacity reached")
             # One case per category per ride and reporter. Reopen existing
             # case rather than silently create duplicate queues/notifications.
-            if any(c["ride_id"]==rid and c["reporter"]==uid and c["kind"]==kind for c in self._support_cases.values()):
+            same=[c for c in self._support_cases.values() if c["ride_id"]==rid and c["reporter"]==uid and c["kind"]==kind]
+            withdrawn=[c for c in same if c["status"]=="WITHDRAWN"]
+            if withdrawn and len(withdrawn)==len(same):
+                # Asking again after a withdrawal reopens that case instead of a duplicate (#47).
+                c=withdrawn[-1]
+                self._restore_withdrawn(c)
+                if item:
+                    c.update(item_category=category,share_enabled=share and self.clock()<dt(c["share_until"]))
+                c.update(version=c["version"]+1,updated_at=self.clock().isoformat())
+                self._event("TEST_SUPPORT_RESTORED",c["id"],uid)
+                return 200,self._support_case_view(c,"REPORTER")
+            if same:
                 raise Problem(409,"A case for this category already exists; review your cases")
             now=self.clock()
             c={"id":new_id(),"ride_id":rid,"reporter":uid,"reporter_role":role,"kind":kind,
@@ -145,6 +156,12 @@ class SupportDesk:
             self._event("TEST_SUPPORT_OPENED",c["id"],uid)
             return 201,self._support_case_view(c,"REPORTER")
         return self._once(uid,rid,"support-open",body,operation)
+
+    def _restore_withdrawn(self,c):
+        if c.get("restored_after_withdrawal"):
+            raise Problem(409,"This case was already reopened once after withdrawal; contact support")
+        c.update(status="OPEN",restored_after_withdrawal=True)
+        if c["kind"] in ITEM_KINDS:c["share_enabled"]=False
 
     def support_action(self,uid,role,cid,action,body):
         required={
@@ -176,6 +193,8 @@ class SupportDesk:
                     if status!="ACKNOWLEDGED":raise Problem(409,"Acknowledge before resolving")
                     c.update(status="RESOLVED",resolution=outcome)
                     if item:c["share_enabled"]=False
+            elif action=="reopen" and status=="WITHDRAWN":
+                self._restore_withdrawn(c)  # sharing stays off until the reporter opts in again
             elif action=="reopen":
                 if status!="RESOLVED" or c["appeal_used"]:
                     raise Problem(409,"One reopen is allowed after resolution")

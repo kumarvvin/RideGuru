@@ -18,6 +18,7 @@ from .pilot_return_watch import ReturnWatch
 PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches")
 
 class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
+    DEMO_FIXTURE_DRIVERS = ()  # signed-in drivers keep their real renewal path
     def __init__(self,clock):
         super().__init__(clock)
         # No fabricated preapproved actors in authenticated mode.
@@ -73,7 +74,7 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
         if prior:
             if prior[0]!=body:raise Problem(409,"Request ID reused with different details")
             return tuple(deepcopy(prior[1]))
-        if len(self._action_keys)>=2000:raise Problem(409,"Local action capacity reached")
+        self._admit_action(uid,action)
         code,value=operation()
         self._action_keys[key]=(deepcopy(body),[code,deepcopy(value)])
         return code,value

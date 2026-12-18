@@ -56,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
             code,result=market.dispatch(self.command,self.path,DEMO_ACTORS.get(self.headers.get("X-Demo-Actor")),body)
         except Problem as e: code,result=e.status,{"error":e.message}
         except sqlite3.Error:code,result=503,{"error":"Local storage unavailable; retry without changing data"}
-        except (ValueError,TypeError):code,result=400,{"error":"Invalid request"}
+        except (ValueError,TypeError,OverflowError):code,result=400,{"error":"Invalid request"}
         self.send_response(code)
         self.send_header("Content-Type","application/json")
         self.send_header("Cache-Control","no-store")

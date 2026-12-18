@@ -200,7 +200,7 @@ function riderJourney(c,r){
   let status=selectControl(stages,'Share your current readiness');
   c.append(el('p','Share optional readiness only with your current assigned driver; expired after 15 minutes.','caption'),status,button('Share readiness',async()=>{await requestAction(r,'rider-stage',{stage:status.value});await refresh()}));
   if(pilot&&r.pickup_reset_available&&!r.coordination_reset_requested)c.append(button('Request pickup correction',async()=>{if(!window.confirm('Ask support to review this no-show or PIN lock? A fresh arrival and identity check will still be required.'))return;await requestAction(r,'request-reset');await refresh()}));
-  if(r.driver_stage==='ARRIVED'&&!r.driver_stage_stale&&!r.no_show_reported&&!r.safety_review_required&&!r.driver_eligibility_review&&!['LOCKED','SUPPORT_REQUIRED'].includes(r.pin_status)){
+  if(r.driver_stage==='ARRIVED'&&!r.driver_stage_stale&&!r.no_show_reported&&!r.safety_review_required&&!r.driver_eligibility_review&&!r.pickup_change_pending&&!r.flight_advisory?.review_required&&!['LOCKED','SUPPORT_REQUIRED'].includes(r.pin_status)){
     c.append(button('Generate pickup PIN',async()=>{
       if(!window.confirm('I have checked that the assigned driver and vehicle match the pickup identity shown.'))return;
       let p=await requestAction(r,'issue-pin',{identity_matched:true});

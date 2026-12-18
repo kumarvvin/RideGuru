@@ -1086,8 +1086,16 @@ async function offersCard(r, plan) {
   if (!offers.length) {
     const waiting = r.dispatch_status === "SUPPORT_REQUIRED"
       ? "No driver has answered yet. Support has been alerted and will keep looking."
-      : "Drivers near you have been invited. Offers appear here automatically.";
+      : r.search_again_available
+        ? "No offers yet. We'll ask drivers again around " + clock(r.next_search_at) + "."
+        : "Drivers near you have been invited. Offers appear here automatically.";
     card.append(h("div", { class: "empty" }, waiting));
+    if (r.search_again_available) {
+      card.append(btn("Ask drivers again now", "btn ghost", async () => {
+        await api("/requests/" + r.id + "/search-again", { expected_version: r.version }, "search-again:" + r.id + ":" + r.version);
+        toast("Asking nearby drivers again.");
+      }));
+    }
   } else {
     const cheapest = Math.min(...offers.map(o => o.pricing.total_cents));
     card.append(h("div", { class: "banner info" }, offers.length + (offers.length === 1 ? " offer" : " offers") + " so far. Each driver set their own price."));
@@ -1229,7 +1237,10 @@ async function availabilityCard() {
 }
 
 function invitationCard(i) {
-  const sent = state.sentOffers[i.invitation_id];
+  // The server's record wins; the local note only covers the moment before the next refresh.
+  const own = i.my_offer;
+  const sent = own ? (own.status === "REJECTED" ? null : { cents: own.driver_fare_cents, status: own.status })
+    : state.sentOffers[i.invitation_id];
   const card = h("article", { class: "card" },
     h("div", { class: "row", style: "align-items:flex-start" },
       h("div", { class: "stack" }, h("h2", {}, routeText(i)),
@@ -1258,6 +1269,10 @@ function invitationCard(i) {
       h("b", {}, sent.cents ? "Your offer: " + money(sent.cents) : "Offer sent"),
       h("span", {}, sent.status === "REVIEW_REQUIRED" ? "Being reviewed" : "Waiting for rider")));
     return card;
+  }
+  if (own && own.status === "REJECTED") {
+    card.append(h("div", { class: "banner warn" }, "Your offer of " + money(own.driver_fare_cents) +
+      " wasn't approved in review. You can send a new one."));
   }
   const fieldId = "fare-" + i.invitation_id;
   const input = h("input", { id: fieldId, inputmode: "decimal", placeholder: "0.00", autocomplete: "off" });

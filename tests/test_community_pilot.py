@@ -1241,3 +1241,89 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(self.support(r,body=b),c)
         self.bad(409,lambda:self.support(r,body={**b,"kind":"PAYMENT"}))
         self.assertEqual(len(self.get("rider-test","/support-cases")),1)
+
+
+class AcceptedPilotFixes(PilotTests):
+    """Regression tests for issues #45–#48, run on top of the pilot fixtures.
+
+    Inherits PilotTests' helpers; only the tests below are run for this class.
+    """
+
+    def test_one_rider_cannot_lock_out_others(self):  # 45
+        self.register("other-rider","passenger")
+        made=0
+        while made<25:
+            try:
+                self.result("rider-test","POST","/requests",dict(request_id=self.token(),airport="IAH",zone="Katy",
+                    direction="TO_AIRPORT",pickup_at=(self.now+timedelta(hours=3)).isoformat(),vehicle="SEDAN",seats=1,bags=1))
+            except Problem as err:
+                self.assertEqual(err.status,409)
+                break
+            made+=1
+        self.assertEqual(made,20)
+        r=self.post("other-rider","/requests",dict(request_id=self.token(),airport="IAH",zone="Katy",direction="TO_AIRPORT",
+            pickup_at=(self.now+timedelta(hours=3)).isoformat(),vehicle="SEDAN",seats=1,bags=1),201)
+        self.assertEqual(r["status"],"REQUESTED")
+        first=self.get("rider-test","/requests")[0]
+        self.action(first,"rider-test","cancel")
+        self.post("rider-test","/requests",dict(request_id=self.token(),airport="IAH",zone="Katy",direction="TO_AIRPORT",
+            pickup_at=(self.now+timedelta(hours=3)).isoformat(),vehicle="SEDAN",seats=1,bags=1),201)
+
+    def test_return_offer_pauses_at_outbound_pickup_instead_of_closing(self):  # 46
+        self.approve();self.register("other-rider","passenger")
+        a=self.post("rider-test","/requests",{"request_id":self.token(),"airport":"IAH","zone":"Katy","direction":"TO_AIRPORT",
+            "pickup_at":(self.now+timedelta(minutes=5)).isoformat(),"vehicle":"SEDAN","seats":2,"bags":2},201)
+        self.checkout(a,self.bid())
+        plan={"anchor_id":a["id"],"destination":"Katy","deadline":(self.now+timedelta(hours=9)).isoformat(),"max_wait_min":180,
+              "vehicle_cost_cents_per_mile":45,"time_value_cents_per_hour":1000,"min_incremental_value_cents":1,
+              "hypothetical_driver_fare_cents":5500,"at_airport_if_completed":False}
+        self.post("driver-test","/return-watch",{"request_id":self.token(),"expected_version":0,"enabled":True,"plan":plan})
+        b=self.return_request(minutes=125);o=self.return_offer()
+        mine=lambda:[i.get("my_offer",{}).get("status") for i in self.get("driver-test","/invitations")]
+        self.now+=timedelta(minutes=5)  # outbound pickup is due: the return no longer provably fits
+        self.assertEqual(self.get("other-rider",f"/requests/{b['id']}/offers"),[])
+        self.bad(409,lambda:self.accept_return(b,o))
+        self.assertEqual(mine(),["OFFERED"])  # paused, not closed for good
+        self.action(a,"driver-test","driver-stage",stage="EN_ROUTE");self.action(a,"driver-test","driver-stage",stage="ARRIVED")
+        pin=self.action(a,"rider-test","issue-pin",identity_matched=True)["pin"];self.action(a,"driver-test","start",pin=pin)
+        self.assertEqual([x["offer_id"] for x in self.get("other-rider",f"/requests/{b['id']}/offers")],[o["offer_id"]])
+        self.assertEqual(self.accept_return(b,o)["status"],"ASSIGNED")
+
+    def test_withdrawn_support_case_can_be_restored_once(self):  # 47
+        r=self.assigned();self.complete(r)
+        c=self.support(r,"LOST_ITEM",item="ELECTRONICS",share=True)
+        w=self.support_action(c,"rider-test","withdraw")
+        self.assertEqual(w["status"],"WITHDRAWN")
+        again=self.support(r,"LOST_ITEM",item="ELECTRONICS",share=False,expected=200)
+        self.assertEqual((again["id"],again["status"],again["shared"]),(c["id"],"OPEN","False"=="True"))
+        self.assertEqual(len(self.get("rider-test","/support-cases")),1)
+        w=self.support_action(again,"rider-test","withdraw")
+        self.bad(409,lambda:self.support(r,"LOST_ITEM",item="ELECTRONICS"))
+        self.bad(409,lambda:self.support_action(w,"rider-test","reopen"))
+
+    def test_withdrawn_case_reopens_without_sharing(self):  # 47
+        r=self.assigned();self.complete(r)
+        c=self.support(r,"LOST_ITEM",item="ELECTRONICS",share=True)
+        w=self.support_action(c,"rider-test","withdraw")
+        back=self.support_action(w,"rider-test","reopen")
+        self.assertEqual((back["status"],back["shared"]),("OPEN",False))
+        self.assertEqual(self.get("driver-test","/support-cases"),[])
+
+    def test_manual_later_pickup_supersedes_flight_suggestion(self):  # 48
+        r=self.inbound();self.link(r)
+        suggested=self.now+timedelta(minutes=105)
+        self.observe(r,"DELAYED",suggested-timedelta(minutes=45))
+        self.assertEqual(self.current(r)["flight_advisory"]["proposed_pickup_at"],suggested.isoformat())
+        later=suggested+timedelta(minutes=45)
+        self.action(r,"rider-test","pickup",observed_at=self.now.isoformat(),ready_at=later.isoformat())
+        self.assertIsNone(self.current(r)["flight_advisory"]["proposed_pickup_at"])
+        self.bad(409,lambda:self.action(r,"rider-test","flight-decision",decision="APPLY_LATER_PICKUP"))
+
+
+def load_tests(loader, tests, pattern):
+    """Run PilotTests once, and only the new tests from AcceptedPilotFixes."""
+    suite = unittest.TestSuite()
+    suite.addTests(loader.loadTestsFromTestCase(PilotTests))
+    suite.addTests(AcceptedPilotFixes(name) for name in loader.getTestCaseNames(AcceptedPilotFixes)
+                   if name in AcceptedPilotFixes.__dict__)
+    return suite

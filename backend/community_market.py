@@ -25,8 +25,24 @@ OPERATING_FEE = 350  # illustrative cost allocation, not approved production fee
 EXTERNAL_FEES = {None: 0, "IAH": 300, "HOU": 275}  # placeholders, not current airport charges
 # Sandbox risk threshold only: review, not a bid floor or crime conclusion.
 REVIEW_UNDER = 500
-MAX_REQUESTS = 100
+# Storage ceiling for the whole sandbox, plus a per-rider limit on rides that are
+# still open or underway, so one rider can't lock everyone else out (#45).
+MAX_REQUESTS = 5000
+MAX_OPEN_PER_RIDER = 20
 MAX_INVITES = 8
+# Idempotency keys are kept so retries stay safe. One person's activity must not
+# block anyone else (#42): the limit is per person, and actions that finish or
+# make a trip safe are never refused for capacity.
+ACTION_KEYS_PER_PERSON = 2000
+ACTION_KEYS_TOTAL = 100000
+# A new ride gets up to 3 invitation rounds 10 minutes apart. If nobody offers,
+# the search reopens about once an hour while pickup is more than an hour away,
+# up to SEARCH_WINDOWS times in total, and the rider can reopen it sooner (#43).
+SEARCH_ROUNDS = 3
+SEARCH_WINDOWS = 48
+SEARCH_WINDOW_GAP = timedelta(minutes=60)
+PROTECTED_ACTIONS = {"complete", "cancel", "no-show", "release", "safety-report", "ack-pickup",
+                     "verified-start", "driver-stage", "rider-stage", "issue-pin", "delay"}
 DEMO_ACTORS = {
     "rider-a": ("rider-a", "passenger"),
     "rider-b": ("rider-b", "passenger"),
@@ -119,6 +135,15 @@ class CommunityMarket:
     def _role(self,uid):
         return DEMO_ACTORS.get(uid,(None,None))[1]
 
+    def _admit_action(self, uid, action):
+        """Refuse a new idempotency key only when this person has used too many."""
+        if action in PROTECTED_ACTIONS:
+            return
+        if len(self._action_keys) >= ACTION_KEYS_TOTAL:
+            raise Problem(409, "Synthetic action capacity reached")
+        if sum(1 for k in self._action_keys if k[0] == uid) >= ACTION_KEYS_PER_PERSON:
+            raise Problem(409, "Synthetic action capacity reached for this account")
+
     def _event(self, kind, subject, actor):
         self._events.append({"event_id":new_id(),"type":kind,"subject":subject,"actor":actor,"at":self.clock().isoformat()})
 
@@ -160,7 +185,7 @@ class CommunityMarket:
         if prior:
             if prior[0]!=body: raise Problem(409,"Request ID reused with different availability")
             return deepcopy(prior[1])
-        if len(self._action_keys)>=2000:raise Problem(409,"Synthetic action capacity reached")
+        self._admit_action(driver,"availability")
         if driver not in self._profiles:raise Problem(403,"Approved synthetic profile required")
         if type(body["available"]) is not bool:raise Problem(400,"Boolean availability required")
         if integer(body["expected_version"],0,1000000,"expected_version")!=current["version"]:
@@ -196,7 +221,7 @@ class CommunityMarket:
         now=self.clock()
         rid=ride["id"]
         state=self._dispatch_state.get(rid,{"rounds":0})
-        self._dispatch_state[rid]={"rounds":1 if reset else state["rounds"]+1,
+        self._dispatch_state[rid]={**state,"rounds":1 if reset else state["rounds"]+1,
                                   "next_retry_at":(now+timedelta(minutes=10)).isoformat()}
         # A reviewed anomalous fare is approved for its original driver only.
         # A replacement needs a separate review flow; fail closed in this slice.
@@ -223,8 +248,15 @@ class CommunityMarket:
         if ride["status"] in OPEN:
             state=self._dispatch_state.get(ride["id"],{"rounds":0})
             active=any(i["request"]==ride["id"] and i["active"] for i in self._invites.values())
-            result["dispatch_status"]="SEARCHING" if active else "SUPPORT_REQUIRED" if state["rounds"]>=3 or dt(ride["pickup_at"])<=self.clock() else "AWAITING_RETRY"
+            exhausted=state["rounds"]>=SEARCH_ROUNDS
+            manual=exhausted and not active and self._search_can_reopen(ride,state,self.clock())
+            result["dispatch_status"]=("SEARCHING" if active else
+                "SUPPORT_REQUIRED" if (exhausted and not manual) or dt(ride["pickup_at"])<=self.clock() else "AWAITING_RETRY")
             result["dispatch_rounds"]=state["rounds"]
+            if manual:
+                result["search_again_available"]=True
+                if self._search_can_reopen(ride,state,self._next_window_at(state)):
+                    result["next_search_at"]=self._next_window_at(state).isoformat()
         if ride["status"] in ("ASSIGNED","IN_PROGRESS"):
             # Explicitly fabricated pickup identity, never a claim of real verification.
             driver=ride.get("driver")
@@ -238,6 +270,39 @@ class CommunityMarket:
                 result.pop("passenger_stage",None);result.pop("passenger_stage_stale",None)
         return result
 
+    def _search_can_reopen(self, ride, state, at):
+        """Whether another search window may open at `at` for a still-unmatched ride."""
+        return (ride["status"]=="REQUESTED" and state.get("windows",1)<SEARCH_WINDOWS
+                and dt(ride["pickup_at"])-at>SEARCH_WINDOW_GAP)
+
+    def _next_window_at(self, state):
+        # next_retry_at is 10 minutes after the last round; the next window opens an hour after that round.
+        return dt(state["next_retry_at"])-timedelta(minutes=10)+SEARCH_WINDOW_GAP
+
+    def _open_search_window(self, ride):
+        state=self._dispatch_state.get(ride["id"],{"rounds":0})
+        self._dispatch_state[ride["id"]]={**state,"windows":state.get("windows",1)+1}
+        self._close_market(ride["id"])
+        self._invite(ride,reset=True)
+
+    def search_again(self, uid, rid, body):
+        """Rider asks to look for drivers now instead of waiting for the next window."""
+        def operation(r):
+            if r["status"]!="REQUESTED":
+                raise Problem(409,"This ride isn't waiting for offers")
+            if any(i["request"]==rid and i["active"] for i in self._invites.values()):
+                raise Problem(409,"Already looking for drivers")
+            state=self._dispatch_state.get(rid,{"rounds":0})
+            if state["rounds"]<SEARCH_ROUNDS:
+                raise Problem(409,"Still looking; the next round starts automatically")
+            if not self._search_can_reopen(r,state,self.clock()):
+                raise Problem(409,"Search limit reached or pickup is too close; contact support")
+            self._open_search_window(r)
+            r["version"]+=1
+            self._event("DISPATCH_SEARCH_AGAIN",rid,uid)
+            return self._receipt(r)
+        return self._mutate(uid,rid,"search-again",body,(),operation)
+
     def dispatch_cycle(self):
         self._expire_market()
         retried=0
@@ -245,9 +310,17 @@ class CommunityMarket:
             if ride["status"] not in OPEN or dt(ride["pickup_at"])<=self.clock():
                 continue
             state=self._dispatch_state.get(ride["id"],{"rounds":0,"next_retry_at":self.clock().isoformat()})
-            if state["rounds"]>=3 or dt(state["next_retry_at"])>self.clock():
-                continue
             if any(i["request"]==ride["id"] and i["active"] for i in self._invites.values()):
+                continue
+            if state["rounds"]>=SEARCH_ROUNDS:
+                if self._next_window_at(state)>self.clock() or not self._search_can_reopen(ride,state,self.clock()):
+                    continue
+                self._open_search_window(ride)
+                self._refresh_recovery(ride)
+                self._event("DISPATCH_WINDOW_REOPENED",ride["id"],"system")
+                retried+=1
+                continue
+            if dt(state["next_retry_at"])>self.clock():
                 continue
             self._invite(ride,reset=False)
             self._refresh_recovery(ride)
@@ -296,6 +369,8 @@ class CommunityMarket:
             return self._request_view(old)
         if not self.clock() < pickup <= self.clock()+timedelta(days=30):
             raise Problem(400,"Pickup must be within the next 30 days")
+        if sum(r["passenger"]==passenger and r["status"] in OPEN|ACTIVE for r in self._requests.values())>=MAX_OPEN_PER_RIDER:
+            raise Problem(409,f"You have {MAX_OPEN_PER_RIDER} rides open; cancel or finish one first")
         if len(self._requests)>=MAX_REQUESTS:
             raise Problem(409,"Synthetic demo capacity reached; reset synthetic database after stopping server")
         ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True}
@@ -344,6 +419,13 @@ class CommunityMarket:
             if r["status"]=="RECOVERY_PENDING":
                 item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_payout_cents"]
                 item["expected_version"]=r["version"]
+            # This driver's own latest offer, so a reload shows it (#40). Never other drivers' offers.
+            mine=[o for o in self._offers.values() if o["invitation"]==iid and o["driver"]==driver]
+            if mine:
+                o=mine[-1]
+                item["my_offer"]={"offer_id":o["id"],"status":o["status"],
+                                  "driver_fare_cents":o["pricing"]["driver_fare_cents"],
+                                  "expires_at":o["expires_at"].isoformat()}
             result.append(item)
         return result
 
@@ -488,7 +570,27 @@ class CommunityMarket:
             ride.update(recovery_status=recovery,version=ride["version"]+1)
             self._event("RECOVERY_"+recovery,ride["id"],"system")
 
+    # The two fabricated demo drivers are always approved test fixtures. Their
+    # 24-hour cleanliness stamp and document dates are renewed automatically so
+    # a demo database keeps working for days (#41). Real eligibility checks are
+    # untouched, and signed-in pilot drivers (PilotMarket) are never renewed here.
+    DEMO_FIXTURE_DRIVERS = ("driver-a", "driver-b")
+
+    def _renew_demo_fixtures(self):
+        now = self.clock()
+        for name in self.DEMO_FIXTURE_DRIVERS:
+            profile = self._profiles.get(name)
+            if profile is None or profile.get("safety_hold") is not False or profile.get("status") != "APPROVED":
+                continue
+            checked = dt(profile["cleanliness"]["checked_at"])
+            if not timedelta(0) <= now - checked <= timedelta(hours=12) or \
+                    dt(profile["license_until"]) <= now + timedelta(days=30):
+                fresh = synthetic_profile(now)
+                fresh["vehicle"]["approved_classes"] = profile["vehicle"].get("approved_classes", ["SEDAN"])
+                self._profiles[name] = fresh
+
     def _refresh(self):
+        self._renew_demo_fixtures()
         self._expire_market()
         for driver in self._profiles:
             self._recheck(driver)
@@ -506,8 +608,7 @@ class CommunityMarket:
             if prior[0]!=body:
                 raise Problem(409,"Request ID reused with different action details")
             return deepcopy(prior[1])
-        if len(self._action_keys)>=2000:
-            raise Problem(409,"Synthetic action capacity reached")
+        self._admit_action(uid,action)
         r=self._requests.get(rid)
         if not r:
             raise Problem(404,"Ride not found")
@@ -728,7 +829,7 @@ class CommunityMarket:
         if prior:
             if prior[0]!=body:raise Problem(409,"Request ID reused")
             return deepcopy(prior[1])
-        if len(self._cases)>=300 or len(self._action_keys)>=2000:raise Problem(409,"Synthetic case capacity reached")
+        if sum(c["reporter"]==uid for c in self._cases.values())>=300:raise Problem(409,"Synthetic case capacity reached")
         category=get_enum(body["category"],("IDENTITY_MISMATCH","UNSAFE_DRIVING","HARASSMENT","EMERGENCY","OTHER"),"safety category")
         if any(c["ride_id"]==rid and c["reporter"]==uid and c["category"]==category and c["status"]!="RESOLVED" for c in self._cases.values()):
             raise Problem(409,"Existing open report for this category")
@@ -757,7 +858,7 @@ class CommunityMarket:
         if prior:
             if prior[0]!=body:raise Problem(409,"Request ID reused")
             return deepcopy(prior[1])
-        if len(self._action_keys)>=2000:raise Problem(409,"Synthetic action capacity reached")
+        self._admit_action(uid,"case-decision")
         c=self._cases.get(cid)
         if not c:raise Problem(404,"Case not found")
         if integer(body["expected_version"],1,1000000,"expected_version")!=c["version"]:raise Problem(409,"Case changed; refresh")
@@ -825,7 +926,9 @@ class CommunityMarket:
             oid=r.pop("accepted_offer_id",None)
             if oid:self._offers[oid]["status"]="CANCELLED"
             self._close_market(rid)
-            fee="NOT_APPLICABLE" if not r.get("locked_pricing") or r["status"]=="RECOVERY_PENDING" or dt(r["pickup_at"])-self.clock()>timedelta(hours=1) else "POLICY_REVIEW_REQUIRED"
+            # While a pickup change awaits the driver, the last confirmed time is the commitment (#44).
+            committed=min(dt(r["pickup_at"]),dt(r["confirmed_pickup_at"])) if r.get("pickup_change_pending") and r.get("confirmed_pickup_at") else dt(r["pickup_at"])
+            fee="NOT_APPLICABLE" if not r.get("locked_pricing") or r["status"]=="RECOVERY_PENDING" or committed-self.clock()>timedelta(hours=1) else "POLICY_REVIEW_REQUIRED"
             if fee=="POLICY_REVIEW_REQUIRED" and self._flight_hold(rid):
                 fee="FLIGHT_DISRUPTION_REVIEW_REQUIRED"
             r.update(status="CANCELLED",cancellation_fee_status=fee,version=r["version"]+1)
@@ -977,7 +1080,7 @@ class CommunityMarket:
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -989,6 +1092,7 @@ class CommunityMarket:
                     if action=="pickup" and method=="POST":return 200,self.change_pickup(uid,rid,body)
                     if action=="rider-stage" and method=="POST":return 200,self.rider_stage(uid,rid,body)
                     if action=="issue-pin" and method=="POST":return 200,self.issue_pin(uid,rid,body)
+                    if action=="search-again" and method=="POST":return 200,self.search_again(uid,rid,body)
                 if area=="requests" and role=="driver" and method=="POST":
                     if action=="release": return 200,self.release(uid,rid,body)
                     if action=="start":return self.start_verified(uid,rid,body)

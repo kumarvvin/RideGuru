@@ -127,16 +127,37 @@ class ReturnWatch:
         return any(x["invitation_id"] == o["invitation"] and x["certainty"] == "OWN_OFFER_PENDING"
                    and x["projected_driver_payout_cents"] == o["pricing"]["driver_payout_cents"] for x in options)
 
+    def _return_offer_retired(self, o):
+        """Permanent reasons: the watch was stopped, changed or ran past its deadline."""
+        w = self._return_watches.get(o["driver"])
+        return (not w or not w["enabled"] or w["version"] != o["return_evidence"]["watch_version"]
+                or dt(w["plan"]["deadline"]) <= self.clock())
+
     def _refresh_return_offers(self):
+        # A return offer that stops fitting for a moment (for example while the
+        # outbound pickup is due) is paused and hidden from the rider, not closed.
+        # It comes back if it fits again; checkout rechecks it either way (#46).
         pending = [o for o in self._offers.values() if o["status"] == "OFFERED" and o.get("return_evidence")]
         by_driver = {}
         for o in pending:
             uid = o["driver"]
+            if self._return_offer_retired(o):
+                o["status"] = "CLOSED"
+                o.pop("return_paused", None)
+                self._event("RETURN_OFFER_RETIRED", o["id"], uid)
+                continue
             if uid not in by_driver:
                 by_driver[uid] = self._watch_options(uid, self._return_watches.get(uid))
-            if not self._return_offer_valid(o, by_driver[uid]):
-                o["status"] = "CLOSED"
-                self._event("RETURN_OFFER_RETIRED", o["id"], uid)
+            fits = self._return_offer_valid(o, by_driver[uid])
+            if fits and o.pop("return_paused", None):
+                self._event("RETURN_OFFER_RESUMED", o["id"], uid)
+            elif not fits and not o.get("return_paused"):
+                o["return_paused"] = True
+                self._event("RETURN_OFFER_PAUSED", o["id"], uid)
+
+    def passenger_offers(self, rid, uid):
+        return [v for v in super().passenger_offers(rid, uid)
+                if not self._offers[v["offer_id"]].get("return_paused")]
 
     def _refresh(self):
         super()._refresh()

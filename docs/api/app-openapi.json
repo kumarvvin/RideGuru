@@ -2448,6 +2448,87 @@
         }
       }
     },
+    "/requests/{id}/search-again": {
+      "post": {
+        "operationId": "postRequestsByIdSearchAgain",
+        "summary": "Ask drivers again now when no one has offered yet",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version you last saw. A stale version is refused (409)."
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests/{id}/start": {
       "post": {
         "operationId": "postRequestsByIdStart",
@@ -3212,8 +3293,37 @@
               }
             ]
           },
-          "experience": {
-            "$ref": "#/components/schemas/Experience"
+          "child_seats": {
+            "type": "integer"
+          },
+          "wheelchair_accessible": {
+            "type": "boolean"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "FOOD",
+                    "GROCERY",
+                    "RESTROOM"
+                  ]
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 30
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "minutes"
+              ]
+            }
           },
           "schedule_conflicts": {
             "type": "array",
@@ -3226,6 +3336,13 @@
           },
           "trip_points": {
             "type": "object"
+          },
+          "next_search_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "search_again_available": {
+            "type": "boolean"
           }
         },
         "additionalProperties": true,
@@ -3290,14 +3407,46 @@
               }
             ]
           },
+          "destination_zone": {
+            "type": "string"
+          },
           "distance_miles10": {
             "type": "integer"
           },
           "duration_min": {
             "type": "integer"
           },
-          "experience": {
-            "$ref": "#/components/schemas/Experience"
+          "child_seats": {
+            "type": "integer"
+          },
+          "wheelchair_accessible": {
+            "type": "boolean"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "FOOD",
+                    "GROCERY",
+                    "RESTROOM"
+                  ]
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 30
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "minutes"
+              ]
+            }
           },
           "expected_version": {
             "type": "integer"
@@ -3307,7 +3456,38 @@
             "minimum": 0
           },
           "connection": {
-            "type": "object"
+            "type": "string",
+            "enum": [
+              "RETURN",
+              "SAME_AREA"
+            ]
+          },
+          "my_offer": {
+            "type": "object",
+            "properties": {
+              "offer_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string"
+              },
+              "driver_fare_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "offer_id",
+              "status",
+              "driver_fare_cents",
+              "expires_at"
+            ]
           }
         },
         "additionalProperties": true,
