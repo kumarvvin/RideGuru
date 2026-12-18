@@ -9,29 +9,100 @@
 .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
 button{min-height:44px;margin:.15rem .2rem .15rem 0}details{margin:.8rem 0;border:1px solid #d9e6df;border-radius:8px;padding:.75rem}summary{cursor:pointer;font-weight:600;padding:.35rem 0}details[open] summary{margin-bottom:.75rem}.form-message{min-height:1.35em;margin:.4rem 0}.form-message.error{color:#982d19;font-weight:600}
 @media(max-width:500px){main{padding:.75rem}section{padding:.85rem}header{padding:1rem}input,select{font-size:16px}.card{padding:.8rem}}
+:root{--ink:#131e38;--accent:#ffca48;--line:#dce2ef;color:var(--ink);background:#f1f4fa;font:16px/1.4 Arial,sans-serif}
+header{background:var(--ink);padding:14px max(16px,calc((100vw - 1050px)/2));display:flex;align-items:center;gap:10px}
+h1,h2,h3{letter-spacing:-.04em}h1{font-size:24px}h1 span{color:var(--accent)}
+nav{margin-left:auto;display:flex;gap:6px}nav button{background:transparent;border:0;color:#cad3ea;min-height:38px;padding:7px 15px}
+nav button[aria-pressed=true],#requestForm button[type=submit]{background:var(--accent);color:var(--ink)}
+main{max-width:1090px;padding:0 20px 36px}
+section,.card,details{border-color:var(--line);border-radius:16px}
+section{box-shadow:0 6px 22px #25335408}
+button,input,select{border-radius:10px;min-height:45px;color:var(--ink);border-color:#cbd4e6;min-width:0}
+input,select{background:#f8faff;font-weight:500}
+button,button.secondary{font-weight:700;background:var(--ink);color:white;border:0;padding:10px 17px}
+button:hover{filter:brightness(1.14);box-shadow:0 2px 7px #20305720}
+label,.caption{color:#50607c}label{font-size:13px}
+.notice{background:none;border:0;color:#51617e;font-size:13px;margin:12px 0;padding:0}
+#account{background:none;border:none;box-shadow:none;padding:0;margin:0 0 14px}
+#account select,#account button{min-height:35px;padding:6px 10px;font-size:14px;margin:0}
+#account button{background:white;color:var(--ink);border:1px solid var(--line)}
+#status:empty,.form-message:empty{display:none}#status{margin-top:12px;color:#175f58}
+#requestPanel{padding:0;background:none;box-shadow:none;border:none;display:grid;grid-template-columns: .94fr 1.06fr;gap:24px;align-items:start}
+#requestForm,.ticket{background:white;border-radius:22px;box-shadow:0 8px 26px #2333550a;min-width:0;overflow:hidden}
+#requestForm{padding:24px}h2{font-size:25px}
+.sky{background:linear-gradient(140deg,#182647,#304d89);color:white;padding:28px 26px 0}
+.sky small{letter-spacing:2px;color:#ffda70;font-size:11px;font-weight:bold}
+#journey{font-size:clamp(28px,3.2vw,43px);margin:8px 0 4px;line-height:1.08}
+#when{color:#dce6ff;font-size:15px}
+.sky svg{width:calc(100% + 52px);margin:8px -26px 0;display:block}
+#metrics{padding:20px 24px;font-size:18px;font-weight:bold;border-bottom:2px dashed var(--line)}
+.ticket aside{padding:20px 24px}.ticket p{margin:5px 0}
+#mode{display:flex;background:#eff2f8;border-radius:12px;padding:4px;margin-bottom:18px}
+#mode button{flex:1;margin:0;background:none;color:#596984;padding:6px;min-height:37px;font-size:15px}
+#mode button[aria-pressed=true]{background:white;box-shadow:0 2px 6px #121e391a;color:var(--ink)}
+#places{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:10px;align-items:center;margin-bottom:16px}
+#places div{grid-column:1}
+#swap{grid-column:2;grid-row:1/3;border-radius:50%;font-size:23px;padding:0;background:#e7edfc;color:#274789}
+#whenFields,#party{display:grid;gap:12px;margin-bottom:12px}#party,.both{grid-template-columns:repeat(2,minmax(0,1fr))}
+#whenFields>*{min-width:0}#whenFields input{font-size:15px;padding:8px}
+.stepper{display:flex;align-items:center;background:#f3f6fc;border-radius:12px}
+.stepper input{text-align:center;padding:0;border:none;background:none;appearance:textfield;font-weight:bold}
+.stepper input::-webkit-inner-spin-button{appearance:none}
+.stepper button{background:white;color:#25416c;font-size:21px;min-width:38px;min-height:38px;margin:4px;padding:0;border:1px solid var(--line)}
+#requestForm .caption{font-size:13px;margin:6px 0 12px}
+#requestForm button[type=submit]{width:100%;min-height:52px;font-size:17px}
+#items>.card{border-left:4px solid #e7b334;padding:20px}.card .card{background:#f4f7fe}.money{color:#126357}
+.hidden,[hidden],#requestPanel.hidden{display:none!important}
+@media(max-width:820px){main{max-width:610px;padding:0 12px 24px}#requestPanel{grid-template-columns:100%;gap:12px}
+.sky{position:relative;padding:18px;isolation:isolate}.sky svg{position:absolute;right:0;bottom:0;margin:0;width:44%;z-index:-1;opacity:.6}
+#when{font-size:13px;max-width:73%}#journey{font-size:26px}#metrics{padding:12px 16px;font-size:15px;border:none}
+.ticket aside{display:none}#requestForm{padding:16px}#requestForm h2{font-size:21px}
+header{gap:4px;padding:10px 12px}h1{font-size:21px}nav button{padding:6px 9px;font-size:14px;margin:0}
+.notice{font-size:12px;margin:9px 0}#demoIdentity label{display:none}#demoIdentity select{flex:1}#account{margin:0}
+#whenFields{grid-template-columns:100%}#places{margin-bottom:10px}.row{gap:6px}#items>.card{padding:12px}}
 </style></head><body>
-<header><h1>RideGuru</h1><p>Community marketplace · Airport-transfer pilot</p></header>
+<header><h1>Ride<span>Guru</span></h1><nav id="tabs" hidden aria-label="Ride navigation"><button id="book">Book</button><button id="trips">Trips</button><button id="drive">Drive</button></nav></header>
 <main>
-<p class="notice"><strong>Synthetic demo only.</strong> No real passengers, verification, payments or rides. Local synthetic data is saved by default; never enter real information.</p>
+<p class="notice"><strong>Synthetic demo only.</strong> Local test data only. No real rides or payments. Never enter personal information.</p>
 <section id="authPanel" class="hidden"><h2>Sign in to authenticated local pilot</h2><p class="caption">Use invented usernames and a unique test password. Do not enter personal information or real credentials. The reviewer is created only by the local operator.</p><form id="authForm"><div class="grid"><div><label for="testName">Test username</label><input id="testName" required minlength="3" maxlength="32"  autocomplete="username"></div><div><label for="testSecret">Test password</label><input id="testSecret" type="password" required minlength="12" maxlength="128" autocomplete="off"></div><div><label for="signupRole">Account type (registration only)</label><select id="signupRole"><option value="passenger">Passenger</option><option value="driver">Driver</option></select></div></div><button type="submit">Sign in</button> <button type="button" id="registerAccount">Create test account</button></form></section>
-<section><div class="row" id="demoIdentity"><label for="actor">Test identity</label><select id="actor" style="width:auto"><option value="rider-a">Passenger A</option><option value="rider-b">Passenger B</option><option value="driver-a">Driver A (synthetic approved)</option><option value="driver-b">Driver B (synthetic approved)</option><option value="driver-unverified">Driver (unverified)</option><option value="reviewer">Safety reviewer</option></select><button id="refresh" class="secondary">Refresh</button></div><div id="pilotIdentity" class="row hidden"><span id="accountLabel"></span><button id="pilotRefresh">Refresh</button><button id="logoutAccount">Sign out</button></div><div id="status" aria-live="polite"></div></section>
-<section id="requestPanel"><h2>Request a ride</h2><form id="requestForm"><div class="grid">
+<section id="account"><div class="row" id="demoIdentity"><label for="actor">Test identity</label><select id="actor" style="width:auto"><option value="rider-a">Passenger A</option><option value="rider-b">Passenger B</option><option value="driver-a">Driver A (synthetic approved)</option><option value="driver-b">Driver B (synthetic approved)</option><option value="driver-unverified">Driver (unverified)</option><option value="reviewer">Safety reviewer</option></select><button id="refresh" class="secondary">Refresh</button></div><div id="pilotIdentity" class="row hidden"><span id="accountLabel"></span><button id="pilotRefresh">Refresh</button><button id="logoutAccount">Sign out</button></div><div id="status" aria-live="polite"></div></section>
+<section id="requestPanel" class="hidden"><div class="ticket" aria-live="polite">
+<div class="sky"><small>HOUSTON &nbsp; / &nbsp; AIRPORT TRANSFER</small>
+<h2 id="journey"></h2><div id="when"></div>
+<svg viewBox="0 0 480 192" aria-hidden="true">
+<circle cx="366" cy="108" r="76" fill="#ffcf5c"/>
+<path d="M0 105 Q100 10 202 54 T376 19" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="5 6"/>
+<path fill="white" transform="translate(383 15) rotate(-22)" d="M-17 -3H-6L-17 -20L-10 -20L8 -4Q29 -4 29 0T8 4L-10 20H-17L-6 3H-17L-23 9H-27L-24 0L-27 -9H-23Z"/>
+<path fill="#6887ba" d="M0 124h43v-30h27v21h34V83h33v49h27V98h35V75h26v45h41V94h32v30h32V88h26v45h42V99h32v24h50v69H0Z"/>
+<path fill="#172644" d="M0 149h28v-29h43V96l18-15 16 15v50h17V62h9V50h21v12h7v91h17V94h33v40h22v-24h25v36h35v-35l16-10 15 10v38h26v-23h51v18h19V85h-7l-8-19h19v-9h3v9h20l-8 19h-7v59h60v48H0Z"/>
+<path stroke="#91a9d1" stroke-width="5" stroke-dasharray="4 6" d="M132 72v67m9-67v67m9-67v67m41-30v34M80 104v32m13-32v32m212-18v20"/>
+<path stroke="#ffda75" stroke-width="5" d="M401 74h26M37 131h22m138-24h6m152 29h30"/>
+<path fill="#0c162e" d="M0 179Q135 122 254 162T480 151V192H0Z"/>
+<path stroke="#ffcf5c" stroke-width="2" d="M0 189Q125 135 254 171T480 161" fill="none" stroke-dasharray="16 10"/>
+</svg></div>
+<div id="metrics"></div>
+<aside><strong>Choose your driver</strong><p class="caption">Compare private offers and see the fare and fees before you confirm. Sending a request doesn’t book a ride.</p></aside>
+</div>
+<form id="requestForm"><h2>Plan your ride</h2>
+<div id="mode"><button type="button" id="single">One way</button><button type="button" id="round">Round trip</button></div>
+<div id="places">
 <div><label for="airport">Airport</label><select id="airport"><option value="IAH">IAH — Bush Intercontinental</option><option value="HOU">HOU — Hobby</option></select></div>
 <div><label for="zone">Corridor</label><select id="zone"><option>Katy</option><option>West Houston</option><option>Cypress</option><option>Sugar Land</option><option>Downtown</option><option>Galveston</option><option>Clear Lake</option><option>League City</option><option>Texas City</option></select></div>
-<div><label for="direction">Direction</label><select id="direction"><option value="TO_AIRPORT">To airport</option><option value="FROM_AIRPORT">From airport</option></select></div>
-<div><label for="pickup">Pickup (your device time)</label><input type="datetime-local" id="pickup" required aria-describedby="houstonPickup"><p id="houstonPickup" class="caption" aria-live="polite"></p></div>
-<div><label for="seats">Passenger seats</label><input type="number" id="seats" min="1" max="4" value="1" required></div>
+<button type="button" id="swap" aria-label="Swap pickup and drop-off">⇅</button></div><div hidden><label for="direction">Direction</label><select id="direction"><option value="TO_AIRPORT">To airport</option><option value="FROM_AIRPORT">From airport</option></select></div>
+<div id="whenFields"><div><label for="pickup">Pickup · device time</label><input type="datetime-local" id="pickup" required aria-describedby="houstonPickup"></div><div hidden><label for="back">Return · device time</label><input type="datetime-local" id="back" required disabled></div></div>
+<p id="houstonPickup" class="caption" aria-live="polite"></p><div id="party">
+<div><label for="seats">Passengers</label><input type="number" id="seats" min="1" max="4" value="1" required></div>
 <div><label for="bags">Bags</label><input type="number" id="bags" min="0" max="4" value="1" required aria-describedby="capacityHint"></div>
 </div><p id="capacityHint" class="caption" aria-live="polite"></p><div id="experiencePanel" class="hidden"><div class="grid">
 <div><label for="vehicle">Vehicle class</label><select id="vehicle"><option>SEDAN</option><option>COMFORT</option><option>XL</option><option>SUV</option><option>PREMIUM</option></select></div>
 <div><label for="childSeats">Child seats needed (test equipment)</label><input id="childSeats" type="number" min="0" max="2" value="0"></div>
 <div><label for="wheelchair">Wheelchair-accessible vehicle needed (test only)</label><select id="wheelchair"><option value="false">No</option><option value="true">Yes</option></select></div>
-</div><details id="optionalPreferences"><summary>Optional: preferred driver or stops</summary><div class="grid"><div><label for="preferred">Saved driver</label><select id="preferred"><option value="">Any eligible driver</option></select></div>
+</div><details id="optionalPreferences"><summary>Add stops or choose a saved driver</summary><div class="grid"><div><label for="preferred">Saved driver</label><select id="preferred"><option value="">Any eligible driver</option></select></div>
 <div><label for="preferencePolicy">If preferred driver is unavailable</label><select id="preferencePolicy"><option value="PREFERRED_FIRST">Search other eligible drivers</option><option value="PREFERRED_ONLY">Only search this driver</option></select></div>
 <div><label for="stop1">Stop 1</label><select id="stop1"><option value="">None</option><option>FOOD</option><option>GROCERY</option><option>RESTROOM</option></select><label for="minutes1">Stop minutes</label><input id="minutes1" type="number" min="5" max="30" value="15"></div>
 <div><label for="stop2">Stop 2</label><select id="stop2"><option value="">None</option><option>FOOD</option><option>GROCERY</option><option>RESTROOM</option></select><label for="minutes2">Stop minutes</label><input id="minutes2" type="number" min="5" max="30" value="15"></div>
-</div><p class="caption">Allow extra modeled travel time (10 min / 5 mi per stop) plus stop time; driver includes all planned stops in the offer. No actual equipment certification or independent shopping.</p></details></div><p class="caption">No addresses or passenger personal data are collected. Test capacity is checked on the server.</p><button type="submit">Request independent offers</button><p id="requestMessage" class="form-message" role="status" aria-live="polite" tabindex="-1"></p></form></section>
-<section><h2 id="listTitle">Your requests</h2><div id="items"></div></section>
+</div><p class="caption">Allow extra modeled travel time (10 min / 5 mi per stop) plus stop time; driver includes all planned stops in the offer. No actual equipment certification or independent shopping.</p></details></div><p id="returnNote" class="caption"></p><details id="demoOptions"><summary>Need a larger car or a stop?</summary><p class="caption">This quick demo uses sedans. Run python pilot_local.py and open localhost on port 8082 for five vehicle classes, child seats, accessibility needs, saved drivers and stops.</p></details><button id="submitRide" type="submit">Request independent offers</button><p id="requestMessage" class="form-message" role="status" aria-live="polite" tabindex="-1"></p></form></section>
+<section id="tripPanel"><h2 id="listTitle">Your requests</h2><div id="items"></div></section>
 </main>
 <script>
 const by=id=>document.getElementById(id), pilot=document.body.dataset.pilot==='true',uid=()=>crypto.randomUUID();
@@ -364,7 +435,7 @@ function bookingKey(details){
 }
 function requestMessage(message,error=false){
   const n=by('requestMessage');n.textContent=message;n.className='form-message'+(error?' error':'');
-  if(error)n.focus();
+  if(error)requestAnimationFrame(()=>n.focus());
 }
 
 function experienceSummary(c,r){
@@ -487,7 +558,7 @@ function flightControls(c,r,p,role){
   }
 }
 async function refresh(){
-  let who=actor();let box=by('items');box.replaceChildren();by('requestPanel').classList.toggle('hidden',!(pilot?session?.role==='passenger':who.startsWith('rider')));
+  let who=actor();let box=by('items');box.replaceChildren();showPage();
   if(pilot){
     by('demoIdentity').classList.add('hidden');by('authPanel').classList.toggle('hidden',!!session);by('pilotIdentity').classList.toggle('hidden',!session);
     by('accountLabel').textContent=session?session.username+' · '+session.role:'';
@@ -497,10 +568,10 @@ async function refresh(){
     let feedback=[],supportCases=[],flightPlans=[];
     if(pilot){let notifications;[feedback,supportCases,notifications,flightPlans]=await Promise.all([api('/feedback'),api('/support-cases'),api('/notifications'),session.role==='driver'?Promise.resolve([]):api('/flight-plans')]);if(actor()!==who)return;inboxPanel(box,notifications);}
     if(pilot?session?.role==='passenger':who.startsWith('rider')){
-      by('listTitle').textContent='Your requests';let rows=await api('/requests'),favorites=pilot?await api('/favorites'):[];if(actor()!==who)return;
+      by('listTitle').textContent='Your trips';const [rows,favorites]=await Promise.all([api('/requests'),pilot?api('/favorites'):[]]);if(actor()!==who)return;
       if(pilot){let select=by('preferred'),old=select.value;select.replaceChildren();let any=el('option','Any eligible driver');any.value='';select.append(any);for(let f of favorites){let o=el('option',f.driver_id.slice(0,15)+' · '+(f.accepts_preference?'opted in':'not opted in'));o.value=f.driver_id;select.append(o)}if(favorites.some(f=>f.driver_id===old))select.value=old;updateOptionalFields();}
       if(!rows.length)box.append(el('p','No ride requests yet.','caption'));
-      for(const r of rows){let c=card(r.zone+(r.direction==='TO_AIRPORT'?' → ':' ← ')+r.airport,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);flightControls(c,r,flightPlans.find(p=>p.ride_id===r.id),'passenger');experienceSummary(c,r);favoriteControls(c,r,favorites);if(r.locked_pricing)c.append(el('p',r.driver?'Driver: '+r.driver:'Confirmed fare retained'),price(r.locked_pricing));if(r.status==='REQUESTED'){let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
+      for(const r of rows){let c=card(r.direction==='TO_AIRPORT'?r.zone+' → '+r.airport:r.airport+' → '+r.zone,r.status+' · '+new Date(r.pickup_at).toLocaleString());rideStatus(c,r);flightControls(c,r,flightPlans.find(p=>p.ride_id===r.id),'passenger');experienceSummary(c,r);favoriteControls(c,r,favorites);if(r.locked_pricing)c.append(el('p',r.driver?'Driver: '+r.driver:'Confirmed fare retained'),price(r.locked_pricing));if(r.status==='REQUESTED'){let offers=await api('/requests/'+r.id+'/offers');if(actor()!==who)return;
         if(!offers.length)c.append(el('p','Waiting for eligible offers.','caption'));
         for(let o of offers){let v=card(o.driver_label,o.offer_kind==='DRIVER_CHOSEN_RETURN'?'Driver-chosen return fare (no guaranteed discount)':o.saved_driver?'Independent offer · saved driver':'Independent offer');v.append(price(o.pricing));
           if(pilot){
@@ -517,7 +588,9 @@ async function refresh(){
         tripHelp(c,r,feedback,supportCases);box.append(c);
       }
     }else if(pilot?session?.role==='driver':who.startsWith('driver')){
-      by('listTitle').textContent='Scoped invitations and assignments';const canDrive=await pilotDriverPanels(box,who);if(actor()!==who)return;let rows=await api('/invitations'),booked=await api('/assignments'),anchors=await api('/return-anchors'),availability=await api('/availability'),watch=pilot?await api('/return-watch'):null;if(actor()!==who)return;
+      by('listTitle').textContent='Driver dashboard';const canDrive=await pilotDriverPanels(box,who);if(actor()!==who)return;const [rows,booked,anchors,availability,watch]=await Promise.all([
+        api('/invitations'),api('/assignments'),api('/return-anchors'),api('/availability'),pilot?api('/return-watch'):null
+      ]);if(actor()!==who)return;
       let av=card('Ride availability',availability.effective?'Available for new invitations until '+new Date(availability.until).toLocaleString():'Not accepting new invitations');
       av.append(el('p','Going offline does not cancel confirmed rides.','caption'));
       if(availability.available&&availability.eligibility_reasons?.length)av.append(el('p','Availability consent is on, but eligibility review blocks new rides.','notice'));
@@ -540,7 +613,8 @@ async function refresh(){
       let history=await api('/trip-history');if(actor()!==who)return;if(history.length){box.append(el('h2','Completed ride history'));for(let r of history){let c=card(r.zone+' · '+r.airport,new Date(r.completed_at).toLocaleString());c.append(price(r.locked_pricing));safetyControls(c,r);tripHelp(c,r,feedback,supportCases);box.append(c)}}
       if(pilot){let prior=await api('/support-prior-rides');if(actor()!==who)return;if(prior.length){let d=el('details');d.append(el('summary','Support for previous assignments ('+prior.length+')'));for(let r of prior){let c=card('Previous assignment '+r.id.slice(0,8),'Private support only; no current ride details.');tripHelp(c,{id:r.id,status:'FORMER_ASSIGNMENT'},feedback,supportCases);d.append(c)}box.append(d)}}
       if(!rows.length)box.append(el('p','No active eligible invitations.','caption'));
-      for(const i of rows){let c=card(i.zone+(i.direction==='TO_AIRPORT'?' → ':' ← ')+i.airport,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');c.id='invite-'+i.invitation_id;experienceSummary(c,i);if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));box.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));box.append(c)}
+      const invites=el('div');if(rows.length){invites.append(el('h3','Open requests · '+rows.length));box.prepend(invites)}
+      for(const i of rows){let c=card(i.direction==='TO_AIRPORT'?i.zone+' → '+i.airport:i.airport+' → '+i.zone,new Date(i.pickup_window_start).toLocaleString()+' – '+new Date(i.pickup_window_end).toLocaleTimeString()+' · '+i.seats+' seats · '+i.bags+' bags');c.id='invite-'+i.invitation_id;experienceSummary(c,i);if(i.replacement_driver_fare_cents!==undefined){c.append(el('p','Replacement · unchanged driver earnings '+money(i.replacement_driver_fare_cents)),button('Accept replacement at locked fare',async()=>{await api('/invitations/'+i.invitation_id+'/replacement',{request_id:uid(),expected_version:i.expected_version,driver_fare_cents:i.replacement_driver_fare_cents});notify('Replacement confirmed');await refresh()}));invites.append(c);continue}let l=el('label','Your independent fare (USD)'),amount=el('input');amount.type='number';amount.min='0';amount.max='1000';amount.step='.01';amount.id='fare-'+i.invitation_id;l.htmlFor=amount.id;c.append(l,amount,button('Submit private offer',async()=>{if(amount.value===''||!amount.checkValidity())throw new Error('Enter a valid fare');let o=await api('/invitations/'+i.invitation_id+'/bid',{request_id:uid(),driver_fare_cents:Math.round(Number(amount.value)*100)});notify(o.status==='REVIEW_REQUIRED'?'Offer held for safety review.':'Offer submitted.');await refresh()}));invites.append(c)}
     }else{by('listTitle').textContent='Independent offer review';await pilotReviewerPanels(box,who);if(actor()!==who)return;let rows=await api('/reviews');if(actor()!==who)return;if(!rows.length)box.append(el('p','No pending reviews.','caption'));for(let o of rows){let c=card(o.driver_label,'Unusual synthetic fare · manual review');let reason=el('input');reason.placeholder='Record review reason (at least 8 characters)';reason.setAttribute('aria-label','Review reason');c.append(price(o.pricing),reason);for(const decision of ['APPROVE','REJECT'])c.append(button(decision==='APPROVE'?'Approve offer':'Reject offer',async()=>{await api('/reviews/'+o.offer_id+'/decision',{decision,reason:reason.value});notify('Review recorded');await refresh()}));box.append(c)}
       if(pilot){let impact=await api('/return-impact');if(actor()!==who)return;box.append(impactPanel(impact))}
       let ops=await api('/ops-status');if(actor()!==who)return;
@@ -559,27 +633,113 @@ async function refresh(){
         box.append(c)}}
     supportPanel(box,supportCases,feedback);
     await showCases(box,who);
-  }catch(e){notify(e.message,true)}
+  }catch(e){if(actor()===who)notify(e.message,true)}
 }
-by('actor').addEventListener('change',()=>{notify('');refresh()});by('refresh').addEventListener('click',refresh);
+by('actor').addEventListener('change',()=>{trips=false;requestMessage('');notify('');refresh()});by('refresh').addEventListener('click',refresh);
 by('pilotRefresh').addEventListener('click',refresh);
 by('authForm').addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter;if(b)b.disabled=true;try{let r=await api('/auth/login',{username:by('testName').value,password:by('testSecret').value});bearer=r.token;session=r.account;notify('Signed in to synthetic pilot.');await refresh()}catch(err){notify(err.message,true)}finally{by('testSecret').value='';if(b)b.disabled=false}});
 by('registerAccount').addEventListener('click',async e=>{const f=by('authForm');if(!f.reportValidity())return;e.target.disabled=true;try{await api('/auth/register',{username:by('testName').value,password:by('testSecret').value,role:by('signupRole').value});notify('Test account created. Enter your test password and sign in.')}catch(err){notify(err.message,true)}finally{by('testSecret').value='';e.target.disabled=false}});
-by('logoutAccount').addEventListener('click',async()=>{stopGps();try{await api('/auth/logout',{})}catch(err){notify(err.message,true)}finally{bearer=null;session=null;pendingBooking=null;requestMessage('');await refresh()}});
+by('logoutAccount').addEventListener('click',async()=>{stopGps();try{await api('/auth/logout',{})}catch(err){notify(err.message,true)}finally{bearer=null;session=null;trips=false;pendingBooking=null;requestMessage('');await refresh()}});
 
 by('requestForm').addEventListener('submit',async e=>{
-  e.preventDefault();let b=e.submitter;if(b)b.disabled=true;
+  e.preventDefault();if(sending)return;
+  sending=true;
+  const locked=[by('actor'),by('logoutAccount'),by('submitRide')];
+  locked.forEach(n=>n.disabled=true);
+  by('requestForm').inert=true;
+  let firstSaved=false;
   try{
     const details={airport:by('airport').value,zone:by('zone').value,direction:by('direction').value,pickup_at:new Date(by('pickup').value).toISOString(),vehicle:pilot?by('vehicle').value:'SEDAN',seats:Number(by('seats').value),bags:Number(by('bags').value),
       ...(pilot?{experience:{child_seats:Number(by('childSeats').value),wheelchair_accessible:by('wheelchair').value==='true',preferred_driver_id:by('preferred').value||null,preferred_policy:by('preferred').value?by('preferencePolicy').value:'ANY',stops:[1,2].filter(n=>by('stop'+n).value).map(n=>({kind:by('stop'+n).value,minutes:Number(by('minutes'+n).value)}))}}:{})};
-    await api('/requests',{...details,request_id:bookingKey(details)});
-    pendingBooking=null;requestMessage('Request created. Review eligible offers below.');notify(pilot?'Request created. An eligible test driver can submit a private offer.':'Request created. Switch to a driver to submit a private offer.');await refresh()
-  }catch(err){requestMessage(err.message+' If you are unsure whether a request was saved, refresh your trips before changing details; retrying the same details uses the same request ID.',true);notify(err.message,true)}finally{if(b)b.disabled=false}
+    const back=round?new Date(by('back').value).toISOString():null;
+    if(back&&new Date(back)>Date.now()+30*86400000)throw new Error('Choose a return within 30 days.');
+    if(back&&Date.parse(back)<Date.parse(details.pickup_at)+duration()[1]*60000)throw new Error('Allow enough time for the first trip.');
+    const key=bookingKey(details);
+    await api('/requests',{...details,request_id:key});
+    firstSaved=true;
+    if(back){
+      if(pendingBooking.back!==back){pendingBooking.back=back;pendingBooking.returnKey=uid()}
+      await api('/requests',{...details,pickup_at:back,direction:details.direction==='TO_AIRPORT'?'FROM_AIRPORT':'TO_AIRPORT',request_id:pendingBooking.returnKey});
+    }
+    pendingBooking=null;trips=true;requestMessage('');
+    notify((back?'Both legs requested. ':'Request created. ')+(pilot?'Waiting for eligible test drivers.':'Open Drive to submit a private offer, then Trips to compare.'));
+    await refresh();window.scrollTo(0,0)
+  }catch(err){requestMessage((firstSaved?'First leg saved. Check Trips before retrying the return. ':'')+err.message+' If you are unsure whether a request was saved, refresh your trips before changing details; retrying the same details uses the same request ID.',true);notify(err.message,true)}finally{sending=false;by('requestForm').inert=false;locked.forEach(n=>n.disabled=false)}
 });
 by('airport').addEventListener('change',()=>{for(let opt of by('zone').options)opt.disabled=by('airport').value==='HOU'&&['Clear Lake','League City','Texas City'].includes(opt.value);if(by('zone').selectedOptions[0]?.disabled)by('zone').value='Katy'});
+by('demoOptions').hidden=pilot;
 if(pilot)by('experiencePanel').classList.remove('hidden');
 for(const id of ['vehicle','seats','bags','childSeats','wheelchair'])by(id).addEventListener('input',updateCaps);
 for(const id of ['preferred','stop1','stop2'])by(id).addEventListener('change',updateOptionalFields);
 by('pickup').addEventListener('input',updatePickupHint);updateCaps();updatePickupHint();updateOptionalFields();
+const routes={"IAH": {"Katy": [450, 60], "West Houston": [330, 45], "Cypress": [310, 45], "Sugar Land": [440, 60], "Downtown": [220, 35], "Clear Lake": [430, 55], "League City": [490, 65], "Texas City": [610, 80], "Galveston": [710, 90]}, "HOU": {"Katy": [410, 60], "West Houston": [300, 45], "Cypress": [460, 65], "Sugar Land": [280, 40], "Downtown": [110, 25], "Galveston": [420, 55]}};
+const field=id=>by(id).parentElement;
+let round=false, trips=false, sending=false, passenger='rider-a';
+const passengerMode=()=>pilot?session?.role==='passenger':actor().startsWith('rider');
+function showPage(){
+  const rider=passengerMode();
+  by('requestPanel').classList.toggle('hidden',!rider||trips);
+  by('tripPanel').hidden=(rider&&!trips)||(pilot&&!session);
+  by('tabs').hidden=pilot&&!rider;
+  by('drive').hidden=pilot;
+  for(const id of ['book','trips','drive'])by(id).setAttribute('aria-pressed',rider?id===(trips?'trips':'book'):id==='drive'&&actor().startsWith('driver'));
+}
+for(const id of ['book','trips','drive'])by(id).onclick=()=>{
+  if(sending)return;
+  trips=id==='trips';
+  if(!pilot){
+    if(passengerMode())passenger=actor();
+    by('actor').value=id==='drive'?(actor().startsWith('driver')?actor():'driver-a'):passenger;
+  }
+  notify('');refresh();
+};
+function duration(){
+  let [distance,time]=routes[by('airport').value][by('zone').value];
+  for(const n of [1,2])if(pilot&&by('stop'+n).value){
+    distance+=50; time+=10+Number(by('minutes'+n).value);
+  }
+  return [distance/10,time];
+}
+function preview(){
+  const from=by('direction').value==='FROM_AIRPORT';
+  const start=from?'airport':'zone',end=from?'zone':'airport';
+  const places=by('places');
+  if(places.firstElementChild!==field(start))places.prepend(field(start));
+  for(const id of [start,end])field(id).querySelector('label').textContent=(id===start?'Pickup':'Drop-off')+(id==='zone'?' area':' airport');
+  const [mi,min]=duration();
+  by('journey').textContent=by(start).value+(round?' ⇄ ':' → ')+by(end).value;
+  by('metrics').textContent=mi+' mi  ·  '+min+' min'+(round?' each way':'')+'  ·  '+(pilot?by('vehicle').value.toLowerCase():'sedan')+'  (modeled)';
+  const pickup=new Date(by('pickup').value);
+  by('when').textContent=isNaN(pickup)?'Choose a pickup time':pickup.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+' Houston time';
+  by('back').min=isNaN(pickup)?'':localDate(pickup.getTime()+min*60000);
+  by('returnNote').textContent=round?'Two separate requests with the same ride options. Each leg needs its own offer and confirmation.':'Compare driver offers before confirming. No payment now.';
+  by('submitRide').textContent=round?'Request offers for both legs →':'Request independent offers →';
+}
+by('swap').onclick=()=>{
+  by('direction').selectedIndex=1-by('direction').selectedIndex;preview();
+};
+function setRound(value){
+  round=value;field('back').hidden=!round;by('back').disabled=!round;
+  by('whenFields').classList.toggle('both',round);
+  by('single').setAttribute('aria-pressed',!round);by('round').setAttribute('aria-pressed',round);
+  if(round&&!by('back').value&&by('pickup').value)by('back').value=localDate(new Date(by('pickup').value).getTime()+86400000);
+  preview();
+}
+by('single').onclick=()=>setRound(false);by('round').onclick=()=>setRound(true);
+for(const id of ['seats','bags']){
+  const input=by(id),wrap=el('div',undefined,'stepper');
+  input.before(wrap);
+  for(const delta of [-1,1]){
+    const btn=el('button',delta<0?'−':'+');btn.type='button';
+    btn.setAttribute('aria-label',(delta<0?'Decrease ':'Increase ')+id);
+    btn.onclick=()=>{if(delta<0)input.stepDown();else input.stepUp();input.dispatchEvent(new Event('input',{bubbles:true}))};
+    if(delta>0)wrap.append(input);
+    wrap.append(btn);
+  }
+}
+by('requestForm').addEventListener('change',preview);
+by('requestForm').addEventListener('input',e=>{if(e.target.id!=='airport')preview()});
+setRound(false);
 refresh();
 </script></body></html>
+
