@@ -482,6 +482,28 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
         self._event("OFFER_CREATED",oid,driver)
         return self._offer_view(offer)
 
+    def withdraw(self,driver,iid,body):
+        """A driver takes back their own open offer before the rider accepts it.
+
+        Afterwards they may send a new offer on the same invitation (for example
+        a different price) while it is still open. An accepted offer can't be
+        withdrawn: releasing the ride is the path after acceptance."""
+        fields(body,("request_id",))
+        request_id(body["request_id"])
+        mine=[o for o in self._offers.values() if o["invitation"]==iid and o["driver"]==driver]
+        if not mine:
+            raise Problem(404,"Offer not found")
+        o=mine[-1]
+        if o["status"]=="WITHDRAWN":
+            return self._offer_view(o)
+        if o["status"]=="ACCEPTED":
+            raise Problem(409,"The rider already accepted this offer. Release the ride instead.")
+        if o["status"] not in ("OFFERED","REVIEW_REQUIRED"):
+            raise Problem(409,"This offer is no longer open")
+        o["status"]="WITHDRAWN"
+        self._event("OFFER_WITHDRAWN",o["id"],driver)
+        return self._offer_view(o)
+
     def _offer_view(self,o):
         # Driver ID in sandbox is a pseudonymous label; no other offers disclosed to drivers.
         return deepcopy({"offer_id":o["id"],"driver_label":o["driver"],"status":o["status"],
@@ -1119,7 +1141,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -1154,6 +1176,8 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
                     return 200,self.replacement(uid,rid,body)
                 if area=="invitations" and role=="driver" and action=="bid" and method=="POST":
                     return 201,self.bid(uid,rid,body)
+                if area=="invitations" and role=="driver" and action=="withdraw" and method=="POST":
+                    return 200,self.withdraw(uid,rid,body)
                 if area=="reviews" and role=="reviewer" and action=="decision" and method=="POST":
                     return 200,self.review(uid,rid,body)
             raise Problem(404,"Endpoint unavailable for this demo identity")

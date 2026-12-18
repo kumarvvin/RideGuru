@@ -217,6 +217,8 @@ OPS = [
     ("GET", "/invitations", D, BOTH, "Rides the driver may offer on", None, array(ref("Invitation"))),
     ("POST", "/invitations/{id}/bid", D, BOTH, "Send a private fare offer",
      obj({"request_id": KEY, "driver_fare_cents": CENTS}), ref("Offer")),
+    ("POST", "/invitations/{id}/withdraw", D, BOTH, "Take back your open offer before the rider accepts",
+     obj({"request_id": KEY}, extra=False), ref("Offer")),
     ("POST", "/invitations/{id}/replacement", D, BOTH, "Take over a released ride at the posted fare",
      obj({"request_id": KEY, "expected_version": VERSION, "driver_fare_cents": CENTS}), ANY),
 

@@ -83,7 +83,11 @@ function InvitationCard({ i }: { i: Invitation }) {
       { id: i.invitation_id, action: "bid:" + i.invitation_id + ":" + cents });
     setSent({ cents, status: o.status });
   };
-  const mine = own ? (own.status === "REJECTED" ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  const mine = own ? (["REJECTED", "WITHDRAWN"].includes(own.status) ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  const withdraw = async () => {
+    await api.post("/invitations/{id}/withdraw", {}, { id: i.invitation_id, action: "withdraw:" + i.invitation_id + ":" + Date.now() });
+    setSent(null);
+  };
   return (
     <Card>
       <Row style={{ justifyContent: "space-between" }}>
@@ -105,9 +109,13 @@ function InvitationCard({ i }: { i: Invitation }) {
             { id: i.invitation_id, action: "replace:" + i.invitation_id }), "Ride added to your schedule.")} />
         </>
       ) : mine ? (
-        <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+        <>
+          <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+          <Button kind="ghost" label="Withdraw offer" onPress={act(withdraw, "Offer withdrawn. You can send a new one while the invitation is open.")} />
+        </>
       ) : (
         <>
+          {own?.status === "WITHDRAWN" ? <Banner>You withdrew your offer of {money(own.driver_fare_cents)}. You can send a new one.</Banner> : null}
           {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
           {i.fare_steps_cents && i.suggested_fare_cents !== undefined ? (
             <>

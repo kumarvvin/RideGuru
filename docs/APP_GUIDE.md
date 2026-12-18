@@ -37,7 +37,8 @@ A full ride:
    starts on **Now** (pickup in about 10 minutes, **Find a driver now**); choose **Schedule** to
    pick a time.
 2. **Driver A**: Today → tap the suggested fare or a +10/+20/+30% step (or type another amount, up to
-   30% above the suggestion) → **Send offer**.
+   30% above the suggestion) → **Send offer**. Until the rider accepts, **Withdraw offer** takes it
+   back, and a new offer can follow while the invitation is open.
 3. **Rider A**: Trips → **Accept**.
 4. **Driver A**: Rides → **Start driving to pickup** → **I've arrived**.
 5. **Rider A**: Trips → **The car matches. Show my PIN**.
@@ -103,7 +104,7 @@ affects an assigned ride, the driver confirms the new time (or releases the ride
   estimate isn't live traffic. Drivers tap through to Google Maps or Apple Maps for directions.
   Live location works in signed-in mode only, while the app is open (no background tracking).
 - **Calls:** test calls show a masked number but don't ring anyone; real calls need a telephony
-  provider the owner chooses. A driver can't withdraw an offer yet.
+  provider the owner chooses.
 
 ## Resetting test data
 

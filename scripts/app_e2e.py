@@ -1201,6 +1201,36 @@ def public_rates(browser, log):
         log(f"rate card example {example / 100:.2f}; invitation {offered / 100:.2f}")
 
 
+def withdraw_offer(browser, log):
+    """A driver withdraws an offer and sends a lower one; the rider only ever sees the open offer."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        rid = demo_post(base, "rider-a", "/itineraries", {"request_id": "withdraw-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                        "pickup_at": (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat(), "return_at": None,
+                        "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        web = Screen(browser, base, "web-wd")
+        web.as_demo("Driver A")
+        web.tap("+30%")
+        check("Waiting for rider" in web.text(), "offer sent")
+        web.tap("Withdraw offer")
+        check("Offer withdrawn" in web.toast(), "withdrawn: " + web.toast())
+        check(demo_get(base, "rider-a", f"/requests/{rid}/offers") == [], "rider sees no offer")
+        check("You withdrew your offer" in web.text(), "driver told they can offer again")
+        web.tap("Suggested")
+        offers = demo_get(base, "rider-a", f"/requests/{rid}/offers")
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        check(len(offers) == 1 and offers[0]["pricing"]["driver_fare_cents"] == invite["suggested_fare_cents"], "rider sees only the new offer")
+        log("web driver withdrew a +30% offer and sent the suggested fare")
+
+        phone = Phone(browser, url, "phone-wd")
+        phone.be("Driver A")
+        phone.tab("Today")
+        phone.tap("Withdraw offer", exact=True)
+        time.sleep(1.0)
+        check(demo_get(base, "rider-a", f"/requests/{rid}/offers") == [], "phone withdraw reached the server")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone driver withdrew the offer too")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1222,6 +1252,7 @@ JOURNEYS = {
     "trip_link": trip_link,
     "driver_net": driver_net,
     "public_rates": public_rates,
+    "withdraw_offer": withdraw_offer,
 }
 
 
