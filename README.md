@@ -128,3 +128,7 @@ not an incorporated entity or a funded commitment. No real rides are authorized 
 See the [review governance design](docs/AI_DEVELOPMENT_GOVERNANCE.md). The repository has a no-cost, deterministic risk/evidence planner and an advisory PR workflow. AI model integration is future work; no AI agent can approve a merge or deploy.
 
 The [governed contribution workflow](docs/CONTRIBUTION_WORKFLOW.md) describes automatic proposal intake, exact-revision scope review, PR linkage and the optional local AI review adapter.
+
+## Reference platforms
+
+The proposed [mobility reference review and parity plan](docs/MOBILITY_REFERENCE_REVIEW.md) documents Namma Yatri source inspection, Colorado Drivers Cooperative operations, Vision 2030 and the corresponding RideGuru capability/testing backlog. It does not claim feature parity or production readiness.

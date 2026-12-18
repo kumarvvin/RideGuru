@@ -24,3 +24,5 @@ API, no public service deployment before safety, governance and operating gates.
 Cross-cutting development control: [AI-enabled development governance](AI_DEVELOPMENT_GOVERNANCE.md) is an advisory foundation, with enforced independent review, evaluated model agents and protected deployment to follow.
 
 Current production-first sequence: [PRODUCTION_ENGINEERING_PLAN.md](PRODUCTION_ENGINEERING_PLAN.md). [FUNCTIONAL_COMPLETENESS.md](FUNCTIONAL_COMPLETENESS.md) retains all feature requirements. Paid infrastructure and commercial pilot remain gated.
+
+Reference baseline: [Namma Yatri, Colorado DCC and Vision 2030 review](MOBILITY_REFERENCE_REVIEW.md). For each increment, review upstream module(s), state transitions and failure handling, document deliberate differences and record test evidence against the REF capability IDs. Preserve independent review. P0 capability gaps must be closed or explicitly excluded from the approved pilot scope, with safety and regulatory gates non-waivable.
