@@ -279,6 +279,11 @@ function routeText(r) {
   return r.direction === "TO_AIRPORT" ? r.zone + " → " + r.airport : r.airport + " → " + r.zone;
 }
 
+// Replace the screen, skipping parts that are switched off (null).
+function show(...parts) {
+  view.replaceChildren(...parts.flat().filter(p => p !== null && p !== undefined && p !== false));
+}
+
 function toast(message, isError) {
   toastBox.textContent = message;
   toastBox.className = isError ? "toast err" : "toast";
@@ -464,16 +469,22 @@ function sketch(zone, airport, toAirport) {
 
 // ---------- Rider: book ----------
 
-function defaultPickup() {
-  const d = new Date(Date.now() + 2 * 3600 * 1000);
-  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+// Value for a datetime-local input, in the device's time zone.
+function localInput(date) {
+  const d = new Date(date);
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 16);
 }
 
+function defaultPickup() {
+  const d = new Date(Date.now() + 2 * 3600 * 1000);
+  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+  return localInput(d);
+}
+
 function bookForm() {
   if (!state.form) {
-    state.form = { direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", pickup: defaultPickup(), seats: 1, bags: 1, vehicle: "SEDAN" };
+    state.form = { direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", pickup: defaultPickup(), seats: 1, bags: 1, vehicle: "SEDAN", round: false, back: "", savedFirst: null };
   }
   return state.form;
 }
@@ -504,33 +515,68 @@ function renderBook() {
   const airportField = h("div", { class: "field" }, h("label", { for: "airport" }, "Airport"), airportSelect);
 
   const timeInput = h("input", { id: "pickup", type: "datetime-local", value: f.pickup, onchange: e => { f.pickup = e.target.value; } });
+  const tripType = h("div", { class: "seg", role: "group", "aria-label": "Trip type" },
+    [[false, "One way"], [true, "Round trip"]].map(([round, label]) => h("button", {
+      type: "button",
+      "aria-pressed": String(f.round === round),
+      onclick: () => {
+        f.round = round;
+        if (round && !f.back && f.pickup) f.back = localInput(new Date(f.pickup).getTime() + 2 * 86400000);
+        redraw();
+      },
+    }, label)));
+  const backInput = h("input", { id: "back", type: "datetime-local", value: f.back, onchange: e => { f.back = e.target.value; } });
+  const backLabel = toAirport ? "Return pickup at " + f.airport : "Return pickup in " + f.zone;
   const stepper = (label, key, min, max) => h("div", { class: "stepper" },
     h("b", {}, f[key] + " " + (f[key] === 1 ? label : label + "s")),
     h("div", {},
       h("button", { type: "button", "aria-label": "Fewer " + label + "s", disabled: f[key] <= min, onclick: () => { f[key]--; redraw(); } }, "−"),
       h("button", { type: "button", "aria-label": "More " + label + "s", disabled: f[key] >= max, onclick: () => { f[key]++; redraw(); } }, "+")));
 
-  const submit = btn("Request offers", "btn big", async () => {
+  const submit = btn(f.round ? "Request offers for both rides" : "Request offers", "btn big", async () => {
     const at = new Date(f.pickup);
     if (!(at > new Date())) throw new Error("Choose a pickup time in the future.");
-    const ride = await api("/requests", {
+    const first = {
       airport: f.airport, zone: f.zone, direction: f.direction,
       pickup_at: at.toISOString(), vehicle: f.vehicle, seats: f.seats, bags: f.bags,
-    }, "book:" + JSON.stringify(f));
+    };
+    let back = null;
+    if (f.round) {
+      back = new Date(f.back);
+      if (isNaN(back)) throw new Error("Choose a return pickup time.");
+      if (back < new Date(at.getTime() + est[1] * 60000)) throw new Error("The return must start after the first ride ends (about " + est[1] + " min).");
+      if (back > new Date(Date.now() + 30 * 86400000)) throw new Error("Choose a return within 30 days.");
+    }
+    // Remember a saved first leg so retrying a failed return can't book it twice.
+    const firstKey = "book:" + JSON.stringify(first);
+    if (f.savedFirst !== firstKey) {
+      await api("/requests", first, firstKey);
+      f.savedFirst = firstKey;
+    }
+    if (back) {
+      const ret = { ...first, pickup_at: back.toISOString(), direction: toAirport ? "FROM_AIRPORT" : "TO_AIRPORT" };
+      try {
+        await api("/requests", ret, "book:" + JSON.stringify(ret));
+      } catch (e) {
+        throw new Error("Your first ride is requested, but the return wasn't: " + e.message + " Tap the button again to retry the return.");
+      }
+    }
     state.form = null;
     state.tab = "trips";
-    toast("Ride requested for " + when(ride.pickup_at) + ". Drivers are being invited.");
+    toast(back ? "Both rides requested. Drivers are being invited." : "Ride requested for " + when(first.pickup_at) + ". Drivers are being invited.");
   });
 
-  view.replaceChildren(
+  show(
     h("h1", {}, "Book an airport ride"),
     sketch(f.zone, f.airport, toAirport),
     h("div", { class: "row" },
       h("span", { class: "muted" }, "About " + miles(est[0]) + " · " + est[1] + " min drive"),
       h("span", { class: "chip" }, VEHICLE_NAMES[f.vehicle])),
+    tripType,
     seg,
     toAirport ? h("div", { class: "stack" }, areaField, airportField) : h("div", { class: "stack" }, airportField, areaField),
-    h("div", { class: "field" }, h("label", { for: "pickup" }, "Pickup time"), timeInput),
+    h("div", { class: "field" }, h("label", { for: "pickup" }, f.round ? "First pickup" : "Pickup time"), timeInput),
+    f.round ? h("div", { class: "field" }, h("label", { for: "back" }, backLabel), backInput) : null,
     PILOT ? h("div", { class: "field" }, h("label", { for: "vehicle" }, "Vehicle"),
       h("select", { id: "vehicle", onchange: e => { f.vehicle = e.target.value; redraw(); } },
         Object.keys(CAPACITY).map(v => h("option", { value: v, selected: v === f.vehicle },
@@ -671,9 +717,11 @@ function pastRow(r) {
 }
 
 async function renderTrips() {
-  const rides = (await api("/requests")).sort((a, b) => b.pickup_at.localeCompare(a.pickup_at));
-  const active = rides.filter(r => ACTIVE.includes(r.status));
-  const past = rides.filter(r => !ACTIVE.includes(r.status));
+  const rides = await api("/requests");
+  const byTime = (a, b) => new Date(a.pickup_at) - new Date(b.pickup_at);
+  // Upcoming: soonest first. Past: most recent first.
+  const active = rides.filter(r => ACTIVE.includes(r.status)).sort(byTime);
+  const past = rides.filter(r => !ACTIVE.includes(r.status)).sort(byTime).reverse();
   const parts = [h("h1", {}, "Your trips")];
   if (!active.length) {
     parts.push(h("div", { class: "empty" }, "No upcoming rides. ",
