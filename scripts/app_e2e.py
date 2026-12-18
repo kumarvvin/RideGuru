@@ -1179,6 +1179,28 @@ def driver_net(browser, log):
         log("phone shows the same empty-miles and net estimate")
 
 
+def public_rates(browser, log):
+    """The public rate card: reachable from booking, and its example matches what drivers are offered."""
+    with server(pilot=False) as base:
+        app = Screen(browser, base, "rates")
+        app.page.click("[data-rates]")
+        app.page.wait_for_selector("[data-example]")
+        check(app.page.url.endswith("/rates"), "opened from booking")
+        shown = app.page.inner_text("main")
+        for words in ("Drivers keep the whole fare", "Sedan", "Busy times", "Costs passed through at cost", "What drivers pay", "houston-sandbox-2026-12-v2"):
+            check(words in shown, "rates page shows " + words)
+        example = int(app.page.locator("[data-example]").get_attribute("data-example"))
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "rates-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": "2026-12-19T19:00:00+00:00" if datetime.now(timezone.utc) < datetime(2026, 12, 19, 18, tzinfo=timezone.utc)
+                  else (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        offered = demo_get(base, "driver-a", "/invitations")[0]["suggested_fare_cents"]
+        check(example == offered or abs(example - offered) <= example * 0.09, f"example {example} matches an invitation {offered}")
+        app.page.click('a[href="/costs"]')
+        app.page.wait_for_selector("[data-coverage]")
+        check(not app.errors, app.errors)
+        log(f"rate card example {example / 100:.2f}; invitation {offered / 100:.2f}")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1199,6 +1221,7 @@ JOURNEYS = {
     "rider_self_serve": rider_self_serve,
     "trip_link": trip_link,
     "driver_net": driver_net,
+    "public_rates": public_rates,
 }
 
 

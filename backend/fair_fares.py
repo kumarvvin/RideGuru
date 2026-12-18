@@ -10,7 +10,8 @@ from signed contracts.
 """
 from datetime import datetime
 
-from .pricing import VEHICLES, STOP_FEE, ceildiv, pct, peak
+from . import rate_cards
+from .pricing import ceildiv, pct, peak
 
 POLICY_VERSION = "rideguru-fair-fares-v1"
 RAISE_CAP_BPS = 3000  # a driver may ask up to 30% above the suggested fare
@@ -20,13 +21,15 @@ TRIP_INSURANCE_CENTS = 300
 
 
 def suggested_fare(ride):
-    """Rate-card fare in cents for a stored ride. Deterministic; never client supplied."""
-    v = VEHICLES[ride["vehicle"]]
-    metered = max(v.minimum, v.base + ceildiv(ride["distance_miles10"] * v.mile, 10) + ride["duration_min"] * v.minute)
+    """Rate-card fare in cents for a stored ride, from the card it was booked under. Never client supplied."""
+    card = rate_cards.for_ride(ride)
+    v = card["vehicles"][ride["vehicle"]]
+    metered = max(v["minimum_cents"], v["base_cents"] + ceildiv(ride["distance_miles10"] * v["per_mile_cents"], 10)
+                  + ride["duration_min"] * v["per_minute_cents"])
     when = ride["pickup_at"]
     pickup = datetime.fromisoformat(when) if isinstance(when, str) else when
     _, peak_bps = peak(pickup)
-    return metered + pct(metered, min(2000, peak_bps)) + STOP_FEE * len(ride.get("stops") or ())
+    return metered + pct(metered, min(card["peak_cap_percent"] * 100, peak_bps)) + card["stop_cents"] * len(ride.get("stops") or ())
 
 
 def max_fare(suggested):

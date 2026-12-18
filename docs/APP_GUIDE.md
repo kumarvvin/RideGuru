@@ -140,6 +140,15 @@ location (signed-in mode). It never shows the rider's name, exact addresses, the
 link stops working at drop-off or cancellation, when the rider stops sharing or makes a new link,
 or after 12 hours. Only a digest of the link's secret is stored.
 
+## How fares work (public rate card)
+
+Open http://127.0.0.1:8081/rates (or **How fares work** on the Book screen). It shows the rate card
+every suggested fare comes from: base, per mile, per minute and minimum per car type, the stop
+charge, busy-time additions (+8%, never more than +20%), the driver's raise cap, each pass-through
+cost, the driver subscription, and a worked example. Rate cards are versioned in
+`backend/rate_cards.py` with an effective date: each ride records the card in effect when it was
+booked and keeps it, offers record it too, and a new card is listed as coming before it applies.
+
 ## Where the money goes (public cost page)
 
 Open http://127.0.0.1:8081/costs (or **Where the money goes** in Account). No sign-in needed. It

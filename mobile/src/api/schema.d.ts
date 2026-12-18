@@ -849,6 +849,7 @@ export interface components {
             synthetic?: boolean;
             suggested_fare_cents?: number;
             driver_raise_cents?: number;
+            rate_card_version?: string;
             fare_policy_version?: string;
         } & {
             [key: string]: unknown;

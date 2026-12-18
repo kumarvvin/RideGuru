@@ -64,7 +64,7 @@ COMPONENTS = {
     "Pricing": obj({"driver_fare_cents": CENTS, "driver_payout_cents": CENTS, "total_cents": CENTS},
                    {"commission_cents": CENTS, "operating_fee_cents": CENTS, "insurance_cents": CENTS, "external_fee_cents": CENTS,
                     "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL,
-                    "suggested_fare_cents": CENTS, "driver_raise_cents": INT, "fare_policy_version": S}),
+                    "suggested_fare_cents": CENTS, "driver_raise_cents": INT, "rate_card_version": S, "fare_policy_version": S}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
     "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
     "Experience": obj(optional={

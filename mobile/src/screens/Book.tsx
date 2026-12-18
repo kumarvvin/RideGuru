@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Book an airport or city ride, one way or round trip, in one request (POST /itineraries).
 import React, { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, Linking } from "react-native";
 import { useApp } from "../app-context";
 import {
   AIRPORT_NAMES, DATA, STOP_NAMES, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, cityAreas, clock, count, estimate,
@@ -208,6 +208,7 @@ export function BookScreen() {
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
       <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
+      <Button kind="ghost" label="How fares work" onPress={() => Linking.openURL((conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "") + "/rates")} />
     </View>
   );
 }

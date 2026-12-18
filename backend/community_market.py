@@ -15,7 +15,7 @@ from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
 from . import itineraries
-from . import fair_fares, driver_economics
+from . import fair_fares, driver_economics, rate_cards
 from .subscriptions import DriverSubscriptions
 from .ledger import PublicLedger
 from .city_routes import ZONES, estimate
@@ -390,7 +390,8 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             raise Problem(409,f"You have {MAX_OPEN_PER_RIDER} rides open; cancel or finish one first")
         if len(self._requests)>=MAX_REQUESTS:
             raise Problem(409,"Synthetic demo capacity reached; reset synthetic database after stopping server")
-        ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True}
+        ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True,
+              "rate_card_version":rate_cards.current(self.clock())["version"]}
         self._requests[ride["id"]]=ride
         self._original_requests[ride["id"]]=deepcopy(requested)
         self._request_keys[(passenger,key)]=ride["id"]
@@ -475,7 +476,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
         oid=new_id()
         offer={"id":oid,"request":r["id"],"driver":driver,"invitation":iid,
                "status":"REVIEW_REQUIRED" if fare<REVIEW_UNDER else "OFFERED",
-               "pricing":breakdown(fare,r["airport"],suggested),"expires_at":i["expires_at"]}
+               "pricing":{**breakdown(fare,r["airport"],suggested),"rate_card_version":rate_cards.for_ride(r)["version"]},"expires_at":i["expires_at"]}
         self._offers[oid]=offer
         self._bid_keys[(driver,key)]=oid
         self._event("OFFER_CREATED",oid,driver)
@@ -1067,6 +1068,8 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             if path=="/public/ledger" and method=="GET":
                 self._refresh()
                 return 200,self.public_ledger()
+            if path=="/public/rates" and method=="GET":
+                return 200,rate_cards.public(self.clock())
             if path.startswith("/public/trip/") and method=="GET":
                 self._refresh()
                 return self.public_trip(path[len("/public/trip/"):])

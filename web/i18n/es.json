@@ -522,7 +522,8 @@
     "Car cost per mile (cents)": "Costo del auto por milla (centavos)",
     "Car cost saved": "Costo del auto guardado",
     "Used for net estimates on invitations: fuel, maintenance, insurance and wear.": "Se usa para estimar lo neto en las invitaciones: gasolina, mantenimiento, seguro y desgaste.",
-    "Car cost per mile": "Costo del auto por milla"
+    "Car cost per mile": "Costo del auto por milla",
+    "How fares work": "Cómo se calculan las tarifas"
   },
   "patterns": [
     [

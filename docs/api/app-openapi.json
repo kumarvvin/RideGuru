@@ -3874,6 +3874,9 @@
           "driver_raise_cents": {
             "type": "integer"
           },
+          "rate_card_version": {
+            "type": "string"
+          },
           "fare_policy_version": {
             "type": "string"
           }
