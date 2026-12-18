@@ -7,6 +7,7 @@ import { useAct, useApp, useLoad } from "../app-context";
 import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, money, niceName, routeText, when } from "../format";
 import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
+import { TripTracker } from "./Tracking";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -118,6 +119,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
         {ident ? <Chip>{VEHICLE_NAMES[ident.vehicle_class] ?? ident.vehicle_class} · plate {ident.sample_plate}</Chip> : null}
         {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
       </Row>
+      <TripTracker r={r} driver={false} />
       <Needs r={r} />
       <FlightBox r={r} plan={plan} />
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}

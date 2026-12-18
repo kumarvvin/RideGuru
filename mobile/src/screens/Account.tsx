@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Platform, View } from "react-native";
 import { Api, DEMO_IDENTITIES, type Connection, type Mode, type Session } from "../api/client";
 import { Banner, Button, Card, Choices, Field, H1, H2, Muted, Segmented } from "../ui";
+import { setStreetMap, streetMapOn } from "../geo";
 
 export function defaultBaseUrl() {
   // On the web the app is served by the RideGuru server itself; on a phone, type the computer's address.
@@ -16,6 +17,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
   const [password, setPassword] = useState("");
   const [creating, setCreating] = useState<"rider" | "driver" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [street, setStreet] = useState(streetMapOn());
 
   const setMode = (mode: Mode) => onChange({ ...conn, mode, baseUrl, session: null });
 
@@ -46,6 +48,12 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
         <Muted small>Demo server: port 8081. Signed-in server: port 8082. See mobile/README.md.</Muted>
         <Segmented label="Mode" value={conn.mode} onChange={setMode}
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
+      </Card>
+      <Card>
+        <H2>Street map</H2>
+        <Segmented label="Street map" value={street ? "on" : "off"} onChange={(v) => { setStreetMap(v === "on"); setStreet(v === "on"); }}
+          options={[["off", "Off"], ["on", "On"]]} />
+        <Muted small>Loads map pictures from OpenStreetMap, which then sees the area of your trips.</Muted>
       </Card>
       {conn.mode === "demo" ? (
         <Card>

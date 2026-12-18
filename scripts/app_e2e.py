@@ -803,6 +803,80 @@ def ride_now(browser, log):
         log("ride now from both apps: pickup in ~10 minutes, drivers invited immediately")
 
 
+def online_driver(base, token, reviewer, key):
+    """Approve a driver who has submitted test documents, then put them online."""
+    queued = next(q for q in api(base, "/onboarding-queue", token=reviewer) if q["status"] == "PENDING")
+    api(base, f"/onboarding/{queued['driver_id']}/decision", {"request_id": key + "-approve", "expected_version": queued["version"],
+        "decision": "APPROVE", "reason": "SYNTHETIC_DOCUMENT_CHECKED"}, reviewer)
+    avail = bearer_call(base, token, "/availability")
+    bearer_call(base, token, "/availability", {"request_id": key + "-online", "expected_version": avail["version"], "available": True,
+                "until": (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat()})
+
+
+def assigned_ride(base, rider_token, driver_token, key, origin, destination):
+    """Book, offer the suggested fare and pay through the API: an assigned ride in 30 minutes."""
+    pickup = datetime.now(timezone.utc) + timedelta(minutes=30)
+    ride = bearer_call(base, rider_token, "/itineraries", {"request_id": key + "-book", "origin_id": origin, "destination_id": destination,
+                       "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+    invite = bearer_call(base, driver_token, "/invitations")[0]  # invitations never name the ride
+    bearer_call(base, driver_token, f"/invitations/{invite['invitation_id']}/bid", {"request_id": key + "-bid", "driver_fare_cents": invite["suggested_fare_cents"]})
+    offer = bearer_call(base, rider_token, f"/requests/{ride}/offers")[0]
+    bearer_call(base, rider_token, f"/requests/{ride}/checkout", {"request_id": key + "-pay", "offer_id": offer["offer_id"], "scenario": "APPROVE_TEST"})
+    return ride
+
+
+def live_tracking(browser, log):
+    """Signed in: a driver shares live location (test route); the rider sees the car move and an arrival estimate. Both apps, both roles."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        reviewer = api(base, "/auth/login", {"username": REVIEWER[0], "password": REVIEWER[1]})["token"]
+        web_driver, phone_rider = Screen(browser, base, "web-driver"), Phone(browser, url, "phone-rider")
+        web_driver.sign_up("live-web-driver", driver=True)
+        web_driver.tap("Submit test documents")
+        web_token = lambda screen: screen.page.evaluate("JSON.parse(sessionStorage.getItem('rg.session')).token")
+        online_driver(base, web_token(web_driver), reviewer, "live-1")
+        phone_sign_up(phone_rider, "live-phone-rider")
+        assigned_ride(base, phone_token(phone_rider), web_token(web_driver), "live-1", "v1-katy-0", "v1-iah-0")
+
+        web_driver.tab("Rides")
+        web_driver.tap("Share live location (test route)")
+        check("Sharing your live location" in web_driver.toast(), "web driver sharing: " + web_driver.toast())
+        web_driver.tap("Start driving to pickup")
+        time.sleep(6)
+        check(web_driver.page.locator("[data-car]").count() == 1, "web driver sees their own car on the map")
+        phone_rider.tab("Trips")
+        time.sleep(6)
+        first = phone_rider.page.get_by_test_id("trip-eta").inner_text()
+        check(re.search(r"About \d+ min to your pickup · [\d.]+ mi", first), "phone rider sees an estimate: " + first)
+        check(phone_rider.page.get_by_test_id("map-car").count() == 1, "phone rider sees the car on the map")
+        time.sleep(12)
+        later = phone_rider.page.get_by_test_id("trip-eta").inner_text()
+        miles_of = lambda t: float(re.search(r"([\d.]+) mi\b", t).group(1))
+        check(miles_of(later) < miles_of(first), f"car got closer: {first!r} -> {later!r}")
+        web_driver.tap("Stop sharing live location")
+        time.sleep(6)
+        check("isn't sharing" in phone_rider.page.get_by_test_id("trip-eta").inner_text(), "rider sees sharing stopped")
+        log("web driver shared live location; phone rider saw the car approach")
+
+        phone_driver, web_rider = Phone(browser, url, "phone-driver"), Screen(browser, base, "web-rider")
+        phone_sign_up(phone_driver, "live-phone-driver", driver=True)
+        phone_driver.tab("Today")
+        phone_driver.tap("Submit test documents")
+        online_driver(base, phone_token(phone_driver), reviewer, "live-2")
+        web_rider.sign_up("live-web-rider")
+        assigned_ride(base, web_token(web_rider), phone_token(phone_driver), "live-2", "v1-downtown-0", "v1-hou-0")
+        phone_driver.tab("Rides")
+        phone_driver.tap("Share live location (test route)")
+        phone_driver.tap("Start driving to pickup")
+        check(phone_driver.page.get_by_test_id("map-car").count() >= 1, "phone driver sees their own car")
+        web_rider.tab("Trips")
+        time.sleep(7)
+        eta = web_rider.page.locator("[data-eta]")
+        check(eta.count() == 1 and re.search(r"About \d+ min to your pickup", eta.inner_text()), "web rider sees an estimate: " + web_rider.text()[:300])
+        check(web_rider.page.locator("[data-car]").count() == 1, "web rider sees the car on the map")
+        check(not (web_driver.errors + phone_rider.errors + phone_driver.errors + web_rider.errors), "page errors")
+        log("phone driver shared live location; web rider saw the car and estimate")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -815,6 +889,7 @@ JOURNEYS = {
     "mobile_ride_back": mobile_ride_back,
     "fair_fare_steps": fair_fare_steps,
     "ride_now": ride_now,
+    "live_tracking": live_tracking,
 }
 
 

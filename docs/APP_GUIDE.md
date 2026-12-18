@@ -82,8 +82,9 @@ affects an assigned ride, the driver confirms the new time (or releases the ride
 
 - **Phones:** both servers only accept connections from the same computer. Testing on a phone
   needs a test server the owner chooses (see issue #50).
-- **Maps:** the route is a sketch from the area coordinates, not a street map. Drivers tap
-  through to Google Maps or Apple Maps for directions.
+- **Maps:** the route line is modeled from area centers, not road geometry, and the arrival
+  estimate isn't live traffic. Drivers tap through to Google Maps or Apple Maps for directions.
+  Live location works in signed-in mode only, while the app is open (no background tracking).
 - **Messaging:** there is no in-app chat, and a driver can't withdraw an offer yet.
 
 ## Resetting test data
@@ -92,15 +93,30 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 (signed-in mode).
 
 
-## Trip location in the signed-in local pilot
+## Trip map and live location (signed-in mode)
 
-Open the same confirmed trip on the rider and driver screens in separate browser profiles. Tap **Share sample pickup point** on either screen. The other participant sees a green marker on the route sketch, its age and reported accuracy. Samples use the pickup area's center. The sketch is schematic and cannot guide street navigation.
+Every assigned trip shows a map of the route. Open the same confirmed trip as the rider and the
+driver in separate browser profiles (or one in `/app` and one in the phone app).
 
-Each tap shares one point for up to 30 seconds. **Stop sharing** clears it on the server. The other screen removes the point on its next refresh, normally within five seconds, or when its freshness timer expires. A serious safety report or driver restriction clears sharing. An assignment change requires fresh consent. Reviewers cannot read points.
+- **Driver:** Rides → **Share live location (test route)**. While the app is open, it sends a
+  position every 3 seconds. In test mode the position comes from a simulator: the car starts about
+  2.5 miles from the pickup, drives to it over about 4 minutes after **Start driving to pickup**,
+  waits there after **I've arrived**, then follows the route during the trip. **Stop sharing live
+  location** ends it at once. With the operator's device GPS switch on, **Share this phone's
+  location** uses the phone's GPS instead, only while the screen is open.
+- **Rider:** Trips shows the car on the map with a rough estimate, for example "About 6 min to your
+  pickup · 2.9 mi". The estimate uses straight-line distance × 1.3 at 28 mph; it isn't live
+  traffic. Riders can share one pickup point for up to 30 seconds with **Share sample pickup point**.
 
-Device testing requires the operator's existing GPS switch, browser permission and confirmation for each point. Use only with consenting testers while parked. The app never starts a background location watch. A single point replaces earlier sharing for that trip and account, including a longer test session in the console.
+Sharing needs the person's consent each trip and expires after 30 minutes. A point older than 30
+seconds disappears. A serious safety report, driver restriction or pickup change clears sharing.
+Reviewers cannot read points. Location stays in the server's memory only and disappears on restart;
+only the event, actor, trip and time enter the audit trail.
 
-The pilot uses one server process. Location stays in memory and disappears on restart. Only the event, actor, trip and time enter the audit trail. This feature has no external location provider or production tracking infrastructure.
+**Street map:** maps show a plain background by default. Turn on **Street map** in Account to load
+OpenStreetMap streets underneath. It's off by default because each map picture request tells
+OpenStreetMap the area of your trip. The route line is a modeled curve between area centers, not
+turn-by-turn directions.
 
 ## Driver schedule and replacement
 

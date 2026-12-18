@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Trip map and live location (signed-in mode). Drivers can share a live position
+// while the app is open; riders see the car and a rough arrival estimate, and can
+// share one pickup point. Test mode uses a simulator that follows the trip.
+import React, { useState } from "react";
+import { Image, Text, View, type LayoutChangeEvent } from "react-native";
+import type { Api, Ride } from "../api/client";
+import type { components } from "../api/schema";
+import { useApp, useLoad } from "../app-context";
+import { ends, isAirport } from "../format";
+import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, routeAt, streetMapOn, type LatLon } from "../geo";
+import { Button, C, Muted } from "../ui";
+
+type LocationView = components["schemas"]["LocationView"];
+type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null };
+
+const H = 190;
+
+/** The trip on a map: OpenStreetMap streets when turned on, otherwise a plain background. */
+export function TripMap({ from, to, marks = {} }: { from: string; to: string; marks?: Marks }) {
+  const [W, setW] = useState(340);
+  const onLayout = (e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width) || 340);
+  const A = POINTS[from], B = POINTS[to];
+  if (!A || !B) return null;
+  const pad = 30;
+  const pts = [A, B, marks.car, marks.person].filter(Boolean) as LatLon[];
+  let z = 13;
+  let box = [0, 0, 0, 0];
+  for (; z > 7; z--) {
+    const xy = pts.map((p) => mercator(p, z));
+    box = [Math.min(...xy.map((p) => p[0])), Math.min(...xy.map((p) => p[1])), Math.max(...xy.map((p) => p[0])), Math.max(...xy.map((p) => p[1]))];
+    if (box[2] - box[0] <= W - 2 * pad && box[3] - box[1] <= H - 2 * pad) break;
+  }
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  const xy = (p: LatLon): [number, number] => { const m = mercator(p, z); return [m[0] - cx + W / 2, m[1] - cy + H / 2]; };
+  const tiles: { key: string; uri: string; left: number; top: number }[] = [];
+  const street = streetMapOn();
+  if (street) {
+    const n = 2 ** z;
+    for (let tx = Math.floor((cx - W / 2) / 256); tx <= Math.floor((cx + W / 2) / 256); tx++) {
+      for (let ty = Math.floor((cy - H / 2) / 256); ty <= Math.floor((cy + H / 2) / 256); ty++) {
+        if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+        tiles.push({ key: `${z}/${tx}/${ty}`, uri: TILE_URL.replace("{z}", String(z)).replace("{x}", String(tx)).replace("{y}", String(ty)),
+          left: tx * 256 - cx + W / 2, top: ty * 256 - cy + H / 2 });
+      }
+    }
+  }
+  // The route as closely spaced dots, so no drawing library is needed.
+  const a = xy(A), b = xy(B);
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.15;
+  const steps = Math.max(12, Math.round(length / 4));
+  const dots = Array.from({ length: steps + 1 }, (_, i) => xy(routeAt(A, B, i / steps)));
+  const approach: [number, number][] = [];
+  if (marks.car && marks.carTo) {
+    const p = xy(marks.car), q = xy(marks.carTo);
+    const k = Math.max(2, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 9));
+    for (let i = 0; i <= k; i++) approach.push([p[0] + ((q[0] - p[0]) * i) / k, p[1] + ((q[1] - p[1]) * i) / k]);
+  }
+  const dot = (p: [number, number], size: number, color: string, key: string) => (
+    <View key={key} style={{ position: "absolute", left: p[0] - size / 2, top: p[1] - size / 2, width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />
+  );
+  const end = (p: [number, number], area: string, start: boolean) => isAirport(area)
+    ? <View style={{ position: "absolute", left: p[0] - 9, top: p[1] - 9, width: 18, height: 18, borderRadius: 4, backgroundColor: C.accent, borderWidth: 2.5, borderColor: C.ink }} />
+    : <View style={{ position: "absolute", left: p[0] - 9, top: p[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: start ? C.ink : C.white, borderWidth: 3, borderColor: start ? C.white : C.ink }} />;
+  const label = (p: [number, number], text: string) => (
+    <Text style={{ position: "absolute", left: Math.min(Math.max(p[0], 44), W - 44) - 60, width: 120, top: p[1] > H - 34 ? p[1] - 28 : p[1] + 12,
+      textAlign: "center", fontSize: 12, fontWeight: "700", color: C.ink, textShadowColor: C.white, textShadowRadius: 3 }}>{text}</Text>
+  );
+  const car = marks.car ? xy(marks.car) : null;
+  const person = marks.person ? xy(marks.person) : null;
+  return (
+    <View onLayout={onLayout} accessibilityRole="image" accessibilityLabel={`Map from ${from} to ${to}`}
+      style={{ height: H, borderRadius: 12, overflow: "hidden", backgroundColor: "#e4eaf3" }}>
+      {tiles.map((t) => <Image key={t.key} source={{ uri: t.uri }} style={{ position: "absolute", left: t.left, top: t.top, width: 256, height: 256, opacity: 0.85 }} />)}
+      {dots.map((p, i) => dot(p, 9, C.white, "w" + i))}
+      {dots.map((p, i) => dot(p, 5, "#2457c5", "r" + i))}
+      {approach.map((p, i) => dot(p, 4, "#007761", "a" + i))}
+      {end(a, from, true)}
+      {end(b, to, false)}
+      {label(a, from)}
+      {label(b, to)}
+      {person ? dot(person, 12, "#7a3cc3", "person") : null}
+      {car ? <View testID="map-car" style={{ position: "absolute", left: car[0] - 9, top: car[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: "#007761", borderWidth: 2.5, borderColor: C.white }} /> : null}
+      {street ? <Text style={{ position: "absolute", right: 4, bottom: 2, fontSize: 8, color: C.ink }}>© OpenStreetMap contributors</Text> : null}
+    </View>
+  );
+}
+
+// ---------- Live sharing engine (driver) ----------
+
+type Share = { since: number; ride: Ride; api: Api; pos?: LatLon; busy?: boolean; error?: string | null };
+const shares = new Map<string, Share>();
+let pump: ReturnType<typeof setInterval> | null = null;
+
+function simulated(s: Share): LatLon {
+  const r = s.ride as Ride & { started_at?: string; driver_stage_at?: string };
+  const [from, to] = ends(r);
+  const a = POINTS[from], b = POINTS[to];
+  const now = Date.now();
+  const clamp = (f: number) => Math.min(1, Math.max(0, f));
+  if (r.status === "IN_PROGRESS") {
+    const t0 = Date.parse(r.started_at ?? "") || s.since;
+    return routeAt(a, b, clamp((now - t0) / (Math.max(5, r.duration_min ?? 30) * 60000)));
+  }
+  if (r.driver_stage === "ARRIVED") return a;
+  const start = approachStart(a);
+  if (r.driver_stage === "EN_ROUTE") {
+    const f = clamp((now - (Date.parse(r.driver_stage_at ?? "") || s.since)) / APPROACH_MS);
+    return [start[0] + (a[0] - start[0]) * f, start[1] + (a[1] - start[1]) * f];
+  }
+  return start;
+}
+
+async function pushShares() {
+  for (const [id, s] of shares) {
+    if (s.busy) continue;
+    if (!["ASSIGNED", "IN_PROGRESS"].includes(s.ride.status)) { shares.delete(id); continue; }
+    const p = simulated(s);
+    s.busy = true;
+    try {
+      await s.api.post("/requests/{id}/location", { lat: p[0], lon: p[1], accuracy_m: 15, observed_at: new Date().toISOString(), source: "SIMULATOR" }, { id });
+      s.pos = p;
+      s.error = null;
+    } catch (e) {
+      s.error = (e as Error).message;
+      if (/confirmed assignment|Opt in|safety review/.test(s.error)) shares.delete(id);
+    } finally {
+      s.busy = false;
+    }
+  }
+  if (!shares.size && pump) { clearInterval(pump); pump = null; }
+}
+
+async function startShare(api: Api, r: Ride) {
+  await api.post("/requests/{id}/location-consent", { share: true }, { id: r.id });
+  shares.set(r.id, { since: Date.now(), ride: r, api });
+  if (!pump) pump = setInterval(pushShares, 3000);
+  await pushShares();
+}
+
+async function stopShare(api: Api, r: Ride) {
+  shares.delete(r.id);
+  await api.post("/requests/{id}/location-consent", { share: false }, { id: r.id });
+}
+
+// ---------- The map card on a live trip ----------
+
+/** Map plus live location for an assigned or in-progress trip. */
+export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
+  const { api, conn, toast, refresh } = useApp();
+  const [from, to] = ends(r);
+  const extra = r as Ride & { safety_review_required?: boolean };
+  const tracking = conn.mode === "pilot" && ["ASSIGNED", "IN_PROGRESS"].includes(r.status) && !r.pickup_change_pending && !extra.safety_review_required;
+  const { data, error } = useLoad(() => (tracking ? api.get<LocationView>("/requests/{id}/location", r.id) : Promise.resolve(null)), [tracking, r.id]);
+  const share = driver ? shares.get(r.id) : undefined;
+  if (share) { share.ride = r; share.api = api; }
+  const A = POINTS[from], B = POINTS[to];
+  const peer = data?.peer_location && data.fresh_for_ms > 0 ? ([data.peer_location.lat, data.peer_location.lon] as LatLon) : null;
+  const car = driver ? share?.pos ?? null : peer;
+  const marks: Marks = { car, person: driver ? peer : null, carTo: car && r.status !== "IN_PROGRESS" && r.driver_stage !== "ARRIVED" ? A : null };
+  if (!tracking) return <TripMap from={from} to={to} />;
+  const run = (fn: () => Promise<unknown>, done: string) => async () => {
+    try { await fn(); toast(done); } catch (e) { toast((e as Error).message, true); } finally { refresh(); }
+  };
+  let status: string;
+  if (!driver && peer && A && B) {
+    const est = estimateTo(peer, r.status === "IN_PROGRESS" ? B : A);
+    status = est.miles < 0.3 ? (r.status === "IN_PROGRESS" ? "Almost at " + to : "Your driver is at the pickup")
+      : `About ${est.minutes} min to ${r.status === "IN_PROGRESS" ? to : "your pickup"} · ${est.miles.toFixed(1)} mi`;
+    status += ` · updated ${data?.peer_age_seconds ?? 0}s ago${data?.peer_location?.source === "SIMULATOR" ? " · test route" : ""}`;
+  } else if (peer) {
+    status = `Rider shared a point ${data?.peer_age_seconds ?? 0}s ago`;
+  } else {
+    status = (driver ? "Rider" : "Driver") + (data?.peer_status === "NOT_SHARED" ? " isn't sharing location" : " · no recent location");
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <TripMap from={from} to={to} marks={marks} />
+      <Text testID="trip-eta" style={{ fontWeight: "700", color: peer ? "#007761" : C.ink }}>{status}</Text>
+      {error ? <Muted small>Location unavailable · {error}</Muted> : null}
+      {driver ? (
+        share ? (
+          <>
+            <Muted small>Your rider sees your test route position while this app is open.{share.error ? " Last update failed: " + share.error : ""}</Muted>
+            <Button kind="ghost" label="Stop sharing live location" onPress={run(() => stopShare(api, r), "Live location stopped")} />
+          </>
+        ) : (
+          <Button kind="ghost" label="Share live location (test route)" onPress={run(() => startShare(api, r), "Sharing your live location with your rider")} />
+        )
+      ) : data?.sharing ? (
+        <Button kind="ghost" label="Stop sharing" onPress={run(() => api.post("/requests/{id}/location-consent", { share: false }, { id: r.id }), "Sharing stopped")} />
+      ) : A ? (
+        <Button kind="ghost" label="Share sample pickup point" onPress={run(() => api.post("/requests/{id}/location-snapshot", {
+          expected_version: r.version, share: true, lat: A[0], lon: A[1], accuracy_m: 25, observed_at: new Date().toISOString(), source: "SIMULATOR",
+        }, { id: r.id }), "Point shared for up to 30 seconds")} />
+      ) : null}
+    </View>
+  );
+}
