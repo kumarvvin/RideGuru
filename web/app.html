@@ -173,6 +173,9 @@ nav.tabs button[aria-current="page"] { color: var(--ink); font-weight: 800; }
 {"IAH":{"Katy":[450,60],"West Houston":[330,45],"Cypress":[310,45],"Sugar Land":[440,60],"Downtown":[220,35],"Clear Lake":[430,55],"League City":[490,65],"Texas City":[610,80],"Galveston":[710,90]},
  "HOU":{"Katy":[410,60],"West Houston":[300,45],"Cypress":[460,65],"Sugar Land":[280,40],"Downtown":[110,25],"Galveston":[420,55]}}
 </script>
+<script type="application/json" id="capacity-data">
+{"SEDAN":[4,4,3,2],"COMFORT":[5,5,4,4],"XL":[6,6,6,5,4,4],"SUV":[8,8,8,7,6,6],"PREMIUM":[4,4,3,3]}
+</script>
 <script type="application/json" id="points-data">
 {"IAH":[29.9902,-95.3368],"HOU":[29.6454,-95.2789],
  "Katy":[29.7858,-95.8244],"West Houston":[29.76,-95.62],
@@ -189,8 +192,9 @@ nav.tabs button[aria-current="page"] { color: var(--ink); font-weight: 800; }
 const ROUTES = JSON.parse(document.getElementById("routes-data").textContent);
 const POINTS = JSON.parse(document.getElementById("points-data").textContent);
 const AIRPORT_NAMES = { IAH: "Bush Intercontinental", HOU: "Hobby" };
-// Seats -> most bags for a sedan (backend/community_experience.py CAPACITY).
-const SEDAN_BAGS = [4, 4, 3, 2];
+// Vehicle -> most bags for 1, 2, 3... riders (backend/community_experience.py CAPACITY).
+const CAPACITY = JSON.parse(document.getElementById("capacity-data").textContent);
+const VEHICLE_NAMES = { SEDAN: "Sedan", COMFORT: "Comfort", XL: "XL", SUV: "SUV", PREMIUM: "Premium" };
 const RELEASE_REASONS = [
   ["SCHEDULE_CONFLICT", "Schedule conflict"],
   ["VEHICLE_ISSUE", "Vehicle problem"],
@@ -239,6 +243,10 @@ function money(cents) {
   return "$" + (cents / 100).toFixed(2);
 }
 
+function friendly(code) {
+  return String(code).replaceAll("_", " ").toLowerCase();
+}
+
 function count(n, word) {
   return n + " " + (n === 1 ? word : word + "s");
 }
@@ -281,16 +289,64 @@ function toast(message, isError) {
 
 // ---------- Identity (test mode) and API ----------
 
+// pilot_local.py serves this page with data-pilot="true": real test accounts.
+// community_local.py serves it without: switchable demo identities.
+const PILOT = document.body.dataset.pilot === "true";
+
+// The sign-in token lives only for this browser tab (sessionStorage).
+function loadSession() {
+  try {
+    return JSON.parse(sessionStorage.getItem("rg.session") || "null");
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveSession(session) {
+  try {
+    if (session) sessionStorage.setItem("rg.session", JSON.stringify(session));
+    else sessionStorage.removeItem("rg.session");
+  } catch (e) {
+    // Private browsing can block storage; the session then lasts until reload.
+  }
+}
+
 const state = {
   actor: store("rg.actor") || "rider-a",
+  session: PILOT ? loadSession() : null,
+  auth: null,
   tab: null,
   pins: {},
   sentOffers: {},
   form: null,
 };
 
+function me() {
+  if (!PILOT) return state.actor;
+  return state.session ? state.session.account.id : "";
+}
+
+function myName() {
+  if (!PILOT) return niceName(state.actor);
+  return state.session ? state.session.account.username : "Sign in";
+}
+
 function role() {
-  return state.actor.startsWith("driver") ? "driver" : "rider";
+  if (!PILOT) return state.actor.startsWith("driver") ? "driver" : "rider";
+  const r = state.session && state.session.account.role;
+  if (r === "driver") return "driver";
+  if (r === "reviewer") return "reviewer";
+  return "rider";
+}
+
+function signOutLocal() {
+  state.session = null;
+  saveSession(null);
+  state.tab = null;
+  state.pins = {};
+  state.sentOffers = {};
+  state.form = null;
+  pendingKeys.clear();
 }
 
 function newId() {
@@ -310,8 +366,10 @@ function keyFor(action) {
 async function api(path, body, action) {
   const options = {
     method: body ? "POST" : "GET",
-    headers: { "X-Demo-Actor": state.actor, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
   };
+  if (!PILOT) options.headers["X-Demo-Actor"] = state.actor;
+  else if (state.session) options.headers.Authorization = "Bearer " + state.session.token;
   if (body) {
     const payload = action ? { request_id: keyFor(action), ...body } : body;
     options.body = JSON.stringify(payload);
@@ -324,6 +382,10 @@ async function api(path, body, action) {
   }
   const data = await res.json().catch(() => ({}));
   if (action && res.status < 500) pendingKeys.delete(action);
+  if (res.status === 401 && PILOT && state.session) {
+    signOutLocal();
+    throw new Error("Your session ended. Please sign in again.");
+  }
   if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
   return data;
 }
@@ -411,7 +473,7 @@ function defaultPickup() {
 
 function bookForm() {
   if (!state.form) {
-    state.form = { direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", pickup: defaultPickup(), seats: 1, bags: 1 };
+    state.form = { direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", pickup: defaultPickup(), seats: 1, bags: 1, vehicle: "SEDAN" };
   }
   return state.form;
 }
@@ -419,7 +481,9 @@ function bookForm() {
 function renderBook() {
   const f = bookForm();
   if (!ROUTES[f.airport][f.zone]) f.zone = "Katy";
-  const maxBags = SEDAN_BAGS[f.seats - 1];
+  const capacity = CAPACITY[f.vehicle];
+  if (f.seats > capacity.length) f.seats = capacity.length;
+  const maxBags = capacity[f.seats - 1];
   if (f.bags > maxBags) f.bags = maxBags;
   const est = ROUTES[f.airport][f.zone];
   const toAirport = f.direction === "TO_AIRPORT";
@@ -451,7 +515,7 @@ function renderBook() {
     if (!(at > new Date())) throw new Error("Choose a pickup time in the future.");
     const ride = await api("/requests", {
       airport: f.airport, zone: f.zone, direction: f.direction,
-      pickup_at: at.toISOString(), vehicle: "SEDAN", seats: f.seats, bags: f.bags,
+      pickup_at: at.toISOString(), vehicle: f.vehicle, seats: f.seats, bags: f.bags,
     }, "book:" + JSON.stringify(f));
     state.form = null;
     state.tab = "trips";
@@ -463,11 +527,15 @@ function renderBook() {
     sketch(f.zone, f.airport, toAirport),
     h("div", { class: "row" },
       h("span", { class: "muted" }, "About " + miles(est[0]) + " · " + est[1] + " min drive"),
-      h("span", { class: "chip" }, "Sedan")),
+      h("span", { class: "chip" }, VEHICLE_NAMES[f.vehicle])),
     seg,
     toAirport ? h("div", { class: "stack" }, areaField, airportField) : h("div", { class: "stack" }, airportField, areaField),
     h("div", { class: "field" }, h("label", { for: "pickup" }, "Pickup time"), timeInput),
-    h("div", { class: "grid2" }, stepper("rider", "seats", 1, 4), stepper("bag", "bags", 0, maxBags)),
+    PILOT ? h("div", { class: "field" }, h("label", { for: "vehicle" }, "Vehicle"),
+      h("select", { id: "vehicle", onchange: e => { f.vehicle = e.target.value; redraw(); } },
+        Object.keys(CAPACITY).map(v => h("option", { value: v, selected: v === f.vehicle },
+          VEHICLE_NAMES[v] + " · up to " + CAPACITY[v].length + " riders")))) : null,
+    h("div", { class: "grid2" }, stepper("rider", "seats", 1, capacity.length), stepper("bag", "bags", 0, maxBags)),
     submit,
     h("p", { class: "muted small", style: "text-align:center" }, "Nearby drivers send private offers. You choose one. Nothing is charged in test mode."));
 }
@@ -533,8 +601,13 @@ async function offersCard(r) {
           h("div", { class: "stack", style: "align-items:flex-end" }, h("span", { class: "price" }, money(o.pricing.total_cents)), h("span", { class: "muted small" }, "total"))),
         best && offers.length > 1 ? h("div", { class: "chips" }, h("span", { class: "chip ok" }, "Lowest price")) : null,
         h("p", { class: "muted small" }, feeLine(o.pricing)),
-        btn("Accept for " + money(o.pricing.total_cents), best ? "btn" : "btn outline", async () => {
-          await api("/requests/" + r.id + "/accept", { offer_id: o.offer_id });
+        btn((PILOT ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents), best ? "btn" : "btn outline", async () => {
+          if (PILOT) {
+            // Simulated card authorisation; no real payment is taken.
+            await api("/requests/" + r.id + "/checkout", { offer_id: o.offer_id, scenario: "APPROVE_TEST" }, "checkout:" + r.id);
+          } else {
+            await api("/requests/" + r.id + "/accept", { offer_id: o.offer_id });
+          }
           toast("Ride confirmed with " + niceName(o.driver_label) + ".");
         })));
     }
@@ -628,7 +701,9 @@ async function availabilityCard() {
   }));
   return h("div", { class: "avail" },
     h("div", { class: "stack" }, h("b", {}, on ? "You're available" : "You're offline"),
-      h("span", { class: "muted small" }, on && a.until ? "Until " + when(a.until) : "Turn on to get ride invitations")),
+      h("span", { class: "muted small" }, on && a.until ? "Until " + when(a.until)
+        : a.eligibility_reasons && a.eligibility_reasons.length ? "Not eligible yet: " + a.eligibility_reasons.map(friendly).join(", ")
+        : "Turn on to get ride invitations")),
     toggle);
 }
 
@@ -791,16 +866,137 @@ async function renderRides() {
 async function renderEarnings() {
   const trips = (await api("/trip-history")).filter(t => t.status === "COMPLETED");
   const total = trips.reduce((s, t) => s + (t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0), 0);
-  return [
-    h("h1", {}, "Earnings"),
-    h("div", { class: "avail" },
+  const parts = [h("h1", {}, "Earnings")];
+  if (PILOT) {
+    const w = await api("/wallet");
+    parts.push(h("div", { class: "avail" },
+      h("div", { class: "stack" }, h("span", { class: "muted small" }, "Ready to pay out (test money)"), h("b", { style: "font-size:28px" }, money(w.available_cents))),
+      h("span", { class: "chip" }, count(trips.length, "trip"))),
+      h("div", { class: "grid2" },
+        h("div", { class: "stat" }, h("span", {}, "On hold"), h("b", {}, money(w.held_cents))),
+        h("div", { class: "stat" }, h("span", {}, "Paid out"), h("b", {}, money(w.simulated_paid_cents)))));
+  } else {
+    parts.push(h("div", { class: "avail" },
       h("div", { class: "stack" }, h("span", { class: "muted small" }, "Completed trips (test mode)"), h("b", { style: "font-size:28px" }, money(total))),
-      h("span", { class: "chip" }, trips.length + (trips.length === 1 ? " trip" : " trips"))),
-    trips.length ? h("div", { class: "stack", style: "gap:8px" }, trips.map(t => h("div", { class: "past" },
-      h("div", { class: "stack" }, h("b", {}, routeText(t)), h("span", { class: "muted small" }, when(t.completed_at || t.pickup_at))),
-      h("b", {}, money(t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0)))))
-      : h("div", { class: "empty" }, "Completed trips and what you earned appear here."),
+      h("span", { class: "chip" }, count(trips.length, "trip"))));
+  }
+  parts.push(trips.length ? h("div", { class: "stack", style: "gap:8px" }, trips.map(t => h("div", { class: "past" },
+    h("div", { class: "stack" }, h("b", {}, routeText(t)), h("span", { class: "muted small" }, when(t.completed_at || t.pickup_at))),
+    h("b", {}, money(t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0)))))
+    : h("div", { class: "empty" }, "Completed trips and what you earned appear here."));
+  return parts;
+}
+
+// ---------- Driver: onboarding (signed-in pilot only) ----------
+
+async function renderOnboarding(o) {
+  if (o.status === "PENDING") {
+    return [
+      h("h1", {}, "Almost ready to drive"),
+      h("div", { class: "card" },
+        h("div", { class: "banner info" }, "Your test documents are being reviewed. This page updates by itself."),
+        h("p", { class: "muted small" }, "Vehicle: " + VEHICLE_NAMES[o.vehicle || "SEDAN"] + " · submitted " + when(o.submitted_at)),
+        h("p", { class: "muted small" }, "A reviewer approves new drivers in the operations console.")),
+    ];
+  }
+  const f = state.onboardForm || (state.onboardForm = { vehicle: "SEDAN", child: 0, wheelchair: false });
+  const redraw = () => render();
+  const vehicle = h("select", { id: "ob-vehicle", onchange: e => { f.vehicle = e.target.value; if (!["XL", "SUV"].includes(f.vehicle)) f.wheelchair = false; redraw(); } },
+    Object.keys(CAPACITY).map(v => h("option", { value: v, selected: v === f.vehicle }, VEHICLE_NAMES[v])));
+  const wheelchairAllowed = ["XL", "SUV"].includes(f.vehicle);
+  const wheel = h("input", { id: "ob-wheel", type: "checkbox", checked: f.wheelchair, disabled: !wheelchairAllowed, onchange: e => { f.wheelchair = e.target.checked; } });
+  return [
+    h("h1", {}, "Set up your driver account"),
+    o.status === "REJECTED" ? h("div", { class: "banner warn" }, "Your last application wasn't approved (" + friendly(o.reason || "needs review") + "). You can submit again.") : null,
+    h("div", { class: "card" },
+      h("p", { class: "muted small" }, "This test version uses sample documents. Never upload or type real licence, insurance or ID details."),
+      h("div", { class: "field" }, h("label", { for: "ob-vehicle" }, "Your vehicle"), vehicle),
+      h("div", { class: "stepper" },
+        h("b", {}, count(f.child, "child seat")),
+        h("div", {},
+          h("button", { type: "button", "aria-label": "Fewer child seats", disabled: f.child <= 0, onclick: () => { f.child--; redraw(); } }, "−"),
+          h("button", { type: "button", "aria-label": "More child seats", disabled: f.child >= 2, onclick: () => { f.child++; redraw(); } }, "+"))),
+      h("label", { for: "ob-wheel", class: "row", style: "justify-content:flex-start;gap:10px;min-height:44px" }, wheel,
+        h("span", {}, wheelchairAllowed ? "Wheelchair accessible" : "Wheelchair accessible (XL or SUV only)")),
+      btn("Submit test documents", "btn big", async () => {
+        await api("/onboarding", {
+          fixture: "VALID_TEST_DOCUMENTS", vehicle: f.vehicle,
+          child_seats: f.child, wheelchair_accessible: wheelchairAllowed && f.wheelchair,
+        }, "onboard:" + (o.version || 0));
+        state.onboardForm = null;
+        toast("Submitted. You'll be able to drive once a reviewer approves.");
+      })),
   ];
+}
+
+// ---------- Sign in (signed-in pilot only) ----------
+
+function renderSignIn() {
+  tabs.replaceChildren();
+  const s = state.auth || (state.auth = { mode: "signin", role: "passenger", username: "" });
+  const creating = s.mode === "create";
+  const name = h("input", { id: "username", autocomplete: "username", required: true, minlength: 3, maxlength: 32,
+    value: s.username, oninput: e => { s.username = e.target.value; } });
+  const pass = h("input", { id: "password", type: "password", required: true, minlength: 12, maxlength: 128,
+    autocomplete: creating ? "new-password" : "current-password" });
+  const submit = h("button", { type: "submit", class: "btn big" }, creating ? "Create account" : "Sign in");
+  const form = h("form", { class: "card", novalidate: true },
+    creating ? h("div", { class: "seg", role: "group", "aria-label": "Account type" },
+      [["passenger", "I'm a rider"], ["driver", "I'm a driver"]].map(([r, label]) => h("button", {
+        type: "button", "aria-pressed": String(s.role === r), onclick: () => { s.role = r; render(); },
+      }, label))) : null,
+    h("div", { class: "field" }, h("label", { for: "username" }, "Username"), name),
+    h("div", { class: "field" }, h("label", { for: "password" }, creating ? "Password (12+ characters)" : "Password"), pass),
+    submit,
+    h("button", { type: "button", class: "link", onclick: () => { s.mode = creating ? "signin" : "create"; render(); } },
+      creating ? "I already have an account" : "Create a test account"));
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const username = name.value.trim();
+    const password = pass.value;
+    if (username.length < 3) return toast("Use a username of at least 3 characters.", true);
+    if (password.length < 12) return toast("Use a password of at least 12 characters.", true);
+    submit.disabled = true;
+    try {
+      if (creating) await api("/auth/register", { username, password, role: s.role });
+      const res = await api("/auth/login", { username, password });
+      state.session = { token: res.token, account: res.account };
+      saveSession(state.session);
+      state.auth = null;
+      state.tab = null;
+      toast("Signed in as " + res.account.username + ".");
+      render();
+    } catch (err) {
+      pass.value = "";
+      toast(err.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  view.replaceChildren(
+    h("h1", {}, creating ? "Create a test account" : "Sign in to RideGuru"),
+    h("div", { class: "banner warn" }, "Test version. Use an invented username and a password you don't use anywhere else."),
+    form);
+}
+
+async function signOut() {
+  try {
+    await api("/auth/logout", {});
+  } catch (e) {
+    // Signing out locally still protects this device.
+  }
+  signOutLocal();
+  render();
+}
+
+function renderReviewer() {
+  tabs.replaceChildren();
+  view.replaceChildren(
+    h("h1", {}, "Reviewer account"),
+    h("div", { class: "card" },
+      h("p", {}, "Reviewers approve drivers and handle support in the operations console."),
+      h("a", { href: "/", class: "btn dark", style: "display:flex;align-items:center;justify-content:center;text-decoration:none" }, "Open the operations console"),
+      h("button", { type: "button", class: "btn ghost", onclick: signOut }, "Sign out")));
 }
 
 // ---------- Shell ----------
@@ -811,46 +1007,61 @@ const TABS = {
 };
 
 function openAccount() {
+  if (PILOT) {
+    if (!state.session) return;
+    state.tab = role() === "rider" ? "account" : state.tab;
+    if (role() === "rider") return render();
+  }
   const close = () => bg.remove();
   const bg = h("div", { class: "sheet-bg", onclick: e => { if (e.target === bg) close(); } });
-  const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "acct-title" },
-    h("h2", { id: "acct-title" }, "Test mode"),
-    h("p", { class: "muted small" }, "Switch between test riders and drivers to try both sides of a ride. Data is synthetic."),
-    IDENTITIES.map(([id, name, kind]) => h("button", {
-      type: "button", class: "choice", "aria-pressed": String(state.actor === id),
-      onclick: () => {
-        state.actor = id;
-        store("rg.actor", id);
-        toastBox.hidden = true;
-        state.tab = null;
-        close();
-        render();
-      },
-    }, name + (kind === "driver" ? " (driver app)" : " (rider app)"))),
-    h("a", { href: "/", class: "link", style: "text-align:center;text-decoration:none;padding:12px" }, "Open the operations console"),
-    h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"));
+  const sheet = PILOT
+    ? h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "acct-title" },
+      h("h2", { id: "acct-title" }, myName()),
+      h("p", { class: "muted small" }, "Signed in as a test driver."),
+      h("button", { type: "button", class: "btn ghost", onclick: () => { close(); signOut(); } }, "Sign out"),
+      h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"))
+    : h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "acct-title" },
+      h("h2", { id: "acct-title" }, "Test mode"),
+      h("p", { class: "muted small" }, "Switch between test riders and drivers to try both sides of a ride. Data is synthetic."),
+      IDENTITIES.map(([id, name, kind]) => h("button", {
+        type: "button", class: "choice", "aria-pressed": String(state.actor === id),
+        onclick: () => {
+          state.actor = id;
+          store("rg.actor", id);
+          toastBox.hidden = true;
+          state.tab = null;
+          close();
+          render();
+        },
+      }, name + (kind === "driver" ? " (driver app)" : " (rider app)"))),
+      h("a", { href: "/", class: "link", style: "text-align:center;text-decoration:none;padding:12px" }, "Open the operations console"),
+      h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"));
   bg.append(sheet);
   document.body.append(bg);
-  sheet.querySelector("button[aria-pressed='true']").focus();
+  (sheet.querySelector("button[aria-pressed='true']") || sheet.querySelector("button")).focus();
 }
 
 function renderAccount() {
   view.replaceChildren(
     h("h1", {}, "Account"),
     h("div", { class: "card" },
-      h("div", { class: "who" }, h("div", { class: "face", "aria-hidden": "true" }, initials(state.actor)),
-        h("div", { class: "stack" }, h("b", {}, niceName(state.actor)), h("span", { class: "muted small" }, "Test rider account"))),
-      h("button", { type: "button", class: "btn ghost", onclick: openAccount }, "Switch test account")),
+      h("div", { class: "who" }, h("div", { class: "face", "aria-hidden": "true" }, initials(PILOT ? myName() : state.actor)),
+        h("div", { class: "stack" }, h("b", {}, myName()), h("span", { class: "muted small" }, PILOT ? "Test rider account" : "Demo rider"))),
+      PILOT
+        ? h("button", { type: "button", class: "btn ghost", onclick: signOut }, "Sign out")
+        : h("button", { type: "button", class: "btn ghost", onclick: openAccount }, "Switch test account")),
     h("p", { class: "muted small" }, "RideGuru test version. Rides, drivers and payments are simulated."));
 }
 
 let rendering = false;
 async function render() {
+  document.getElementById("who").textContent = myName();
+  if (PILOT && !state.session) return renderSignIn();
+  if (role() === "reviewer") return renderReviewer();
   const r = role();
   const list = TABS[r];
   if (!state.tab || !list.some(([k]) => k === state.tab)) state.tab = list[0][0];
   document.getElementById("brand").replaceChildren("Ride", h("span", {}, "Guru"), r === "driver" ? h("small", {}, "Driver") : "");
-  document.getElementById("who").textContent = niceName(state.actor);
   tabs.replaceChildren(...list.map(([k, label]) => h("button", {
     type: "button", "aria-current": state.tab === k ? "page" : null,
     onclick: () => { state.tab = k; render(); window.scrollTo(0, 0); },
@@ -860,19 +1071,27 @@ async function render() {
   if (rendering) return;
   rendering = true;
   const tab = state.tab;
-  const actor = state.actor;
+  const actor = me();
   try {
-    const fill = { trips: renderTrips, today: renderToday, rides: renderRides, earnings: renderEarnings }[tab];
-    const parts = await fill();
+    let parts;
+    const onboarding = PILOT && r === "driver" ? await api("/onboarding") : null;
+    if (onboarding && onboarding.status !== "APPROVED") {
+      tabs.replaceChildren();
+      parts = await renderOnboarding(onboarding);
+    } else {
+      const fill = { trips: renderTrips, today: renderToday, rides: renderRides, earnings: renderEarnings }[tab];
+      parts = await fill();
+    }
     // Drop a slow answer if the person switched tab or account meanwhile.
-    if (tab !== state.tab || actor !== state.actor) return;
+    if (tab !== state.tab || actor !== me()) return;
     const focused = document.activeElement && document.activeElement.id;
     const typed = {};
     for (const n of view.querySelectorAll("input[id]")) typed[n.id] = n.value;
-    view.replaceChildren(...parts);
+    view.replaceChildren(...parts.filter(Boolean));
     for (const n of view.querySelectorAll("input[id]")) if (typed[n.id]) n.value = typed[n.id];
     if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
   } catch (e) {
+    if (PILOT && !state.session) return render();
     view.replaceChildren(h("h1", {}, "Something went wrong"), h("div", { class: "banner warn" }, e.message),
       h("button", { type: "button", class: "btn ghost", onclick: render }, "Try again"));
   } finally {
@@ -886,6 +1105,9 @@ document.getElementById("who").addEventListener("click", openAccount);
 setInterval(() => {
   if (document.hidden) return;
   if (["book", "account"].includes(state.tab)) return;
+  if (PILOT && !state.session) return;
+  if (role() === "reviewer") return;
+  if (view.querySelector("#ob-vehicle")) return;
   const a = document.activeElement;
   if (a && view.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
   if (document.querySelector(".sheet-bg")) return;

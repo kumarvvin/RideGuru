@@ -39,10 +39,9 @@ class AppPageContent(unittest.TestCase):
         expected = {k: list(v) for k, v in POINTS.items()}
         self.assertEqual(embedded_json("points-data"), expected)
 
-    def test_sedan_bag_limits_match_backend(self):
-        match = re.search(r"const SEDAN_BAGS = \[([0-9, ]+)\];", PAGE)
-        bags = [int(x) for x in match.group(1).split(",")]
-        self.assertEqual(bags, list(CAPACITY["SEDAN"]))
+    def test_vehicle_capacity_matches_backend(self):
+        expected = {k: list(v) for k, v in CAPACITY.items()}
+        self.assertEqual(embedded_json("capacity-data"), expected)
 
     def test_release_reasons_match_backend(self):
         market = (ROOT / "backend" / "community_market.py").read_text(encoding="utf-8")
@@ -149,6 +148,74 @@ class AppPageServing(unittest.TestCase):
     def test_rejects_other_hosts(self):
         status, _, body = self.get("/app", host="evil.example")
         self.assertEqual(status, 403)
+        self.assertNotIn(b"<html", body)
+
+
+class PilotAppServing(unittest.TestCase):
+    """pilot_local.py serves the same page in signed-in mode."""
+
+    @classmethod
+    def setUpClass(cls):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            cls.port = s.getsockname()[1]
+        cls.temp = tempfile.TemporaryDirectory()
+        env = {
+            **os.environ,
+            "AERO_PILOT_PORT": str(cls.port),
+            "AERO_COMMUNITY_TICK_SECONDS": "0",
+            "AERO_PILOT_DB": str(Path(cls.temp.name) / "pilot.sqlite3"),
+        }
+        cls.proc = subprocess.Popen(
+            [sys.executable, "pilot_local.py"],
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(50):
+            try:
+                cls.get("/health")
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            cls.tearDownClass()
+            raise RuntimeError("Server failed to start")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(timeout=5)
+        cls.temp.cleanup()
+
+    get = classmethod(AppPageServing.get.__func__)
+
+    def test_app_is_served_in_signed_in_mode(self):
+        status, headers, body = self.get("/app")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<body data-pilot="true">', body)
+        self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+
+    def test_icon_and_manifest_are_not_rewritten(self):
+        status, _, body = self.get("/app-icon.svg")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"data-pilot", body)
+        status, _, body = self.get("/manifest.webmanifest")
+        self.assertEqual(json.loads(body)["start_url"], "/app")
+
+    def test_demo_identities_stay_disabled(self):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/requests",
+            headers={"X-Demo-Actor": "rider-a"},
+        )
+        with self.assertRaises(HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=3)
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_signed_out_api_needs_sign_in(self):
+        status, _, body = self.get("/requests")
+        self.assertEqual(status, 401)
         self.assertNotIn(b"<html", body)
 
 

@@ -17,6 +17,14 @@ from backend.return_routing import MatrixCache
 
 ROOT=Path(__file__).resolve().parent
 
+# Pages served from web/. Everything else is the JSON API.
+PAGES = {
+    "/": ("community.html", "text/html; charset=utf-8"),
+    "/app": ("app.html", "text/html; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/app-icon.svg": ("app-icon.svg", "image/svg+xml"),
+}
+
 class PilotHandler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args):
         # Never log URL, credentials or tokens. Local exception logging only.
@@ -25,10 +33,15 @@ class PilotHandler(BaseHTTPRequestHandler):
         host=self.headers.get("Host","")
         return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None,f"http://{host}")
     def do_GET(self):
-        if self.path=="/" and self._allowed():
-            data=(ROOT/"web"/"community.html").read_text(encoding="utf-8").replace("<body>","<body data-pilot=\"true\">",1).encode()
+        if self.path in PAGES and self._allowed():
+            name, content_type = PAGES[self.path]
+            data=(ROOT/"web"/name).read_text(encoding="utf-8")
+            if name.endswith(".html"):
+                # Pages switch to signed-in mode; demo identities stay disabled.
+                data=data.replace("<body>","<body data-pilot=\"true\">",1)
+            data=data.encode()
             self.send_response(200)
-            self.send_header("Content-Type","text/html; charset=utf-8")
+            self.send_header("Content-Type",content_type)
             self.send_header("Content-Security-Policy","default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
