@@ -1090,7 +1090,8 @@
    "Test mode: no call is placed.": "Modo de prueba: no se hace ninguna llamada.",
    "[number hidden]": "[número oculto]",
    "[email hidden]": "[correo oculto]",
-   "driver": "conductor"
+   "driver": "conductor",
+   "Where the money goes": "A dónde va el dinero"
   },
   "patterns": [
    [
