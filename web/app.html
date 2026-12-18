@@ -1104,6 +1104,138 @@ function tripCard(r) {
   return card;
 }
 
+
+// ---------- Driver: find a ride back from the airport ----------
+
+const RETURN_DECISIONS = {
+  CONSIDER_RETURN_OFFER: "A return ride could fit. Send an offer below.",
+  LEAVE_IF_NO_MATCH: "No return ride fits right now. A longer wait or a later home-by time may find one.",
+  KEEP_CONFIRMED: "You already have a confirmed ride back.",
+  DEADLINE_UNREACHABLE: "You can't get home by that time. Choose a later time.",
+  COMMITMENT_REVIEW: "Sort out your current booking first.",
+  ROUTE_UNAVAILABLE: "We can't estimate that route right now.",
+};
+
+function returnForm(anchor) {
+  if (!state.returnForms) state.returnForms = {};
+  if (!state.returnForms[anchor.id]) {
+    const arrive = new Date(anchor.estimated_airport_arrival).getTime();
+    state.returnForms[anchor.id] = {
+      destination: anchor.origin_zone, deadline: localInput(arrive + 4 * 3600000),
+      wait: 60, fare: "60", cost: "30", hour: "20", min: "5", result: null, sent: {},
+    };
+  }
+  return state.returnForms[anchor.id];
+}
+
+function returnBody(anchor, f) {
+  return {
+    anchor_id: anchor.id, destination: f.destination, deadline: new Date(f.deadline).toISOString(),
+    max_wait_min: Number(f.wait), vehicle_cost_cents_per_mile: Math.round(Number(f.cost)),
+    time_value_cents_per_hour: Math.round(Number(f.hour) * 100),
+    min_incremental_value_cents: Math.round(Number(f.min) * 100),
+    hypothetical_driver_fare_cents: Math.round(Number(f.fare) * 100),
+    at_airport_if_completed: anchor.status === "COMPLETED",
+  };
+}
+
+function returnResult(anchor, f, plan) {
+  const box = h("div", { class: "stack", style: "gap:8px" },
+    h("div", { class: plan.decision === "CONSIDER_RETURN_OFFER" ? "banner ok" : "banner info" },
+      RETURN_DECISIONS[plan.decision] || friendly(plan.decision)));
+  const empty = plan.options.find(o => o.kind === "LEAVE_EMPTY");
+  if (empty) {
+    box.append(h("p", { class: "muted small" }, "Driving back empty: about " + miles(empty.empty_miles10) +
+      ", home by " + clock(empty.arrive_by) + "."));
+  }
+  for (const o of plan.options.filter(x => x.invitation_id && x.feasible)) {
+    const sent = f.sent[o.invitation_id] || o.certainty === "OWN_OFFER_PENDING";
+    const wait = o.wait_min_range ? o.wait_min_range[0] + "–" + o.wait_min_range[1] + " min wait" : "";
+    box.append(h("div", { class: "inset", style: "flex-wrap:wrap" },
+      h("div", { class: "stack" },
+        h("b", {}, (o.kind === "PARTIAL_RETURN" ? "Part of the way · " : "All the way · ") + miles(o.paid_miles10) + " paid"),
+        h("span", { class: "muted small" }, [wait, "home by " + clock(o.arrive_by)].filter(Boolean).join(" · ")),
+        o.incremental_value_cents > 0 ? h("span", { class: "small", style: "color:var(--ok);font-weight:600" },
+          "About " + money(o.incremental_value_cents) + " better than driving back empty") : null),
+      sent ? h("span", { class: "chip ok" }, "Offer sent")
+        : btn("Offer " + money(o.projected_driver_payout_cents), "btn", async () => {
+          const cents = o.projected_driver_payout_cents;
+          const sentOffer = await api("/invitations/" + o.invitation_id + "/bid", { driver_fare_cents: cents }, "bid:" + o.invitation_id);
+          f.sent[o.invitation_id] = true;
+          state.sentOffers[o.invitation_id] = { cents, status: sentOffer.status };
+          toast("Return offer sent. The rider decides.");
+        })));
+  }
+  return box;
+}
+
+async function returnWatchCard() {
+  if (!PILOT) return null;
+  const w = await api("/return-watch");
+  if (!w.enabled || w.status === "STOPPED") return null;
+  const card = h("section", { class: "card" },
+    h("div", { class: "row" }, h("h2", {}, "Watching for a ride home"),
+      h("span", { class: "chip" }, friendly(w.status))),
+    h("p", { class: "muted small" }, "Home to " + w.plan.destination + " by " + when(w.plan.deadline) +
+      " at " + money(w.plan.hypothetical_driver_fare_cents) + ". Nothing is booked until a rider accepts."));
+  for (const m of w.matches || []) {
+    card.append(h("div", { class: "inset" },
+      h("div", { class: "stack" }, h("b", {}, "Match: " + miles(m.paid_miles10) + " paid"),
+        h("span", { class: "muted small" }, "Home by " + clock(m.arrive_by))),
+      btn("Offer " + money(m.projected_driver_payout_cents), "btn", async () => {
+        await api("/invitations/" + m.invitation_id + "/return-offer", { expected_version: w.version }, "return-offer:" + m.invitation_id);
+        toast("Return offer sent. The rider decides.");
+      })));
+  }
+  card.append(btn("Stop watching", "link", async () => {
+    await api("/return-watch", { expected_version: w.version, enabled: false, plan: null }, "watch-stop:" + w.version);
+    toast("Stopped watching.");
+  }));
+  return card;
+}
+
+function returnPanel(anchor) {
+  const f = returnForm(anchor);
+  const id = anchor.id;
+  const field = (key, label, attrs) => {
+    const input = h("input", { id: "ret-" + key + "-" + id, value: f[key], ...attrs, oninput: e => { f[key] = e.target.value; } });
+    return h("div", { class: "field" }, h("label", { for: input.id }, label), input);
+  };
+  const dest = h("select", { id: "ret-dest-" + id, onchange: e => { f.destination = e.target.value; } },
+    anchor.destination_choices.map(z => h("option", { value: z, selected: z === f.destination }, z)));
+  const wait = h("select", { id: "ret-wait-" + id, onchange: e => { f.wait = e.target.value; } },
+    [0, 30, 60, 90, 120, 180].map(m => h("option", { value: m, selected: Number(f.wait) === m }, m ? m + " min" : "No waiting")));
+  const check = async () => {
+    if (!(Number(f.fare) > 0)) throw new Error("Enter the price you'd want for a ride back.");
+    f.result = await api("/return-plan", returnBody(anchor, f));
+  };
+  return h("details", { id: "ret-" + id, class: "inset", style: "display:block" },
+    h("summary", { style: "font-weight:700;min-height:28px;cursor:pointer" },
+      "Find a ride back from " + anchor.airport),
+    h("div", { class: "stack", style: "gap:8px;padding-top:10px" },
+      h("p", { class: "muted small" }, "Arriving at " + anchor.airport + " around " + clock(anchor.estimated_airport_arrival) +
+        ". We'll look for riders going your way."),
+      h("div", { class: "grid2" },
+        h("div", { class: "field" }, h("label", { for: dest.id }, "Going back to"), dest),
+        h("div", { class: "field" }, h("label", { for: wait.id }, "Longest wait"), wait)),
+      field("deadline", "Be home by", { type: "datetime-local" }),
+      field("fare", "Your price for a ride back (USD)", { inputmode: "decimal" }),
+      h("details", { id: "ret-costs-" + id },
+        h("summary", { class: "small", style: "min-height:28px;cursor:pointer" }, "Your costs (used only for the comparison)"),
+        h("div", { class: "grid3", style: "padding-top:8px" },
+          field("cost", "Car ¢/mile", { inputmode: "numeric" }),
+          field("hour", "Your $/hour", { inputmode: "decimal" }),
+          field("min", "Min. gain $", { inputmode: "decimal" }))),
+      btn("Check return rides", "btn ghost", check),
+      f.result ? returnResult(anchor, f, f.result) : null,
+      PILOT && f.result && f.result.decision !== "DEADLINE_UNREACHABLE" ? btn("Keep watching until " + clock(f.deadline), "link", async () => {
+        const w = await api("/return-watch");
+        await api("/return-watch", { expected_version: w.version, enabled: true, plan: returnBody(anchor, f) }, "watch:" + id + ":" + w.version);
+        toast("Watching for riders going your way. Matches appear on Rides.");
+      }) : null,
+      h("p", { class: "muted small" }, "Estimates only. A return ride isn't booked until a rider accepts your offer.")));
+}
+
 async function renderRides() {
   const rides = (await api("/assignments")).sort((a, b) => a.pickup_at.localeCompare(b.pickup_at));
   const parts = [h("h1", {}, "Your rides")];
@@ -1112,6 +1244,9 @@ async function renderRides() {
   }
   const [first, ...rest] = rides;
   if (first) parts.push(tripCard(first));
+  const watch = await returnWatchCard();
+  if (watch) parts.push(watch);
+  for (const anchor of await api("/return-anchors")) parts.push(returnPanel(anchor));
   if (rest.length) {
     parts.push(h("h2", { style: "margin-top:8px" }, "Coming up"));
     for (const r of rest) {

@@ -70,6 +70,15 @@ class AppPageContent(unittest.TestCase):
         for code in codes:
             self.assertIn(code + ":", names)
 
+    def test_return_decisions_exist_in_backend(self):
+        backend = (ROOT / "backend" / "community_return.py").read_text(encoding="utf-8")
+        backend += (ROOT / "backend" / "community_market.py").read_text(encoding="utf-8")
+        names = PAGE.split("const RETURN_DECISIONS = {")[1].split("};")[0]
+        codes = re.findall(r"^  ([A-Z_]+):", names, re.M)
+        self.assertGreaterEqual(len(codes), 6)
+        for code in codes:
+            self.assertIn('"' + code + '"', backend)
+
     def test_no_html_parsing_of_server_text(self):
         # Every server string must go through textContent, never markup.
         for risky in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):

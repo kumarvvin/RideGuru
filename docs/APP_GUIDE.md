@@ -52,6 +52,11 @@ tab.
 After a completed ride, riders and drivers can rate each other privately, and open support
 cases (including lost and found items) from **Help**.
 
+Drivers heading to the airport can open **Find a ride back** on Rides. Choose where you're going
+back to, the longest you'll wait, when you need to be home and your price. The app checks open
+return requests and shows how each compares with driving back empty. In signed-in mode, drivers
+can also keep watching until their home-by time; matches appear on Rides.
+
 Riders can add a test flight (numbers like `TEST-1234`) to an upcoming ride. A reviewer records
 test flight updates in the operations console. If the flight lands late, the rider is offered a
 later pickup; if a departure is at risk, they're asked to confirm their pickup time.
