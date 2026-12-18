@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row } from "../ui";
+import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 

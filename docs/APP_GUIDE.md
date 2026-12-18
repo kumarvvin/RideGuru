@@ -10,6 +10,17 @@ You need Python 3.12. From the repository folder:
 python -m pip install -r requirements-dev.txt
 ```
 
+## Language
+
+Both apps speak English and Spanish. Choose **Language → Español** in Account (in the quick demo,
+tap the name at the top right). Phones and browsers set to Spanish start in Spanish.
+
+To change or add Spanish text, edit `web/i18n/es.json` (English text → Spanish, plus patterns for
+text with times, prices or names in it), then run `python scripts/embed_i18n.py` to copy it into
+`web/app.html` and the phone app. `tests/test_i18n.py` checks the copies, and the `spanish` journey
+in `scripts/app_e2e.py` books a ride in Spanish in both apps. Text without a translation shows in
+English.
+
 ## Quick demo: no accounts
 
 ```

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Book an airport or city ride, one way or round trip, in one request (POST /itineraries).
 import React, { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useApp } from "../app-context";
 import {
   AIRPORT_NAMES, DATA, STOP_NAMES, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, cityAreas, clock, count, estimate,
   maxBags, maxSeats, miles, placesIn, when,
 } from "../format";
-import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper } from "../ui";
+import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper, Text } from "../ui";
+import { locale } from "../i18n";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -19,7 +20,7 @@ export function TimePicker({ label, value, onChange, days = 7 }: { label: string
   today.setHours(0, 0, 0, 0);
   const options: [string, string][] = Array.from({ length: days }, (_, i) => {
     const d = new Date(today.getTime() + i * DAY_MS);
-    const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString([], { weekday: "short", day: "numeric" });
+    const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString(locale(), { weekday: "short", day: "numeric" });
     return [String(i), name];
   });
   const dayIndex = Math.max(0, Math.round((new Date(value).setHours(0, 0, 0, 0) - today.getTime()) / DAY_MS));

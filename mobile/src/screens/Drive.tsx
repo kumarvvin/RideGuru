@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
 import React, { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
 import type { Availability, Invitation, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { DATA, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, clock, count, ends, miles, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s } from "../ui";
+import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s, Text } from "../ui";
 import { Needs } from "./Trips";
 import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";

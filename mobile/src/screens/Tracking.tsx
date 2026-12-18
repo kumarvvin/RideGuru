@@ -3,13 +3,13 @@
 // while the app is open; riders see the car and a rough arrival estimate, and can
 // share one pickup point. Test mode uses a simulator that follows the trip.
 import React, { useState } from "react";
-import { Image, Text, View, type LayoutChangeEvent } from "react-native";
+import { Image, View, type LayoutChangeEvent } from "react-native";
 import type { Api, Ride } from "../api/client";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { ends, isAirport } from "../format";
 import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, routeAt, streetMapOn, type LatLon } from "../geo";
-import { Button, C, Muted } from "../ui";
+import { Button, C, Muted, Text } from "../ui";
 
 type LocationView = components["schemas"]["LocationView"];
 type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null };

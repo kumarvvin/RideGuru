@@ -5,6 +5,7 @@ import { Platform, View } from "react-native";
 import { Api, DEMO_IDENTITIES, type Connection, type Mode, type Session } from "../api/client";
 import { Banner, Button, Card, Choices, Field, H1, H2, Muted, Segmented } from "../ui";
 import { setStreetMap, streetMapOn } from "../geo";
+import { getLang, setLang, type Lang } from "../i18n";
 
 export function defaultBaseUrl() {
   // On the web the app is served by the RideGuru server itself; on a phone, type the computer's address.
@@ -48,6 +49,11 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
         <Muted small>Demo server: port 8081. Signed-in server: port 8082. See mobile/README.md.</Muted>
         <Segmented label="Mode" value={conn.mode} onChange={setMode}
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
+      </Card>
+      <Card>
+        <H2>Language</H2>
+        <Segmented label="Language" value={getLang()} onChange={(v: Lang) => { setLang(v); onChange({ ...conn }); }}
+          options={[["en", "English"], ["es", "Español"]]} />
       </Card>
       <Card>
         <H2>Street map</H2>

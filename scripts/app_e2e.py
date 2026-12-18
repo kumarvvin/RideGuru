@@ -877,6 +877,54 @@ def live_tracking(browser, log):
         log("phone driver shared live location; web rider saw the car and estimate")
 
 
+ENGLISH_LEFTOVERS = re.compile(r"\b(Book a ride|Request offers|Find a driver|Your trips|Choose your driver|Accept|Send offer|"
+                               r"Suggested|Earnings|Today|Rides|Trips|Account|pickup|driver|rider|offer)\b")
+
+
+def spanish(browser, log):
+    """Both apps in Spanish: book a ride now, offer, accept; no English left on those screens."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web-es")
+        web.page.click("#who")
+        web.page.get_by_role("button", name="Español").click()
+        time.sleep(1.3)
+        check(web.page.evaluate("document.documentElement.lang") == "es", "page language is es")
+        check("Reserva un viaje" in web.text(), "Book screen in Spanish: " + web.text()[:200])
+        web.tap("Viaje en la ciudad")
+        web.tap("Buscar un conductor ahora")
+        check(web.toast().startswith("Viaje pedido para el"), "Spanish booking toast: " + web.toast())
+        web.tab("Viajes")
+        check("Elige a tu conductor" in web.text(), "Trips in Spanish")
+        web.as_demo("Conductor A")
+        check("Invitaciones de viaje" in web.text() and "Tarifa sugerida" in web.text(), "driver Today in Spanish: " + web.text()[:300])
+        web.tap("Sugerido")
+        check(web.toast().startswith("Oferta enviada"), "offer toast: " + web.toast())
+        web.as_demo("Pasajero A")
+        web.tab("Viajes")
+        shown = web.text()
+        check("El conductor se queda con los" in shown and "hasta ahora" in shown, "offer details in Spanish: " + shown[:400])
+        check(not ENGLISH_LEFTOVERS.search(shown), "English left on Trips: " + str(ENGLISH_LEFTOVERS.findall(shown)))
+        web.tap("Aceptar por")
+        check("Viaje confirmado" in web.toast(), "accept toast: " + web.toast())
+
+        phone = Phone(browser, url, "phone-es")
+        phone.tab("Account")
+        phone.page.get_by_role("radio", name="Español").click()
+        time.sleep(1.0)
+        phone.tab("Reservar")
+        check("Reserva un viaje" in phone.text() or "Viaje en la ciudad" in phone.text(), "phone Book in Spanish: " + phone.text()[:200])
+        phone.page.get_by_role("radio", name="Viaje en la ciudad").click()
+        phone.choose("Zona de origen", "Downtown")
+        phone.choose("Zona de destino", "Cypress")
+        phone.tap("Buscar un conductor ahora")
+        check(phone.toast().startswith("Viaje pedido"), "phone booking toast: " + phone.toast())
+        phone.tab("Viajes")
+        shown = phone.text()
+        check(not ENGLISH_LEFTOVERS.search(shown), "English left on phone Trips: " + str(ENGLISH_LEFTOVERS.findall(shown)))
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("web and phone apps in Spanish: booked, offered and accepted")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -890,6 +938,7 @@ JOURNEYS = {
     "fair_fare_steps": fair_fare_steps,
     "ride_now": ride_now,
     "live_tracking": live_tracking,
+    "spanish": spanish,
 }
 
 
