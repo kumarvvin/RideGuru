@@ -1139,6 +1139,46 @@ def trip_link(browser, log):
         log("phone: new link replaced the old one; stopping ended it")
 
 
+def driver_net(browser, log):
+    """Drivers see empty miles from their previous drop-off and a net estimate that follows their car-cost setting."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        rid = demo_post(base, "rider-a", "/itineraries", {"request_id": "net-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                        "pickup_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(), "return_at": None,
+                        "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "net-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        demo_post(base, "rider-a", f"/requests/{rid}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{rid}/offers")[0]["offer_id"]})
+        demo_post(base, "rider-b", "/itineraries", {"request_id": "net-0003", "origin_id": "v1-downtown-0", "destination_id": "v1-cypress-0",
+                  "pickup_at": (datetime.now(timezone.utc) + timedelta(hours=4)).isoformat(), "return_at": None,
+                  "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        later = demo_get(base, "driver-a", "/invitations")[0]
+        miles = (later["distance_miles10"] + later["approach"]["miles10"]) / 10
+
+        web = Screen(browser, base, "web-net")
+        web.as_demo("Driver A")
+        shown = web.text()
+        check("Empty drive to pickup: about" in shown and "from IAH (your previous drop-off)" in shown, "empty miles shown: " + shown[:500])
+        net = int(web.page.locator("[data-net]").get_attribute("data-net"))
+        check(net == later["suggested_fare_cents"] - round(miles * 30), f"net at 30¢/mi: {net}")
+        web.tab("Earnings")
+        web.page.fill("#car-cost", "50")
+        web.page.locator("#car-cost").dispatch_event("change")
+        web.tab("Today")
+        net50 = int(web.page.locator("[data-net]").get_attribute("data-net"))
+        check(net50 == later["suggested_fare_cents"] - round(miles * 50), f"net follows the setting: {net50}")
+        log(f"web: {miles:.1f} mi incl. empty drive from IAH; net {net / 100:.2f} at 30¢, {net50 / 100:.2f} at 50¢")
+
+        phone = Phone(browser, url, "phone-net")
+        phone.be("Driver A")
+        phone.tab("Today")
+        box = phone.page.get_by_test_id("net-box").inner_text()
+        check("from IAH" in box and "Estimated net at the suggested fare" in box, "phone net box: " + box)
+        phone.tab("Earnings")
+        check("Your earnings rate" in phone.text(), "phone earnings rate card")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone shows the same empty-miles and net estimate")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1158,6 +1198,7 @@ JOURNEYS = {
     "public_ledger": public_ledger,
     "rider_self_serve": rider_self_serve,
     "trip_link": trip_link,
+    "driver_net": driver_net,
 }
 
 

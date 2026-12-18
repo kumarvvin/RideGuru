@@ -114,6 +114,7 @@ COMPONENTS = {
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
         {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+         "approach": obj({"from_area": S, "miles10": INT}),
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),

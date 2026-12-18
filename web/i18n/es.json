@@ -513,7 +513,16 @@
     "Your rider, and anyone they share the trip with, see your phone's position while this screen is open.": "Tu pasajero, y quien él comparta el viaje, ven la posición de tu teléfono mientras esta pantalla esté abierta.",
     "Your rider, and anyone they share the trip with, see your test route position while this app is open.": "Tu pasajero, y quien él comparta el viaje, ven tu posición de la ruta de prueba mientras esta app esté abierta.",
     "Only an upcoming or current ride can be shared": "Solo se puede compartir un viaje próximo o en curso",
-    "Follow my RideGuru trip": "Sigue mi viaje de RideGuru"
+    "Follow my RideGuru trip": "Sigue mi viaje de RideGuru",
+    "Empty drive to pickup: depends on where you are when you set off": "Manejo vacío hasta la recogida: depende de dónde estés al salir",
+    "Your earnings rate": "Tu tasa de ganancias",
+    "Shows after your first completed trip.": "Aparece después de tu primer viaje completado.",
+    "Trip time only: waiting and empty driving aren't counted yet, so your real hourly rate is lower.": "Solo tiempo de viaje: la espera y el manejo vacío aún no se cuentan, así que tu tasa real por hora es menor.",
+    "Car cost per mile (¢)": "Costo del auto por milla (¢)",
+    "Car cost per mile (cents)": "Costo del auto por milla (centavos)",
+    "Car cost saved": "Costo del auto guardado",
+    "Used for net estimates on invitations: fuel, maintenance, insurance and wear.": "Se usa para estimar lo neto en las invitaciones: gasolina, mantenimiento, seguro y desgaste.",
+    "Car cost per mile": "Costo del auto por milla"
   },
   "patterns": [
     [
@@ -1079,6 +1088,22 @@
     [
       "^Ride ([0-9a-f]{8})$",
       "Viaje {1}"
+    ],
+    [
+      "^Empty drive to pickup: about ([\\d.]+) mi from (.+) \\(your previous drop-off\\)$",
+      "Manejo vacío hasta la recogida: unas {1} mi desde {2} (tu destino anterior)"
+    ],
+    [
+      "^Estimated net at the suggested fare: (.+)$",
+      "Neto estimado con la tarifa sugerida: {1}"
+    ],
+    [
+      "^(\\$[\\d,.]+) car costs for ([\\d.]+) mi at (\\d+)¢/mi \\(your setting in Earnings\\)$",
+      "{1} de costos del auto por {2} mi a {3}¢/mi (tu ajuste en Ganancias)"
+    ],
+    [
+      "^(\\$[\\d,.]+) per hour of trip time, last 30 days \\((.+), (\\d+) min\\)$",
+      "{1} por hora de viaje, últimos 30 días ({2}, {3} min)"
     ]
   ]
 }

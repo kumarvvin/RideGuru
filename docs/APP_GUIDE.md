@@ -111,6 +111,16 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 (signed-in mode).
 
 
+## Empty miles, net and earnings rate (drivers)
+
+- Each invitation shows the **empty drive to the pickup**: from the drop-off area of the driver's
+  previous booked ride (straight line between area centers × 1.3). With no earlier ride the start
+  point is unknown, since the app doesn't use GPS for this, so it says so.
+- **Estimated net at the suggested fare** subtracts car costs for the trip and empty miles at the
+  driver's own **Car cost per mile** (Earnings; 30¢ until changed, stored on the device).
+- Earnings shows **per hour of trip time** over the last 30 days. Waiting and empty driving aren't
+  counted yet, so the real hourly rate is lower; the screen says so.
+
 ## Change a pickup time, and receipts
 
 - **Change pickup time** (Trips): riders can move the pickup of a request that is waiting for

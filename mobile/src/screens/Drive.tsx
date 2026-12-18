@@ -11,6 +11,7 @@ import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
+import { EarningsRate, NetBox } from "./Economics";
 import type { components } from "../api/schema";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
@@ -110,6 +111,7 @@ function InvitationCard({ i }: { i: Invitation }) {
           {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
           {i.fare_steps_cents && i.suggested_fare_cents !== undefined ? (
             <>
+              <NetBox i={i} />
               <Text style={{ fontWeight: "700", color: C.ink }}>Suggested fare {money(i.suggested_fare_cents)}. You keep all of it.</Text>
               <Row>
                 {i.fare_steps_cents.map((cents, n) => (
@@ -246,6 +248,7 @@ export function EarningsScreen() {
             : `Your first ${sub.free_days} days are free, starting with your first trip.`}</Text>
         </Card>
       ) : null}
+      <EarningsRate trips={trips} />
       {trips.map((t) => (
         <Card key={t.id}>
           <Row style={{ justifyContent: "space-between" }}>

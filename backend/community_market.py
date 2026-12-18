@@ -15,7 +15,7 @@ from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
 from . import itineraries
-from . import fair_fares
+from . import fair_fares, driver_economics
 from .subscriptions import DriverSubscriptions
 from .ledger import PublicLedger
 from .city_routes import ZONES, estimate
@@ -431,6 +431,9 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             connection=connection_label(itinerary,r,start)
             if connection:
                 item["connection"]=connection
+            empty=driver_economics.approach(itinerary,r,start)
+            if empty:
+                item["approach"]=empty
             for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
                 if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":

@@ -4793,6 +4793,22 @@
           "duration_min": {
             "type": "integer"
           },
+          "approach": {
+            "type": "object",
+            "properties": {
+              "from_area": {
+                "type": "string"
+              },
+              "miles10": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "from_area",
+              "miles10"
+            ]
+          },
           "child_seats": {
             "type": "integer"
           },

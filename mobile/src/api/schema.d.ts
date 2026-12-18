@@ -1104,6 +1104,12 @@ export interface components {
             destination_zone?: string;
             distance_miles10?: number;
             duration_min?: number;
+            approach?: {
+                from_area: string;
+                miles10: number;
+            } & {
+                [key: string]: unknown;
+            };
             child_seats?: number;
             wheelchair_accessible?: boolean;
             stops?: {
