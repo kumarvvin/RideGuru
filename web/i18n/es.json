@@ -496,7 +496,9 @@
     "Tax": "Impuestos",
     "Total": "Total",
     "The driver keeps the whole fare. RideGuru takes no commission. Test mode: no real card was charged.": "El conductor se queda con toda la tarifa. RideGuru no cobra comisión. Modo de prueba: no se cobró ninguna tarjeta real.",
-    "Print or save as PDF": "Imprimir o guardar como PDF"
+    "Print or save as PDF": "Imprimir o guardar como PDF",
+    "sedan": "sedán",
+    "comfort": "confort"
   },
   "patterns": [
     [
@@ -1050,10 +1052,6 @@
     [
       "^Call (.+) to reach your (driver|rider)\\.$",
       "Llama al {1} para comunicarte con tu {2}."
-    ],
-    [
-      "^Driver (.+)$",
-      "Conductor {1}"
     ],
     [
       "^completed (.+)$",
