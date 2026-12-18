@@ -1091,6 +1091,54 @@ def rider_self_serve(browser, log):
         log("phone receipt matches")
 
 
+def trip_link(browser, log):
+    """Family trip link from both apps: anyone with it follows the ride; it stops when the rider stops sharing."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        rid = demo_post(base, "rider-a", "/itineraries", {"request_id": "link-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                        "pickup_at": (datetime.now(timezone.utc) + timedelta(minutes=45)).isoformat(), "return_at": None,
+                        "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "link-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        demo_post(base, "rider-a", f"/requests/{rid}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{rid}/offers")[0]["offer_id"]})
+
+        web = Screen(browser, base, "web-link")
+        web.tab("Trips")
+        web.page.click('summary:has-text("Share trip with family")')
+        web.tap("Create trip link")
+        check("Trip link ready" in web.toast(), "link created: " + web.toast())
+        link = web.page.locator("[data-trip-link]").get_attribute("data-trip-link")
+        check(re.fullmatch(re.escape(base) + r"/t/[A-Za-z0-9_-]{22}", link or ""), "web link: " + str(link))
+
+        family = browser.new_context().new_page()
+        family.goto(link)
+        family.wait_for_selector("[data-headline]")
+        check(family.inner_text("[data-headline]") == "Driver booked", "family sees the booking: " + family.inner_text("main")[:200])
+        check("Driver A · sedan · plate DEMO-A" in family.inner_text("[data-driver]"), "driver and plate shown")
+        check("Rider" not in family.inner_text("main") and "$" not in family.inner_text("main"), "no rider or price on the family page")
+        version = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)["version"]
+        demo_post(base, "driver-a", f"/requests/{rid}/driver-stage", {"request_id": "link-0003", "expected_version": version, "stage": "EN_ROUTE"})
+        time.sleep(6)
+        check("on the way to the pickup" in family.inner_text("[data-headline]"), "family page updates by itself")
+        log("web: family link shows the driver, car and progress, and updates")
+
+        phone = Phone(browser, url, "phone-link")
+        phone.tab("Trips")
+        phone.tap("Share trip with family", exact=True)
+        phone.tap("Make a new link", exact=True)
+        phone_link = phone.page.get_by_test_id("trip-link").inner_text()
+        check(re.fullmatch(re.escape(url) + r"/t/[A-Za-z0-9_-]{22}", phone_link), "phone link: " + phone_link)
+        time.sleep(6)
+        check(family.locator("[data-ended]").count() == 1, "the earlier link stopped when a new one was made")
+        family.goto(phone_link)
+        family.wait_for_selector("[data-headline]")
+        check("on the way" in family.inner_text("[data-headline]"), "phone link works through the phone app server")
+        phone.tap("Stop sharing trip", exact=True)
+        time.sleep(6)
+        check(family.locator("[data-ended]").count() == 1, "stopping ends the link")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone: new link replaced the old one; stopping ended it")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1109,6 +1157,7 @@ JOURNEYS = {
     "trip_contact": trip_contact,
     "public_ledger": public_ledger,
     "rider_self_serve": rider_self_serve,
+    "trip_link": trip_link,
 }
 
 

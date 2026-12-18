@@ -86,6 +86,8 @@ COMPONENTS = {
                          "last_30_days": obj({"trips": INT, "days_driven": INT, "dues_cents": CENTS}),
                          "recent_days": array(ref("SubscriptionDay")), "total_dues_cents": CENTS},
                         {"policy_version": S, "synthetic": BOOL}),
+    "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
+    "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
     "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),
     "TripMessages": obj({"messages": array(ref("TripMessage")), "can_send": BOOL}, {"masked": BOOL, "policy_version": S, "synthetic": BOOL}),
     "MaskedCall": obj({"proxy_number": S, "display_number": S, "valid_until": TIME, "delivery": enum("SANDBOX")},
@@ -160,6 +162,10 @@ OPS = [
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    ("GET", "/requests/{id}/share", R, BOTH, "Whether a family trip link is active", None, ref("TripLinkStatus")),
+    ("POST", "/requests/{id}/share", R, BOTH, "Create a trip link for family (replaces any earlier link)",
+     obj({"request_id": KEY}, extra=False), ref("TripLink")),
+    ("POST", "/requests/{id}/share-stop", R, BOTH, "Stop the trip link", obj({"request_id": KEY}, extra=False), ANY),
     ("POST", "/requests/{id}/pickup", R, BOTH, "Move the pickup time (an assigned driver must confirm it)",
      obj({"request_id": KEY, "expected_version": VERSION, "observed_at": TIME, "ready_at": TIME}), RIDE),
     ("POST", "/requests/{id}/issue-pin", R, BOTH, "Confirm the car matches and show the 6-digit start PIN",
@@ -259,7 +265,7 @@ def operation_id(method, path):
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
 CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
            ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
-           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/onboarding")}
+           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
 PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
 

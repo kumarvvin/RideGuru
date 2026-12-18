@@ -293,6 +293,13 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         if current and self.location_buffer:self.location_buffer.clear(rid)
         return result
 
+    def _shared_point(self,r):
+        # The driver's live point, only while they share it during the trip.
+        if not self.location_buffer or not r.get("driver") or self._safety_block(r["id"]):return None
+        view=self.location_buffer.view(r["id"],r["passenger"],r["driver"],self.clock())
+        point=view["peer_location"]
+        return {"lat":round(point["lat"],4),"lon":round(point["lon"],4),"age_seconds":view["peer_age_seconds"]} if point else None
+
     def change_pickup(self,uid,rid,body,flight=False):
         if flight:
             raise Problem(409,"Link a test flight and use normalized flight observation")
@@ -401,6 +408,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             return 201,self.create_account(body["username"],body["password"],role)
         if path=="/auth/login" and method=="POST":return self.login(body)
         if path=="/public/ledger" and method=="GET":return 200,self.public_ledger()
+        if path.startswith("/public/trip/") and method=="GET":return self.public_trip(path[len("/public/trip/"):])
         if path=="/auth/phone/start" and method=="POST":return self.phone_start(body)
         if path=="/auth/phone/verify" and method=="POST":return self.phone_verify(body)
         actor,digest=self.session(token);uid,role=actor["id"],actor["role"]

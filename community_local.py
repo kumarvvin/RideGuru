@@ -2,6 +2,7 @@
 """Local synthetic API only. DO NOT expose behind a proxy or deploy to AWS."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import re
 import json
 import os
 import sqlite3
@@ -22,14 +23,17 @@ PAGES = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/app-icon.svg": ("app-icon.svg", "image/svg+xml"),
 }
+# A family trip link: /t/<secret>. The page reads /public/trip/<secret>.
+TRIP_PAGE = ("trip.html", "text/html; charset=utf-8")
 
 class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         host=self.headers.get("Host","")
         return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None, f"http://{host}")
     def do_GET(self):
-        if self.path in PAGES and self.allowed():
-            name, content_type = PAGES[self.path]
+        page = PAGES.get(self.path) or (TRIP_PAGE if re.fullmatch(r"/t/[A-Za-z0-9_-]{22,64}", self.path) else None)
+        if page and self.allowed():
+            name, content_type = page
             data=(Path(__file__).parent/"web"/name).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type",content_type)

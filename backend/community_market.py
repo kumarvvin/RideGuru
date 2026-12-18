@@ -121,15 +121,17 @@ def breakdown(fare, airport, suggested=None):
 
 # Imported here: trip_contact uses fields() and new_id() defined above.
 from .trip_contact import TripContact  # noqa: E402
+from .trip_share import TripShare  # noqa: E402
 
 
-class CommunityMarket(TripContact, PublicLedger, DriverSubscriptions):
+class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
         self._requests={}
         self._itineraries={}
         self._messages={}
+        self._share_links={}
         self._trip_points={}
         self._invites={}
         self._offers={}
@@ -1062,6 +1064,9 @@ class CommunityMarket(TripContact, PublicLedger, DriverSubscriptions):
             if path=="/public/ledger" and method=="GET":
                 self._refresh()
                 return 200,self.public_ledger()
+            if path.startswith("/public/trip/") and method=="GET":
+                self._refresh()
+                return self.public_trip(path[len("/public/trip/"):])
             if not actor or self._role(actor[0])!=actor[1] or actor[1] not in ("passenger","driver","reviewer"):
                 raise Problem(401,"Synthetic identity required")
             uid,role=actor
@@ -1108,7 +1113,7 @@ class CommunityMarket(TripContact, PublicLedger, DriverSubscriptions):
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -1118,6 +1123,11 @@ class CommunityMarket(TripContact, PublicLedger, DriverSubscriptions):
                     if method=="POST":return self.send_message(uid,role,rid,body)
                 if area=="requests" and action=="call" and role in ("passenger","driver") and method=="POST":
                     return self.masked_call(uid,role,rid,body)
+                if area=="requests" and action=="share" and role=="passenger":
+                    if method=="GET":return 200,self.share_status(uid,role,rid)
+                    if method=="POST":return self.share_trip(uid,role,rid,body)
+                if area=="requests" and action=="share-stop" and role=="passenger" and method=="POST":
+                    return self.stop_sharing_trip(uid,role,rid,body)
                 if area=="requests" and role=="passenger":
                     if action=="offers" and method=="GET":return 200,self.passenger_offers(rid,uid)
                     if action=="accept" and method=="POST":return 200,self.accept(rid,uid,body)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Rider self-serve: move the pickup time, and see an itemized receipt.
 import React, { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, Share, View } from "react-native";
 import type { Ride } from "../api/client";
 import type { components } from "../api/schema";
 
@@ -93,5 +93,72 @@ export function ReceiptButton({ r }: { r: R }) {
         </View>
       </Sheet>
     </>
+  );
+}
+
+type TripLink = components["schemas"]["TripLink"];
+type TripLinkStatus = components["schemas"]["TripLinkStatus"];
+const links: Record<string, string> = {};
+
+/** "Share trip with family": a link anyone can open to follow the ride until drop-off. */
+export function ShareTripBox({ r }: { r: R }) {
+  const { api, conn, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [link, setLink] = useState<string | null>(links[r.id] ?? null);
+  const [status, setStatus] = useState<TripLinkStatus | null>(null);
+  const origin = conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "";
+  const toggle = async () => {
+    setOpen(!open);
+    if (!open && !link) {
+      try { setStatus(await api.get<TripLinkStatus>("/requests/{id}/share", r.id)); } catch { /* shown as not active */ }
+    }
+  };
+  const create = async () => {
+    try {
+      const res = await api.post<TripLink>("/requests/{id}/share", {}, { id: r.id, action: "share:" + r.id + ":" + Date.now() });
+      links[r.id] = origin + res.path;
+      setLink(links[r.id]);
+      toast("Trip link ready. It stops working at drop-off.");
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
+  const stop = async () => {
+    try {
+      await api.post("/requests/{id}/share-stop", {}, { id: r.id, action: "share-stop:" + r.id + ":" + Date.now() });
+      delete links[r.id];
+      setLink(null);
+      setStatus({ active: false, expires_at: null });
+      toast("Trip link stopped");
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
+  const send = async () => {
+    if (!link) return;
+    try {
+      await Share.share({ message: tr("Follow my RideGuru trip") + ": " + link, url: link });
+    } catch {
+      /* the link stays on screen to copy */
+    }
+  };
+  const active = !!link || !!status?.active;
+  return (
+    <View style={{ gap: 8, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12 }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={tr("Share trip with family")}
+        onPress={toggle} style={{ minHeight: 32, justifyContent: "center" }}>
+        <Text style={{ fontWeight: "700", color: C.ink }}>Share trip with family</Text>
+      </Pressable>
+      {open ? (
+        <>
+          <Muted small>Anyone with the link sees the trip's progress, the driver, the car and plate, and the car's position while the driver shares it. Never your name or price. It stops working at drop-off.</Muted>
+          {link ? <Text testID="trip-link" selectable style={{ color: C.ink }}>{link}</Text> : null}
+          {link ? <Button label="Send link" onPress={send} /> : null}
+          {!link && status?.active ? <Muted small>A trip link is active. Make a new one to send it again (the old one stops working).</Muted> : null}
+          <Button kind={link ? "ghost" : undefined} label={active ? "Make a new link" : "Create trip link"} onPress={create} />
+          {active ? <Button kind="danger" label="Stop sharing trip" onPress={stop} /> : null}
+        </>
+      ) : null}
+    </View>
   );
 }
