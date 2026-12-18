@@ -61,6 +61,9 @@ STOP = obj({"kind": enum("FOOD", "GROCERY", "RESTROOM"), "minutes": {"type": "in
 
 COMPONENTS = {
     "Error": obj({"error": S}),
+    "Pricing": obj({"driver_fare_cents": CENTS, "driver_payout_cents": CENTS, "total_cents": CENTS},
+                   {"commission_cents": CENTS, "operating_fee_cents": CENTS, "external_fee_cents": CENTS,
+                    "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
     "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
     "Experience": obj(optional={
@@ -75,7 +78,7 @@ COMPONENTS = {
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
         {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
-         "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": {"type": "object"},
+         "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "schedule_conflicts": array({"type": "object"}), "connection_plan": {"type": "object"},
@@ -87,7 +90,7 @@ COMPONENTS = {
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME})}),
-    "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": {"type": "object"}}),
+    "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
                         {"origin_zone": S, "estimated_airport_arrival": TIME}),

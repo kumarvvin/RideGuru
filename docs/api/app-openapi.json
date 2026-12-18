@@ -3066,6 +3066,55 @@
           "error"
         ]
       },
+      "Pricing": {
+        "type": "object",
+        "properties": {
+          "driver_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "driver_payout_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "commission_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operating_fee_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "external_fee_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "estimated_processing_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tax_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "driver_fare_cents",
+          "driver_payout_cents",
+          "total_cents"
+        ]
+      },
       "Account": {
         "type": "object",
         "properties": {
@@ -3270,7 +3319,7 @@
             "type": "boolean"
           },
           "locked_pricing": {
-            "type": "object"
+            "$ref": "#/components/schemas/Pricing"
           },
           "pin_status": {
             "anyOf": [
@@ -3521,7 +3570,7 @@
             "type": "string"
           },
           "pricing": {
-            "type": "object"
+            "$ref": "#/components/schemas/Pricing"
           }
         },
         "additionalProperties": true,

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.expo/
+web-build/
+*.tsbuildinfo
+# The repo ignores data/ folders; this one is generated reference data, not private data.
+!src/data/
