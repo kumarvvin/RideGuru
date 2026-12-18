@@ -115,15 +115,17 @@ def proposal_plan(repository, issue):
     }
 
 
-def scope_state(plan, comments, reviewer_ids, additional_excluded=()):
+def scope_state(plan, comments, reviewer_ids, additional_excluded=(), self_approvers=()):
     """Trust only platform-provided user IDs and exact current revision decisions.
 
     Scope is permission to proceed within the plan, NOT permission to merge/deploy.
     Caller must obtain comments and authorized reviewer IDs from trusted sources.
+    `self_approvers` are reviewers allowed to decide on work authored under their
+    own account; only a recorded solo-maintainer decision supplies them (#36).
     """
     if plan["state"] != "awaiting_scope_review":
         return plan["state"]
-    excluded = {plan["author_id"], *additional_excluded}
+    excluded = {plan["author_id"], *additional_excluded} - set(self_approvers)
     decisions = {}
     # Use numeric GitHub IDs in chronological order; edits use updated_at.
     def order(c):

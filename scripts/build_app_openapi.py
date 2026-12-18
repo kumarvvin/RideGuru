@@ -1,0 +1,289 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Build docs/api/app-openapi.json, the contract for the rider and driver apps.
+
+The contract lists every call the phone app at /app makes, with the request
+fields it sends and the main fields it reads back. It is the promise the
+production backend has to keep so the web app (and later the native apps)
+keep working while the server underneath is rebuilt.
+
+    python scripts/build_app_openapi.py          # rewrite the JSON file
+    python scripts/build_app_openapi.py --check  # exit 1 if the file is stale
+
+tests/test_app_contract.py checks that the app, the contract and both local
+servers agree. Reviewer and operations endpoints are out of scope here.
+"""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs" / "api" / "app-openapi.json"
+
+# ---------------------------------------------------------------- schema helpers
+S = {"type": "string"}
+INT = {"type": "integer"}
+BOOL = {"type": "boolean"}
+TIME = {"type": "string", "format": "date-time"}
+UUID = {"type": "string", "format": "uuid"}
+KEY = {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,80}$",
+       "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."}
+VERSION = {"type": "integer", "minimum": 0, "description": "The version you last saw. A stale version is refused (409)."}
+CENTS = {"type": "integer", "minimum": 0}
+
+
+def enum(*values):
+    return {"type": "string", "enum": list(values)}
+
+
+def nullable(schema):
+    return {"anyOf": [schema, {"type": "null"}]}
+
+
+def array(items):
+    return {"type": "array", "items": items}
+
+
+def ref(name):
+    return {"$ref": "#/components/schemas/" + name}
+
+
+def obj(required=None, optional=None, extra=True):
+    required = required or {}
+    props = {**required, **(optional or {})}
+    out = {"type": "object", "properties": props, "additionalProperties": extra}
+    if required:
+        out["required"] = list(required)
+    return out
+
+
+VEHICLE = enum("SEDAN", "XL", "SUV")
+STOP = obj({"kind": enum("FOOD", "GROCERY", "RESTROOM"), "minutes": {"type": "integer", "minimum": 5, "maximum": 30}}, extra=False)
+
+COMPONENTS = {
+    "Error": obj({"error": S}),
+    "Pricing": obj({"driver_fare_cents": CENTS, "driver_payout_cents": CENTS, "total_cents": CENTS},
+                   {"commission_cents": CENTS, "operating_fee_cents": CENTS, "external_fee_cents": CENTS,
+                    "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL}),
+    "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
+    "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
+    "Experience": obj(optional={
+        "stops": {**array(STOP), "maxItems": 2},
+        "child_seats": {"type": "integer", "minimum": 0},
+        "wheelchair_accessible": BOOL,
+        "preferred_driver_id": nullable(S),
+        "preferred_policy": nullable(S),
+    }, extra=False),
+    "Ride": obj(
+        {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
+         "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
+        {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+         "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
+         "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
+         "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
+         "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
+         "schedule_conflicts": array({"type": "object"}), "connection_plan": {"type": "object"},
+         "trip_points": {"type": "object"}, "next_search_at": TIME, "search_again_available": BOOL}),
+    "Invitation": obj(
+        {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
+         "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
+        {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+         "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
+         "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
+         "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME})}),
+    "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")}),
+    "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
+    "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
+                        {"origin_zone": S, "estimated_airport_arrival": TIME}),
+}
+
+RIDE, RIDES = ref("Ride"), array(ref("Ride"))
+ANY = {"type": "object"}
+
+# ---------------------------------------------------------------- operations
+# (method, path, roles, modes, summary, request body or None, response schema)
+#   roles: who calls it ("rider", "driver")
+#   modes: "demo" = community_local.py (X-Demo-Actor), "pilot" = pilot_local.py (Bearer token)
+R, D, RD = ("rider",), ("driver",), ("rider", "driver")
+DEMO, PILOT, BOTH = ("demo",), ("pilot",), ("demo", "pilot")
+
+OPS = [
+    # Accounts (signed-in mode only)
+    ("POST", "/auth/register", RD, PILOT, "Create a synthetic test account",
+     obj({"username": S, "password": S, "role": enum("passenger", "driver")}, extra=False), ref("Account")),
+    ("POST", "/auth/login", RD, PILOT, "Sign in and get a bearer token",
+     obj({"username": S, "password": S}, extra=False), ref("Session")),
+    ("GET", "/auth/me", RD, PILOT, "The signed-in account", None, ref("Account")),
+    ("POST", "/auth/logout", RD, PILOT, "End this session", obj(), ANY),
+
+    # Rider: booking and offers
+    ("POST", "/itineraries", R, BOTH, "Book a one-way or round trip in one step (airport or city)",
+     obj({"request_id": KEY, "origin_id": S, "destination_id": S, "pickup_at": TIME, "return_at": nullable(TIME),
+          "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
+         {"experience": ref("Experience")}, extra=False),
+     obj({"id": UUID, "ride_ids": array(UUID)})),
+    ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
+    ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),
+    ("POST", "/requests/{id}/accept", R, BOTH, "Accept an offer (demo; signed-in mode pays through checkout first)",
+     obj({"offer_id": UUID}), RIDE),
+    ("POST", "/requests/{id}/checkout", R, PILOT, "Pay with the synthetic test card and accept the offer",
+     obj({"request_id": KEY, "offer_id": UUID, "scenario": enum("APPROVE_TEST")}), ANY),
+    ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
+     obj({"request_id": KEY, "expected_version": VERSION}), ANY),
+    ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    ("POST", "/requests/{id}/issue-pin", R, BOTH, "Confirm the car matches and show the 6-digit start PIN",
+     obj({"request_id": KEY, "expected_version": VERSION, "identity_matched": {"const": True}}), ANY),
+
+    # Rider: flights (signed-in mode)
+    ("GET", "/flight-plans", R, PILOT, "Flights linked to the rider's airport rides", None, array(ANY)),
+    ("POST", "/requests/{id}/flight-plan", R, PILOT, "Link a test flight to an airport ride",
+     obj({"request_id": KEY, "expected_version": VERSION, "flight_ref": S, "scheduled_at": TIME,
+          "buffer_minutes": {"type": "integer", "minimum": 15, "maximum": 240}}), ANY),
+    ("POST", "/requests/{id}/flight-decision", R, PILOT, "Keep the pickup, move it later, or unlink the flight",
+     obj({"request_id": KEY, "expected_version": VERSION,
+          "decision": enum("KEEP_PICKUP", "APPLY_LATER_PICKUP", "UNLINK")}), ANY),
+
+    # Shared: after the ride, help and safety
+    ("GET", "/feedback", RD, PILOT, "Ratings already given", None, array(ANY)),
+    ("POST", "/requests/{id}/feedback", RD, PILOT, "Rate a completed ride",
+     obj({"request_id": KEY, "rating": {"type": "integer", "minimum": 1, "maximum": 5}, "tags": array(S)}), ANY),
+    ("POST", "/requests/{id}/support", RD, PILOT, "Open a support case for a ride",
+     obj({"request_id": KEY, "kind": S}, {"item_category": nullable(S), "share_with_counterpart": BOOL}), ANY),
+    ("POST", "/requests/{id}/safety-report", RD, BOTH, "Report a safety concern",
+     obj({"request_id": KEY, "category": S}), ANY),
+
+    # Shared: consented one-shot location during a trip (signed-in mode)
+    ("GET", "/requests/{id}/location", RD, PILOT, "The other person's latest shared point, if any", None, ANY),
+    ("POST", "/requests/{id}/location-snapshot", RD, PILOT, "Share one point for up to 30 seconds",
+     obj({"expected_version": VERSION, "share": {"const": True}, "lat": {"type": "number"}, "lon": {"type": "number"},
+          "accuracy_m": {"type": "number"}, "observed_at": TIME, "source": S}), ANY),
+    ("POST", "/requests/{id}/location-consent", RD, PILOT, "Stop sharing", obj({"share": {"const": False}}), ANY),
+
+    # Driver: going online, invitations and offers
+    ("GET", "/availability", D, BOTH, "Whether the driver is taking rides", None, ref("Availability")),
+    ("POST", "/availability", D, BOTH, "Go online or offline",
+     obj({"request_id": KEY, "expected_version": VERSION, "available": BOOL}, {"until": nullable(TIME)}),
+     ref("Availability")),
+    ("GET", "/invitations", D, BOTH, "Rides the driver may offer on", None, array(ref("Invitation"))),
+    ("POST", "/invitations/{id}/bid", D, BOTH, "Send a private fare offer",
+     obj({"request_id": KEY, "driver_fare_cents": CENTS}), ref("Offer")),
+    ("POST", "/invitations/{id}/replacement", D, BOTH, "Take over a released ride at the posted fare",
+     obj({"request_id": KEY, "expected_version": VERSION, "driver_fare_cents": CENTS}), ANY),
+
+    # Driver: the trip
+    ("GET", "/assignments", D, BOTH, "The driver's accepted rides (with connection guidance)", None, RIDES),
+    ("POST", "/requests/{id}/ack-pickup", D, BOTH, "Confirm a rider's changed pickup time",
+     obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    ("POST", "/requests/{id}/driver-stage", D, BOTH, "On the way / arrived",
+     obj({"request_id": KEY, "expected_version": VERSION, "stage": S}), RIDE),
+    ("POST", "/requests/{id}/start", D, BOTH, "Start the trip with the rider's PIN",
+     obj({"request_id": KEY, "expected_version": VERSION, "pin": {"type": "string", "pattern": "^[0-9]{6}$"}}), RIDE),
+    ("POST", "/requests/{id}/delay", D, BOTH, "Report a later finish for the current trip",
+     obj({"request_id": KEY, "expected_version": VERSION, "observed_at": TIME, "estimated_end_at": TIME}), RIDE),
+    ("POST", "/requests/{id}/complete", D, BOTH, "Finish the trip", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    ("POST", "/requests/{id}/release", D, BOTH, "Hand a ride back so another driver can take it",
+     obj({"request_id": KEY, "expected_version": VERSION, "reason": S}, {"only_if_conflict": BOOL}), ANY),
+    ("GET", "/trip-history", D, BOTH, "Completed rides", None, RIDES),
+
+    # Driver: a ride back from the airport
+    ("GET", "/return-anchors", D, BOTH, "Drop-offs the driver could find a ride back from", None, array(ref("ReturnAnchor"))),
+    ("POST", "/return-plan", D, BOTH, "Rank ride-back options for one drop-off",
+     obj({"anchor_id": UUID, "destination": S, "deadline": TIME, "max_wait_min": INT,
+          "vehicle_cost_cents_per_mile": CENTS, "time_value_cents_per_hour": CENTS,
+          "min_incremental_value_cents": CENTS},
+         {"hypothetical_driver_fare_cents": CENTS, "at_airport_if_completed": BOOL}), ANY),
+    ("GET", "/return-watch", D, PILOT, "The driver's saved ride-back watch", None, ANY),
+    ("POST", "/return-watch", D, PILOT, "Start or stop watching for a ride back",
+     obj({"request_id": KEY, "expected_version": VERSION, "enabled": BOOL, "plan": nullable(ANY)}), ANY),
+    ("POST", "/invitations/{id}/return-offer", D, PILOT, "Offer on a ride the watch found",
+     obj({"request_id": KEY, "expected_version": VERSION}), ANY),
+
+    # Driver: onboarding and money (signed-in mode)
+    ("GET", "/onboarding", D, PILOT, "The driver's application", None, ANY),
+    ("POST", "/onboarding", D, PILOT, "Submit test documents and vehicle details",
+     obj({"request_id": KEY, "fixture": enum("VALID_TEST_DOCUMENTS"), "vehicle": VEHICLE,
+          "child_seats": {"type": "integer", "minimum": 0}, "wheelchair_accessible": BOOL}), ANY),
+    ("GET", "/wallet", D, PILOT, "Synthetic earnings and payouts", None, ANY),
+]
+
+
+def operation_id(method, path):
+    words = [w for w in path.replace("{id}", "by-id").strip("/").replace("-", "/").split("/") if w]
+    return method.lower() + "".join(w.capitalize() for w in words)
+
+
+# Writes that answer 201 Created the first time (a retry with the same key may answer 200).
+CREATED = {("POST", "/auth/register"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
+           ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
+           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/onboarding")}
+PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login")}
+
+
+def build():
+    paths = {}
+    for method, path, roles, modes, summary, body, response in OPS:
+        ok = "201" if (method, path) in CREATED else "200"
+        op = {
+            "operationId": operation_id(method, path),
+            "summary": summary,
+            "x-roles": list(roles),
+            "x-modes": list(modes),
+            "security": [] if (method, path) in PUBLIC else
+                        ([{"demoActor": []}, {"bearer": []}] if "demo" in modes else [{"bearer": []}]),
+        }
+        if "{id}" in path:
+            op["parameters"] = [{"name": "id", "in": "path", "required": True, "schema": UUID}]
+        if body is not None:
+            op["requestBody"] = {"required": True, "content": {"application/json": {"schema": body}}}
+        op["responses"] = {
+            ok: {"description": "OK", "content": {"application/json": {"schema": response}}},
+            "default": {"description": "Error", "content": {"application/json": {"schema": ref("Error")}}},
+        }
+        paths.setdefault(path, {})[method.lower()] = op
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "RideGuru app API",
+            "version": "0.1.0",
+            "description": (
+                "The calls the RideGuru rider and driver apps make. Synthetic test data only. "
+                "Generated by scripts/build_app_openapi.py; edit that file, not this one. "
+                "x-roles says who calls an operation; x-modes says which local server serves it "
+                "(demo = community_local.py, pilot = pilot_local.py). Writes that carry request_id are "
+                "safe to retry with the same key."
+            ),
+            "license": {"name": "AGPL-3.0-only", "identifier": "AGPL-3.0-only"},
+        },
+        "servers": [{"url": "http://127.0.0.1:8081", "description": "Demo (community_local.py)"},
+                    {"url": "http://127.0.0.1:8082", "description": "Signed in (pilot_local.py)"}],
+        "paths": dict(sorted(paths.items())),
+        "components": {
+            "schemas": COMPONENTS,
+            "securitySchemes": {
+                "bearer": {"type": "http", "scheme": "bearer", "description": "Token from POST /auth/login (signed-in mode)."},
+                "demoActor": {"type": "apiKey", "in": "header", "name": "X-Demo-Actor",
+                              "description": "Demo identity: rider-a, rider-b, driver-a or driver-b (demo mode only)."},
+            },
+        },
+    }
+
+
+def render():
+    return json.dumps(build(), indent=2) + "\n"
+
+
+def main():
+    text = render()
+    if "--check" in sys.argv:
+        if not OUT.exists() or OUT.read_text() != text:
+            print(f"{OUT.relative_to(ROOT)} is out of date. Run: python scripts/build_app_openapi.py")
+            return 1
+        print("Contract is up to date.")
+        return 0
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text)
+    print(f"Wrote {OUT.relative_to(ROOT)} ({len(OPS)} operations)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

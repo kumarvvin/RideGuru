@@ -1,0 +1,2 @@
+# Optional isolated PostgreSQL integration tests only.
+psycopg[binary]==3.2.13

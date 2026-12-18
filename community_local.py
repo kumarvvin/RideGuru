@@ -4,16 +4,34 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
+import sqlite3
+import logging
+from threading import Event, Thread
+from backend.community_store import SQLiteMarket
 from backend.app import Problem
 from backend.community_market import CommunityMarket, DEMO_ACTORS
 
-market = CommunityMarket()
+db_path=os.getenv("AERO_COMMUNITY_DB",str(Path(__file__).parent/".rideguru"/"community.sqlite3"))
+market = CommunityMarket() if db_path==":memory:" else SQLiteMarket(db_path)
+
+# Pages served from web/. Everything else is the JSON API.
+PAGES = {
+    "/": ("community.html", "text/html; charset=utf-8"),
+    "/app": ("app.html", "text/html; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/app-icon.svg": ("app-icon.svg", "image/svg+xml"),
+}
+
 class Handler(BaseHTTPRequestHandler):
+    def allowed(self):
+        host=self.headers.get("Host","")
+        return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None, f"http://{host}")
     def do_GET(self):
-        if self.path == "/":
-            data=(Path(__file__).parent/"web"/"community.html").read_bytes()
+        if self.path in PAGES and self.allowed():
+            name, content_type = PAGES[self.path]
+            data=(Path(__file__).parent/"web"/name).read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type","text/html; charset=utf-8")
+            self.send_header("Content-Type",content_type)
             self.send_header("Cache-Control","no-store")
             self.send_header("Content-Security-Policy","default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
             self.end_headers()
@@ -37,7 +55,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body,dict):raise Problem(400,"JSON object required")
             code,result=market.dispatch(self.command,self.path,DEMO_ACTORS.get(self.headers.get("X-Demo-Actor")),body)
         except Problem as e: code,result=e.status,{"error":e.message}
-        except (ValueError,TypeError):code,result=400,{"error":"Invalid request"}
+        except sqlite3.Error:code,result=503,{"error":"Local storage unavailable; retry without changing data"}
+        except (ValueError,TypeError,OverflowError):code,result=400,{"error":"Invalid request"}
         self.send_response(code)
         self.send_header("Content-Type","application/json")
         self.send_header("Cache-Control","no-store")
@@ -46,5 +65,22 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(result).encode())
 if __name__=="__main__":
     port=int(os.getenv("AERO_COMMUNITY_PORT","8081"))
-    print(f"AeroRide synthetic community demo: http://127.0.0.1:{port}",flush=True)
-    ThreadingHTTPServer(("127.0.0.1",port),Handler).serve_forever()
+    print(f"RideGuru synthetic community demo: http://127.0.0.1:{port}",flush=True)
+    seconds=int(os.getenv("AERO_COMMUNITY_TICK_SECONDS","30"))
+    if not 0<=seconds<=3600:
+        raise SystemExit("AERO_COMMUNITY_TICK_SECONDS must be 0–3600")
+    stop=Event()
+    def worker():
+        while not stop.wait(seconds):
+            try:
+                market.dispatch("POST","/dispatch-cycle",DEMO_ACTORS["reviewer"],{})
+            except Exception:
+                logging.exception("Local dispatch maintenance failed; next tick will retry")
+    thread=Thread(target=worker,daemon=True) if seconds else None
+    with ThreadingHTTPServer(("127.0.0.1",port),Handler) as server:
+        if thread:thread.start()
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+        finally:
+            stop.set()
+            if thread:thread.join(timeout=12)

@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
+import React, { useState } from "react";
+import { Text, TextInput, View } from "react-native";
+import type { Availability, Invitation, Ride } from "../api/client";
+import { useAct, useApp, useLoad } from "../app-context";
+import { DATA, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, clock, count, ends, miles, money, niceName, routeText, when } from "../format";
+import { Banner, Button, C, Card, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s } from "../ui";
+import { Needs } from "./Trips";
+
+type Onboarding = { status: string; vehicle?: string; version?: number };
+
+/** Signed-in drivers must be approved (with test documents) before going online. */
+function useApproval() {
+  const { api, conn } = useApp();
+  const { data } = useLoad(() => (conn.mode === "pilot" ? api.get<Onboarding>("/onboarding") : Promise.resolve({ status: "APPROVED" })));
+  return data;
+}
+
+function OnboardingCard({ status }: { status: Onboarding }) {
+  const { api } = useApp();
+  const act = useAct();
+  const [vehicle, setVehicle] = useState("SEDAN");
+  const [child, setChild] = useState(0);
+  const [wheelchair, setWheelchair] = useState(false);
+  if (status.status === "PENDING") {
+    return <Card><H2>Application sent</H2><Muted>A reviewer checks your test documents. You can go online once approved.</Muted></Card>;
+  }
+  return (
+    <Card>
+      <H2>Become a test driver</H2>
+      {status.status === "REJECTED" ? <Banner kind="warn">Your last application wasn't approved. You can send it again.</Banner> : null}
+      <Muted>Submit the sample test documents and your test vehicle. Never upload real documents.</Muted>
+      <Choices label="Test vehicle" value={vehicle} onChange={(v) => { setVehicle(v); if (!WHEELCHAIR_VEHICLES.includes(v)) setWheelchair(false); }}
+        options={Object.keys(DATA.capacity).map((v) => [v, VEHICLE_NAMES[v]] as [string, string])} />
+      <Stepper label="Child seats" value={child} min={0} max={2} unit={["child seat", "child seats"]} onChange={setChild} />
+      {WHEELCHAIR_VEHICLES.includes(vehicle) ? (
+        <Segmented label="Wheelchair accessible" value={wheelchair ? "yes" : "no"} onChange={(v) => setWheelchair(v === "yes")}
+          options={[["no", "Not accessible"], ["yes", "Wheelchair accessible"]]} />
+      ) : null}
+      <Button label="Submit test documents" onPress={act(() => api.post("/onboarding", {
+        fixture: "VALID_TEST_DOCUMENTS", vehicle, child_seats: child, wheelchair_accessible: wheelchair,
+      }, { action: "onboard:" + (status.version ?? 0) }), "Submitted. You can drive once a reviewer approves.")} />
+    </Card>
+  );
+}
+
+function AvailabilityCard() {
+  const { api } = useApp();
+  const act = useAct();
+  const { data: a } = useLoad(() => api.get<Availability>("/availability"));
+  if (!a) return null;
+  const on = a.available && a.effective !== false;
+  return (
+    <Card highlight={on}>
+      <Row style={{ justifyContent: "space-between" }}>
+        <View style={{ flexShrink: 1 }}>
+          <Text style={{ fontSize: 18, fontWeight: "800", color: C.ink }}>{on ? "You're available" : "You're offline"}</Text>
+          <Muted small>{on && a.until ? "Until " + when(a.until) : "Go online to get ride invitations."}</Muted>
+        </View>
+        <Button kind={on ? "ghost" : "accent"} label={on ? "Go offline" : "Go online"} onPress={act(() => api.post("/availability", {
+          expected_version: a.version, available: !on, until: on ? null : new Date(Date.now() + 12 * 3600000).toISOString(),
+        }, { action: "availability" }), on ? "You're offline. No new invitations." : "You're available for the next 12 hours.")} />
+      </Row>
+    </Card>
+  );
+}
+
+function InvitationCard({ i }: { i: Invitation }) {
+  const { api } = useApp();
+  const act = useAct();
+  const [fare, setFare] = useState("");
+  const [sent, setSent] = useState<{ cents: number; status: string } | null>(null);
+  const own = i.my_offer;
+  const mine = own ? (own.status === "REJECTED" ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  return (
+    <Card>
+      <Row style={{ justifyContent: "space-between" }}>
+        <H2>{routeText(i)}</H2>
+        <Text style={{ color: C.warn, fontWeight: "700" }}>Expires {clock(i.expires_at)}</Text>
+      </Row>
+      <Muted small>Pickup {when(i.pickup_window_start)} – {clock(i.pickup_window_end)}</Muted>
+      <Row>
+        {i.distance_miles10 ? <Text style={{ color: C.ink }}>{miles(i.distance_miles10)}</Text> : null}
+        <Text style={{ color: C.ink }}>· {count(i.seats, "rider")} · {count(i.bags, "bag")}</Text>
+      </Row>
+      <Needs r={i} />
+      {i.connection ? <Banner kind="ok">{i.connection === "RETURN" ? "Return opportunity · back to your previous pickup area" : "Pickup in your previous drop-off area"}</Banner> : null}
+      {i.replacement_driver_fare_cents !== undefined ? (
+        <>
+          <Banner>Another driver had to cancel. Take this ride at the agreed price.</Banner>
+          <Button label={"Take ride for " + money(i.replacement_driver_fare_cents)} onPress={act(() => api.post("/invitations/{id}/replacement",
+            { expected_version: i.expected_version, driver_fare_cents: i.replacement_driver_fare_cents },
+            { id: i.invitation_id, action: "replace:" + i.invitation_id }), "Ride added to your schedule.")} />
+        </>
+      ) : mine ? (
+        <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+      ) : (
+        <>
+          {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
+          <Text style={s.label}>Your price (you keep this; the rider sees it plus fees)</Text>
+          <Row>
+            <TextInput accessibilityLabel={"Your price for " + routeText(i)} testID={"fare-" + i.invitation_id} value={fare} onChangeText={setFare}
+              keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={C.muted} style={[s.input, { flex: 1 }]} />
+            <Button label="Send offer" onPress={act(async () => {
+              const dollars = Number(fare);
+              if (!fare || !(dollars > 0) || dollars > 1000) throw new Error("Enter a price between $1 and $1,000.");
+              const cents = Math.round(dollars * 100);
+              const o = await api.post<{ status: string; pricing: { total_cents: number } }>("/invitations/{id}/bid",
+                { driver_fare_cents: cents }, { id: i.invitation_id, action: "bid:" + i.invitation_id });
+              setSent({ cents, status: o.status });
+            }, "Offer sent.")} />
+          </Row>
+        </>
+      )}
+    </Card>
+  );
+}
+
+export function TodayScreen() {
+  const { api } = useApp();
+  const approval = useApproval();
+  const { data: invites, error } = useLoad(() => api.get<Invitation[]>("/invitations"));
+  if (approval && approval.status !== "APPROVED") return <View style={{ gap: 16 }}><H1>Today</H1><OnboardingCard status={approval} /></View>;
+  const list = [...(invites ?? [])].sort((a, b) => Number(b.replacement_driver_fare_cents !== undefined) - Number(a.replacement_driver_fare_cents !== undefined));
+  return (
+    <View style={{ gap: 16 }}>
+      <H1>Today</H1>
+      <AvailabilityCard />
+      {error ? <Banner kind="warn">{error}</Banner> : null}
+      <H2>Ride invitations</H2>
+      {invites && !list.length ? <Empty>No invitations right now. Stay online and they'll appear here.</Empty> : null}
+      {list.map((i) => <InvitationCard key={i.invitation_id} i={i} />)}
+    </View>
+  );
+}
+
+function NextStep({ r }: { r: Ride }) {
+  const { api } = useApp();
+  const act = useAct();
+  const [pin, setPin] = useState("");
+  const step = (stage: string, done: string) => act(() => api.post("/requests/{id}/driver-stage", { expected_version: r.version, stage },
+    { id: r.id, action: "stage:" + stage + ":" + r.id + ":" + r.version }), done);
+  if (r.pickup_change_pending) {
+    return (
+      <View style={{ gap: 8 }}>
+        <Banner kind="warn">The rider's pickup moved to {when(r.pickup_at)}. Confirm you can still make it.</Banner>
+        <Button label={"I can make " + clock(r.pickup_at)} onPress={act(() => api.post("/requests/{id}/ack-pickup", { expected_version: r.version },
+          { id: r.id, action: "ack-pickup:" + r.id + ":" + r.version }), "Thanks. The rider knows you're coming.")} />
+      </View>
+    );
+  }
+  if (r.status === "IN_PROGRESS") {
+    return <Button label="Complete trip" onPress={act(() => api.post("/requests/{id}/complete", { expected_version: r.version },
+      { id: r.id, action: "complete:" + r.id }), "Trip complete. Nice work.")} />;
+  }
+  if (r.driver_stage === "EN_ROUTE") return <Button label="I've arrived" onPress={step("ARRIVED", "The rider has been told you're here.")} />;
+  if (r.driver_stage !== "ARRIVED") return <Button label="Start driving to pickup" onPress={step("EN_ROUTE", "The rider can see you're on the way.")} />;
+  const due = new Date(r.pickup_at).getTime() <= Date.now();
+  return (
+    <View style={{ gap: 8 }}>
+      <Muted>Ask the rider for the 6-digit PIN on their phone.</Muted>
+      {due ? null : <Banner>You're early. You can start the trip at {clock(r.pickup_at)}.</Banner>}
+      <TextInput accessibilityLabel="Rider's PIN" testID={"pin-" + r.id} value={pin} onChangeText={(t) => setPin(t.replace(/\D/g, "").slice(0, 6))}
+        keyboardType="number-pad" placeholder="••••••" placeholderTextColor={C.muted} style={[s.input, { fontSize: 24, letterSpacing: 6, textAlign: "center" }]} />
+      <Button label={due ? "Start trip" : "Start trip at " + clock(r.pickup_at)} disabled={!due || pin.length !== 6}
+        onPress={act(() => api.post("/requests/{id}/start", { expected_version: r.version, pin }, { id: r.id, action: "start:" + r.id }), "Trip started.")} />
+    </View>
+  );
+}
+
+export function RidesScreen() {
+  const { api } = useApp();
+  const { data, error } = useLoad(() => api.get<Ride[]>("/assignments"));
+  const rides = [...(data ?? [])].sort((a, b) => a.pickup_at.localeCompare(b.pickup_at));
+  return (
+    <View style={{ gap: 16 }}>
+      <H1>Your rides</H1>
+      {error ? <Banner kind="warn">{error}</Banner> : null}
+      {data && !rides.length ? <Empty>No accepted rides yet. Offers riders accept show up here.</Empty> : null}
+      {rides.map((r, idx) => (
+        <Card key={r.id} highlight={idx === 0}>
+          <H2>{ends(r)[0]} pickup · {when(r.pickup_at)}</H2>
+          <Muted>{routeText(r)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
+          <Needs r={r} />
+          {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
+          <NextStep r={r} />
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+export function EarningsScreen() {
+  const { api, conn } = useApp();
+  const { data } = useLoad(() => api.get<Ride[]>("/trip-history"));
+  const { data: wallet } = useLoad(() => (conn.mode === "pilot" ? api.get<{ available_cents: number; held_cents: number }>("/wallet") : Promise.resolve(null)));
+  const trips = (data ?? []).filter((t) => t.status === "COMPLETED");
+  const payout = (t: Ride) => t.locked_pricing?.driver_payout_cents ?? 0;
+  const total = trips.reduce((sum, t) => sum + payout(t), 0);
+  return (
+    <View style={{ gap: 16 }}>
+      <H1>Earnings</H1>
+      <Card highlight>
+        <Muted small>{wallet ? "Ready to pay out (test money)" : "Completed trips (test mode)"}</Muted>
+        <Text testID="earnings-total" style={{ fontSize: 30, fontWeight: "800", color: C.ink }}>{money(wallet ? wallet.available_cents : total)}</Text>
+        <Muted small>{count(trips.length, "trip")}{wallet ? ` · ${money(wallet.held_cents)} on hold` : ""}</Muted>
+      </Card>
+      {trips.map((t) => (
+        <Card key={t.id}>
+          <Row style={{ justifyContent: "space-between" }}>
+            <View style={{ flexShrink: 1 }}><Text style={{ fontWeight: "700", color: C.ink }}>{routeText(t)}</Text><Muted small>{when(t.pickup_at)}</Muted></View>
+            <Text style={{ fontWeight: "800", color: C.ink }}>{money(payout(t))}</Text>
+          </Row>
+        </Card>
+      ))}
+      {data && !trips.length ? <Empty>Completed trips and what you earned will show here.</Empty> : null}
+      <Muted small>{niceName(conn.mode === "demo" ? conn.actor : conn.session?.account.username)} · test mode, no real money.</Muted>
+    </View>
+  );
+}

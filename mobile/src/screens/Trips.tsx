@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
+import React, { useState } from "react";
+import { Text, View } from "react-native";
+import type { Offer, Ride } from "../api/client";
+import { useAct, useApp, useLoad } from "../app-context";
+import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, money, niceName, routeText, when } from "../format";
+import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row } from "../ui";
+
+const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
+const LIVE = ["ASSIGNED", "IN_PROGRESS"];
+
+export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[] } }) {
+  return (
+    <Row>
+      <Chip>{VEHICLE_NAMES[r.vehicle ?? "SEDAN"] ?? r.vehicle}</Chip>
+      {r.child_seats ? <Chip warn>{count(r.child_seats, "child seat")}</Chip> : null}
+      {r.wheelchair_accessible ? <Chip warn>Wheelchair accessible</Chip> : null}
+      {(r.stops ?? []).map((st, i) => <Chip warn key={i}>{STOP_NAMES[st.kind] ?? st.kind} stop · {st.minutes} min</Chip>)}
+    </Row>
+  );
+}
+
+function OffersCard({ r }: { r: Ride }) {
+  const { api, conn } = useApp();
+  const act = useAct();
+  const { data: offers } = useLoad(() => api.get<Offer[]>("/requests/{id}/offers", r.id), [r.id]);
+  const list = [...(offers ?? [])].sort((a, b) => a.pricing.total_cents - b.pricing.total_cents);
+  const accept = (o: Offer) => conn.mode === "pilot"
+    ? api.post("/requests/{id}/checkout", { offer_id: o.offer_id, scenario: "APPROVE_TEST" }, { id: r.id, action: "checkout:" + r.id + ":" + o.offer_id })
+    : api.post("/requests/{id}/accept", { offer_id: o.offer_id }, { id: r.id });
+  return (
+    <Card>
+      <H2>Choose your driver</H2>
+      <Muted small>{routeText(r)} · {when(r.pickup_at)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
+      <Needs r={r} />
+      {r.status === "RECOVERY_PENDING" ? <Banner kind="warn">Your driver had to cancel. We're finding a replacement at the same price.</Banner> : null}
+      {offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
+        <>
+          <Empty>{r.dispatch_status === "SUPPORT_REQUIRED" ? "No driver has answered yet. Support has been alerted and will keep looking."
+            : r.search_again_available ? `No offers yet. We'll ask drivers again${r.next_search_at ? " around " + clock(r.next_search_at) : " soon"}.`
+            : "Drivers near you have been invited. Offers appear here automatically."}</Empty>
+          {r.search_again_available ? (
+            <Button kind="ghost" label="Ask drivers again now" onPress={act(() => api.post("/requests/{id}/search-again",
+              { expected_version: r.version }, { id: r.id, action: "search-again:" + r.id + ":" + r.version }), "Asking nearby drivers again.")} />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Banner>{count(list.length, "offer")} so far. Each driver set their own price.</Banner>
+          {list.map((o, i) => (
+            <Card key={o.offer_id} highlight={i === 0}>
+              <Row style={{ justifyContent: "space-between" }}>
+                <View>
+                  <Text style={{ fontWeight: "700", fontSize: 16, color: C.ink }}>{niceName(o.driver_label)}</Text>
+                  <Muted small>Offer valid until {clock(o.expires_at)}</Muted>
+                </View>
+                <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
+              </Row>
+              {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
+                onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
+            </Card>
+          ))}
+        </>
+      )}
+      <Button kind="danger" label="Cancel request" onPress={act(() => api.post("/requests/{id}/cancel",
+        { expected_version: r.version }, { id: r.id, action: "cancel:" + r.id }), "Request cancelled.")} />
+    </Card>
+  );
+}
+
+function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void }) {
+  const { api } = useApp();
+  const act = useAct();
+  if (r.pickup_change_pending) return <Banner>New pickup time {when(r.pickup_at)}. Waiting for your driver to confirm it.</Banner>;
+  const shown = pins[r.id];
+  if (shown && r.pin_status === "ACTIVE") {
+    return (
+      <View style={{ backgroundColor: C.warnBg, borderRadius: 14, padding: 16, gap: 4 }}>
+        <Text style={{ fontWeight: "700", color: C.ink }}>Your pickup PIN</Text>
+        <Text testID="pin" accessibilityLabel={"PIN " + shown.split("").join(" ")} style={{ fontSize: 36, fontWeight: "800", letterSpacing: 6, color: C.ink }}>{shown}</Text>
+        <Text style={{ color: C.warn }}>Tell your driver. Valid until {r.pin_expires_at ? clock(r.pin_expires_at) : "soon"}.</Text>
+      </View>
+    );
+  }
+  if (r.driver_stage !== "ARRIVED") return <Banner kind="warn">When your driver arrives, check the car and plate, then get your pickup PIN here.</Banner>;
+  if (r.pin_status === "ACTIVE") return <Banner kind="warn">A PIN was already shown on another screen. If you lost it, wait until {r.pin_expires_at ? clock(r.pin_expires_at) : "it expires"} and get a new one.</Banner>;
+  return (
+    <View style={{ gap: 8 }}>
+      <Banner kind="warn">Your driver has arrived. Check that the car and plate match before you continue.</Banner>
+      <Button label="The car matches. Show my PIN" onPress={act(async () => {
+        const res = await api.post<{ pin?: string }>("/requests/{id}/issue-pin", { expected_version: r.version, identity_matched: true },
+          { id: r.id, action: "pin:" + r.id });
+        if (res.pin) setPin(r.id, res.pin);
+      })} />
+    </View>
+  );
+}
+
+function LiveCard({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void }) {
+  const ident = (r as Ride & { pickup_identity?: { vehicle_class: string; sample_plate: string } }).pickup_identity;
+  const title = r.status === "IN_PROGRESS" ? "On your way to " + ends(r)[1]
+    : r.driver_stage === "ARRIVED" ? niceName(r.driver) + " has arrived"
+    : r.driver_stage === "EN_ROUTE" ? niceName(r.driver) + " is on the way"
+    : "Ride confirmed";
+  const pricing = r.locked_pricing;
+  return (
+    <Card highlight>
+      <H2>{title}</H2>
+      <Muted>{routeText(r)} · pickup {when(r.pickup_at)}</Muted>
+      <Row>
+        <Chip>{niceName(r.driver)}</Chip>
+        {ident ? <Chip>{VEHICLE_NAMES[ident.vehicle_class] ?? ident.vehicle_class} · plate {ident.sample_plate}</Chip> : null}
+        {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
+      </Row>
+      <Needs r={r} />
+      {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
+    </Card>
+  );
+}
+
+export function TripsScreen() {
+  const { api } = useApp();
+  const { data, error } = useLoad(() => api.get<Ride[]>("/requests"));
+  const [pins, setPins] = useState<Record<string, string>>({});
+  const setPin = (id: string, pin: string) => setPins((p) => ({ ...p, [id]: pin }));
+  const rides = data ?? [];
+  const byTime = (a: Ride, b: Ride) => a.pickup_at.localeCompare(b.pickup_at);
+  const live = rides.filter((r) => LIVE.includes(r.status)).sort(byTime);
+  const open = rides.filter((r) => OPEN.includes(r.status)).sort(byTime);
+  const past = rides.filter((r) => !LIVE.includes(r.status) && !OPEN.includes(r.status)).sort((a, b) => byTime(b, a));
+  return (
+    <View style={{ gap: 16 }}>
+      <H1>Trips</H1>
+      {error ? <Banner kind="warn">{error}</Banner> : null}
+      {data && !rides.length ? <Empty>No trips yet. Book a ride to get offers from nearby drivers.</Empty> : null}
+      {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} />)}
+      {open.map((r) => <OffersCard key={r.id} r={r} />)}
+      {past.length ? <H2>Past rides</H2> : null}
+      {past.map((r) => (
+        <Card key={r.id}>
+          <Row style={{ justifyContent: "space-between" }}>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(r)}</Text>
+              <Muted small>{when(r.pickup_at)}</Muted>
+            </View>
+            <Chip warn={r.status !== "COMPLETED"}>{r.status === "COMPLETED" ? "Completed" : "Cancelled"}</Chip>
+          </Row>
+          {r.status === "COMPLETED" && r.locked_pricing
+            ? <Muted small>Paid {money(r.locked_pricing.total_cents)} (test mode)</Muted> : null}
+        </Card>
+      ))}
+    </View>
+  );
+}

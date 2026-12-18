@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import appData from "./data/app-data.json";
+
+export type Place = { id: string; area: string; label: string };
+
+export const DATA = appData as unknown as {
+  routes: Record<string, Record<string, [number, number]>>;
+  capacity: Record<string, number[]>;
+  places: Place[];
+  cityRoutes: Record<string, Record<string, [number, number]>>;
+  points: Record<string, [number, number]>;
+  help: Record<string, unknown>;
+};
+
+export const AIRPORT_NAMES: Record<string, string> = { IAH: "Bush Intercontinental", HOU: "Hobby" };
+export const VEHICLE_NAMES: Record<string, string> = {
+  SEDAN: "Sedan", COMFORT: "Comfort", XL: "XL", SUV: "SUV", PREMIUM: "Premium",
+};
+export const STOP_NAMES: Record<string, string> = { FOOD: "Food", GROCERY: "Grocery", RESTROOM: "Restroom" };
+export const WHEELCHAIR_VEHICLES = ["XL", "SUV"];
+
+export const isAirport = (area: string) => area in AIRPORT_NAMES;
+export const areas = () => Array.from(new Set(DATA.places.map((p) => p.area)));
+export const cityAreas = () => Object.keys(DATA.cityRoutes).sort();
+export const placesIn = (area: string) => DATA.places.filter((p) => p.area === area);
+
+export function money(cents: number) {
+  return "$" + (cents / 100).toFixed(2);
+}
+
+export function miles(m10: number) {
+  return (m10 / 10).toFixed(m10 % 10 ? 1 : 0) + " mi";
+}
+
+export function count(n: number, word: string) {
+  return n + " " + (n === 1 ? word : word + "s");
+}
+
+export function when(iso: string) {
+  return new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+export function clock(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function niceName(label?: string | null) {
+  if (!label) return "Your driver";
+  const m = /^(driver|rider)-([a-z])$/.exec(label);
+  if (m) return (m[1] === "driver" ? "Driver " : "Rider ") + m[2].toUpperCase();
+  return label.length > 16 ? "Driver " + label.slice(-4).toUpperCase() : label;
+}
+
+type Leg = { direction: string; zone: string; airport?: string | null; destination_zone?: string };
+
+export function ends(r: Leg): [string, string] {
+  if (r.direction === "CITY") return [r.zone, r.destination_zone ?? ""];
+  if (r.direction === "TO_AIRPORT") return [r.zone, r.airport ?? ""];
+  return [r.airport ?? "", r.zone];
+}
+
+export function routeText(r: Leg) {
+  const [from, to] = ends(r);
+  return from + " → " + to;
+}
+
+/** Estimated miles×10 and minutes between two areas, or null if not served. */
+export function estimate(from: string, to: string): [number, number] | null {
+  if (isAirport(from) && !isAirport(to)) return DATA.routes[from]?.[to] ?? null;
+  if (isAirport(to) && !isAirport(from)) return DATA.routes[to]?.[from] ?? null;
+  if (!isAirport(from) && !isAirport(to) && from !== to) return DATA.cityRoutes[from]?.[to] ?? null;
+  return null;
+}
+
+/** Most riders, for a vehicle, that still fit `bags` bags. */
+export function maxSeats(vehicle: string) {
+  return DATA.capacity[vehicle]?.length ?? 4;
+}
+
+export function maxBags(vehicle: string, seats: number) {
+  return DATA.capacity[vehicle]?.[seats - 1] ?? 0;
+}
+
+export function friendly(code: string) {
+  return code.replace(/_/g, " ").toLowerCase();
+}

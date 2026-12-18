@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Choose the server and who you are: demo identities or a signed-in test account.
+import React, { useState } from "react";
+import { Platform, View } from "react-native";
+import { Api, DEMO_IDENTITIES, type Connection, type Mode, type Session } from "../api/client";
+import { Banner, Button, Card, Choices, Field, H1, H2, Muted, Segmented } from "../ui";
+
+export function defaultBaseUrl() {
+  // On the web the app is served by the RideGuru server itself; on a phone, type the computer's address.
+  return Platform.OS === "web" ? "" : "http://192.168.1.10:8081";
+}
+
+export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: (c: Connection) => void }) {
+  const [baseUrl, setBaseUrl] = useState(conn.baseUrl);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [creating, setCreating] = useState<"rider" | "driver" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const setMode = (mode: Mode) => onChange({ ...conn, mode, baseUrl, session: null });
+
+  async function signIn() {
+    setError(null);
+    const api = new Api({ ...conn, baseUrl, session: null });
+    try {
+      if (creating) {
+        await api.post("/auth/register", { username, password, role: creating === "driver" ? "driver" : "passenger" });
+      }
+      const session = await api.post<Session>("/auth/login", { username, password });
+      setPassword("");
+      onChange({ ...conn, baseUrl, session });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <View style={{ gap: 16 }}>
+      <H1>Account</H1>
+      <Banner kind="warn">Test mode. Use invented names only. No real rides, payments or personal details.</Banner>
+      <Card>
+        <H2>Server</H2>
+        <Field label="RideGuru server address" value={baseUrl} onChangeText={setBaseUrl} autoCapitalize="none"
+          autoCorrect={false} keyboardType="url" placeholder={Platform.OS === "web" ? "This site" : "http://192.168.1.10:8081"}
+          onBlur={() => onChange({ ...conn, baseUrl })} />
+        <Muted small>Demo server: port 8081. Signed-in server: port 8082. See mobile/README.md.</Muted>
+        <Segmented label="Mode" value={conn.mode} onChange={setMode}
+          options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
+      </Card>
+      {conn.mode === "demo" ? (
+        <Card>
+          <H2>Who are you?</H2>
+          <Choices label="Demo identity" value={conn.actor} onChange={(actor) => onChange({ ...conn, actor, baseUrl })}
+            options={DEMO_IDENTITIES.map((d) => [d.id, d.label] as [string, string])} />
+          <Muted small>Switch between a rider and a driver to try both sides of a ride.</Muted>
+        </Card>
+      ) : conn.session ? (
+        <Card>
+          <H2>Signed in</H2>
+          <Muted>{conn.session.account.username} · {conn.session.account.role === "driver" ? "Driver" : "Rider"}</Muted>
+          <Button kind="ghost" label="Sign out" onPress={async () => {
+            try { await new Api(conn).post("/auth/logout", {}); } catch { /* signing out locally is enough */ }
+            onChange({ ...conn, session: null });
+          }} />
+        </Card>
+      ) : (
+        <Card>
+          <H2>{creating ? "Create a test account" : "Sign in"}</H2>
+          {creating ? (
+            <Segmented label="Account type" value={creating} onChange={setCreating}
+              options={[["rider", "I'm a rider"], ["driver", "I'm a driver"]]} />
+          ) : null}
+          <Field label="Test username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} />
+          <Field label="Test password (12+ characters)" value={password} onChangeText={setPassword} secureTextEntry />
+          {error ? <Banner kind="warn">{error}</Banner> : null}
+          <Button label={creating ? "Create account" : "Sign in"} onPress={signIn}
+            disabled={username.length < 3 || password.length < 12} />
+          <Button kind="ghost" label={creating ? "I already have an account" : "Create a test account"}
+            onPress={() => setCreating(creating ? null : "rider")} />
+        </Card>
+      )}
+    </View>
+  );
+}

@@ -1,5 +1,11 @@
 {
-  "version": 1,
+  "version": 2,
   "allow_repository_owner": true,
-  "reviewer_ids": []
+  "reviewer_ids": [],
+  "solo_maintainer": {
+    "enabled": true,
+    "decided_by": "kumarvvin",
+    "decided_on": "2026-12-18",
+    "reason": "Solo-maintained project. AI assistants act through the owner's GitHub account, so the owner may approve scope for proposals and PRs authored under that account. Every such decision must carry a written Reason. Chosen in #36 (option 3)."
+  }
 }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RideGuru">
+  <!-- SPDX-License-Identifier: AGPL-3.0-only -->
+  <rect width="512" height="512" rx="112" fill="#131e38"/>
+  <path d="M140 330 C 190 330, 220 250, 270 230 S 350 190, 372 168" fill="none" stroke="#ffca48" stroke-width="30" stroke-linecap="round"/>
+  <circle cx="140" cy="330" r="40" fill="#ffffff"/>
+  <circle cx="140" cy="330" r="18" fill="#131e38"/>
+  <rect x="340" y="136" width="64" height="64" rx="14" fill="#ffca48"/>
+</svg>

@@ -1,15 +1,67 @@
-# RideGuru — AeroRide v0.6
+# RideGuru v0.16 (development; production readiness plan)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
-AeroRide is the rider-facing community project; AeroLoop is the route-optimization engine.
-This release builds from AeroLoop AWS v0.5 and uses the community charter and requirements v5.0.
+RideGuru is a general-purpose community mobility platform. Both local servers support airport transfers and city rides between nine Houston-area zones.
+This release builds from the legacy AWS v0.5 prototype and uses the community charter and requirements v5.0.
 The existing commission-based app and AWS template are retained for historical regression only.
 The legacy template is not suitable for launching the community service. Production security,
 infrastructure and operating approvals remain unverified.
 
-## Start with zero cloud cost
+## Try a city ride
 
-Python 3.12, standard library only for the new slice. Windows PowerShell or macOS/Linux:
+Run `python community_local.py` and open http://127.0.0.1:8081/. Choose **City ride** and two distinct areas. Select **Round trip** for two separately priced requests. Use **Drive** to submit a private fare and **Trips** to compare and accept offers. The map and search use synthetic pickup and drop-off points. Both legs are now created in one transaction. Check Trips after an uncertain response before changing details.
+
+Read [Location selection, transaction rules and database upgrades](docs/ITINERARIES.md) before opening an older local database.
+
+City requests use `direction="CITY"`, `airport=null`, `zone` for pickup and `destination_zone` for drop-off. Each city estimate uses synthetic center coordinates, a 1.25 distance multiplier, 35 mph and five minutes of access time. These figures do not use traffic or live addresses. Stops add the same modeled allowances as airport rides. City trips exclude airport fees, airport permits, flight plans and airport return matching. Driver and vehicle checks still apply.
+
+Run `python scripts/pilot_first_ride_smoke.py --city` to exercise the authenticated city flow with temporary synthetic accounts and simulated payments. Omit the flag for the airport flow.
+
+## Production engineering priority
+
+[P1a PostgreSQL reservation foundation](docs/POSTGRES_RESERVATION_FOUNDATION.md): isolated database implementation and integration tests; the existing pilot is unchanged.
+
+[Production engineering plan](docs/PRODUCTION_ENGINEERING_PLAN.md): database, security, payments, operational readiness and measured restricted-pilot gates before nonessential expansion. No paid infrastructure or actual payments are authorized.
+
+## Readiness review
+
+See [v0.12 readiness review and v0.12.1 hardening](docs/REVIEW_V0.12_READINESS.md). Local-only pilot; launch and scalable storage remain gated.
+
+## Driver-controlled return matching and productization
+
+See [v0.16 release notes](docs/COMMUNITY_RELEASE_V0.16.md) and the [production decision gates](docs/PRODUCTIZATION_GATE.md). Scoped opt-in watch, actual synthetic request matches, independently chosen return fares, consented checkout, measured completed-pair attribution with modeled economics. No live demand, paid data, forced discount or automatic assignment.
+
+## Flight-aware continuity and private reminders
+
+See [v0.15 release notes](docs/COMMUNITY_RELEASE_V0.15.md): opt-in synthetic flight observations, later inbound pickup recommendations, outbound check-in warnings, passenger decisions, flight-disruption no-show protection, and durable in-app booking/recovery reminders. No real airline feed or external push delivery.
+
+## Private feedback and trip support
+
+See [v0.14 release notes](docs/COMMUNITY_RELEASE_V0.14.md): private two-sided completed-trip feedback; booking, payment and service cases; versioned reviewer decisions and reopen; consent-limited item coordination with no personal contact exchange.
+
+## Safety continuity and reviewed renewals
+
+See [v0.13 safety continuity](docs/COMMUNITY_RELEASE_V0.13.md): independently reviewed synthetic eligibility renewal, case-specific restrictions and appeal, bounded pickup correction, and safe pre-start replacement preserving the booking and authorization.
+
+## Authenticated first-ride pilot (zero cloud cost)
+
+See [First ride test guide](docs/FIRST_RIDE_READY.md). Run `python pilot_local.py --init-reviewer test-reviewer` once, then `python pilot_local.py` and open http://127.0.0.1:8082/. Separate synthetic accounts, driver review, consented location test, simulated checkout, receipt and payout. No real identities or funds.
+
+## Rider and driver experience
+
+See [v0.12 release notes](docs/COMMUNITY_RELEASE_V0.12.md): saved/preferred drivers with opt-in and explicit fallback, fresh repeat trips, five reviewed synthetic vehicle classes, equipment requirements and bounded stops with schedule allowances.
+
+## Route-aware return advisory
+
+See [v0.11 route and optimization notes](docs/COMMUNITY_RELEASE_V0.11.md).
+Use the driver's existing return planner; optional local OSRM table improves
+partial-route evidence, with explicit modeled fallback, and no automatic
+assignment. Optional H3 and OR-Tools support are isolated from the default
+standard-library run.
+
+## Existing demo (zero cloud cost)
+
+Python 3.12, standard library only. Use the [local launch and test guide](docs/LOCAL_TEST_GUIDE.md) for clone instructions, recovery, return matching, availability, restart and reset. From the checkout:
 
 ```powershell
 python community_local.py
@@ -17,7 +69,7 @@ python community_local.py
 
 Open http://127.0.0.1:8081/ in your browser. This server binds only to loopback. The demo header
 selects **fabricated test identities**, not authenticated customers. Never expose it via tunneling
-or a proxy. State resets when the server process stops. No real passenger information, charges, insurance,
+or a proxy. Synthetic state persists by default in .rideguru/community.sqlite3; use only test identities. No real passenger information, charges, insurance,
 identity verification, flight data, permits or commercial bookings are involved.
 
 1. Passenger A: request a Katy → IAH ride with a pickup tomorrow.
@@ -34,9 +86,13 @@ No commission is withheld, and no funds move.
 ## Repeatable verification
 
 ```powershell
-python -m unittest discover -s tests -p test_community_market.py -v
+python -m unittest discover -s tests -p "test_community*.py" -v
 python scripts/community_smoke.py
-python -m compileall -q backend community_local.py
+python scripts/community_journey_smoke.py
+python scripts/pilot_first_ride_smoke.py
+python scripts/pilot_return_route_smoke.py
+python scripts/return_assignment_benchmark.py
+python -m compileall -q backend community_local.py pilot_local.py
 ```
 
 For historical v0.5 regression tests only, install optional dev requirements (boto3/cfn-lint)
@@ -45,13 +101,13 @@ Do not treat the old app's synthetic rates/behavior as the new product policy.
 
 ## Roadmap
 
-See [release status](docs/COMMUNITY_RELEASE_V0.6.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
+See [v0.11 release status](docs/COMMUNITY_RELEASE_V0.11.md), [v0.10 release status](docs/COMMUNITY_RELEASE_V0.10.md), [v0.9 release status](docs/COMMUNITY_RELEASE_V0.9.md), [functional completeness and backlog](docs/FUNCTIONAL_COMPLETENESS.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
 [governance proposal](GOVERNANCE.md) and [public requirements](docs/REQUIREMENTS.md).
 No AWS setup or paid API is necessary for local tests.
 
 ## Open source and participation
 
-The public project repository is RideGuru; AeroRide is the airport-first application.
+The public project and application are named RideGuru.
 The current source is licensed under the [GNU Affero General Public License,
 version 3 only](LICENSE) (SPDX: AGPL-3.0-only). Everyone may use, study, modify,
 redistribute and operate the software, including commercially, subject to its
@@ -72,3 +128,7 @@ not an incorporated entity or a funded commitment. No real rides are authorized 
 See the [review governance design](docs/AI_DEVELOPMENT_GOVERNANCE.md). The repository has a no-cost, deterministic risk/evidence planner and an advisory PR workflow. AI model integration is future work; no AI agent can approve a merge or deploy.
 
 The [governed contribution workflow](docs/CONTRIBUTION_WORKFLOW.md) describes automatic proposal intake, exact-revision scope review, PR linkage and the optional local AI review adapter.
+
+## Reference platforms
+
+The proposed [mobility reference review and parity plan](docs/MOBILITY_REFERENCE_REVIEW.md) documents Namma Yatri source inspection, Colorado Drivers Cooperative operations, Vision 2030 and the corresponding RideGuru capability/testing backlog. It does not claim feature parity or production readiness.

@@ -9,6 +9,18 @@ Replace the placeholders with the GitHub feature issue number and its exact SHA-
 - Expected behavior (before/after):
 - Affected users and workflows:
 
+## Collaboration handoff
+- Implementation coordinator (human / OpenAI / Claude), issue claim:
+- Agreed parent branch and exact base commit SHA:
+- Working branch, owned / changed paths, overlapping work/dependencies:
+- Next owner, blocker, and any required integration coordination:
+
+## Reference implementation and parity
+- Capability ID(s) from docs/MOBILITY_REFERENCE_REVIEW.md:
+- Verified upstream path and commit or operating/vision source (or explain why no comparable reference exists):
+- Workflow/state transitions, edge cases and intentional RideGuru divergences:
+- License/provenance for any reused code (or no upstream code copied):
+
 ## Evidence
 - Tests added and run:
 - Failure paths and regression coverage:

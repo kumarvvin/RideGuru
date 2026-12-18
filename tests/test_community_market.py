@@ -109,4 +109,20 @@ class CommunityMarketTests(unittest.TestCase):
         self.ride();o=self.bid(fare=7500)
         self.assertEqual(o,self.bid(fare=7500))
         self.assert_status(409,lambda:self.bid(fare=7400))
+    def test_invitation_retries_reach_new_eligible_drivers_without_bypassing_hold(self):
+        from backend.community_market import synthetic_profile,MAX_INVITES
+        # Existing two and ten additional reviewed profiles, one held.
+        for n in range(10):
+            uid=f"driver-test-{n:02d}"
+            self.market._profiles[uid]=synthetic_profile(self.now)
+            self.market._availability[uid]={"available":True,"until":(self.now+timedelta(days=1)).isoformat(),"version":1}
+        held="driver-test-09";self.market._profiles[held]["safety_hold"]=True
+        self.ride()
+        active=lambda:{i["driver"] for i in self.market._invites.values() if i["active"]}
+        first=active();self.assertEqual(len(first),MAX_INVITES);self.assertNotIn(held,first)
+        self.now+=timedelta(minutes=11);self.market.dispatch_cycle()
+        second=active();eligible=set(self.market._profiles)-{held}
+        self.assertEqual(len(second),MAX_INVITES);self.assertEqual(first|second,eligible)
+        self.assertNotIn(held,second)
+
 if __name__=="__main__": unittest.main()
