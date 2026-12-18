@@ -14,6 +14,7 @@ from hashlib import sha256
 from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
+from . import itineraries
 from .city_routes import ZONES, estimate
 from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start
 from .community_return import plan as return_advisory
@@ -97,6 +98,8 @@ class CommunityMarket:
         self.clock=clock
         self._lock=RLock()
         self._requests={}
+        self._itineraries={}
+        self._trip_points={}
         self._invites={}
         self._offers={}
         self._action_keys={}
@@ -578,6 +581,8 @@ class CommunityMarket:
                 raise Problem(400,"New pickup must be within the next 30 days")
             if flight and r["direction"]!="FROM_AIRPORT":
                 raise Problem(409,"Flight readiness applies only to inbound pickups")
+            effective = max(target,dt(r.get("confirmed_pickup_at",r["pickup_at"]))) if flight else target
+            itineraries.check_change(self,r,effective)
             r["flight_observed_at"]=observed.isoformat()
             # Early flight arrivals are advisory: do not silently move a commitment earlier.
             if flight:
@@ -926,9 +931,11 @@ class CommunityMarket:
             if path=="/dispatch-cycle" and role=="reviewer" and method=="POST":
                 fields(body,())
                 return 200,self.dispatch_cycle()
+            if path=="/itineraries" and role=="passenger" and method=="POST":
+                return itineraries.submit(self,uid,body)
             if path=="/requests" and role=="passenger":
                 if method=="POST": return 201,self.create(uid,body)
-                if method=="GET": return 200,[self._request_view(r) for r in self._requests.values() if r["passenger"]==uid]
+                if method=="GET": return 200,[itineraries.private_view(self,r) for r in self._requests.values() if r["passenger"]==uid]
             if path=="/return-anchors" and role=="driver" and method=="GET":
                 return 200,self.return_anchors(uid)
             if path=="/return-plan" and role=="driver" and method=="POST":
@@ -936,7 +943,7 @@ class CommunityMarket:
             if path=="/invitations" and role=="driver" and method=="GET":
                 return 200,self.invitations(uid)
             if path=="/assignments" and role=="driver" and method=="GET":
-                return 200,[self._request_view(r) for r in self._requests.values()
+                return 200,[itineraries.private_view(self,r) for r in self._requests.values()
                             if r["status"] in ACTIVE and r.get("driver")==uid]
             if path=="/reviews" and role=="reviewer" and method=="GET":
                 return 200,self.reviews()

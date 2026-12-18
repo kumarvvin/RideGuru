@@ -199,6 +199,7 @@ class JourneyTests(unittest.TestCase):
         self.market=self.reopen()
         self.assertEqual(self.current()["id"],self.r["id"])
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],7)
         self.arrive()
         self.bad(409,lambda:self.action("driver-a","start",pin="123456"))
+

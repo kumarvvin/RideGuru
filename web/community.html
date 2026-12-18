@@ -65,6 +65,27 @@ header{gap:4px;padding:10px 12px}h1{font-size:21px}nav button{padding:6px 9px;fo
 #service button[aria-pressed=true]{background:var(--ink);color:var(--accent);border-color:var(--ink)}
 #places>div{min-width:0}
 #journey{overflow-wrap:anywhere}
+.sky{padding-bottom:20px}
+#geo{width:100%;display:block;background:#e6eef6}
+#geo g{cursor:pointer;outline-offset:2px}
+#geo circle{fill:#fff;stroke:#345d95;stroke-width:2}
+#geo text{font-size:13px;font-weight:700;fill:#192f4b;paint-order:stroke;stroke:#e6eef6;stroke-width:4;stroke-linejoin:round}
+#geo .origin circle{fill:#ffca48;stroke:#172644;stroke-width:4}
+#geo .destination circle{fill:#172644;stroke:#fff;stroke-width:4}
+#geo .muted{opacity:.45;cursor:default}
+#geo .available:hover circle,#geo g:focus circle{fill:#9aefdd}
+#geo g:focus{outline:2px solid #274789}
+#geo .letter{stroke:none;font-size:12px}
+#geo .destination .letter{fill:white}
+#mapHint{padding:10px 18px 0;color:#29476e;font-size:14px;font-weight:bold}
+#metrics{padding:9px 18px 16px;font-size:16px}
+#stopsPick{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;align-items:center;margin-bottom:12px}
+#stopsPick button:not(#swap),#results button{display:block;text-align:left;background:#f5f7fc;color:var(--ink);border:1px solid var(--line);width:100%;padding:12px;font-size:14px}
+#stopsPick button[aria-pressed=true]{border-color:#496dbe;background:#edf2ff}
+#finder{padding:12px;border:1px solid var(--line);border-radius:12px;margin:0 0 12px}
+#results{max-height:185px;overflow:auto;margin-top:8px}
+#closeFinder{font-size:13px;min-height:36px}
+@media(max-width:820px){#geo{max-height:235px}.sky{padding-bottom:12px}#metrics{font-size:14px}}
 </style></head><body>
 <header><h1>Ride<span>Guru</span></h1><nav id="tabs" hidden aria-label="Ride navigation"><button id="book">Book</button><button id="trips">Trips</button><button id="drive">Drive</button></nav></header>
 <main>
@@ -74,17 +95,28 @@ header{gap:4px;padding:10px 12px}h1{font-size:21px}nav button{padding:6px 9px;fo
 <section id="requestPanel" class="hidden"><div class="ticket" aria-live="polite">
 <div class="sky"><small id="serviceLabel">HOUSTON / AIRPORT TRANSFER</small>
 <h2 id="journey"></h2><div id="when"></div>
-<svg viewBox="0 0 480 192" aria-hidden="true">
-<circle cx="366" cy="108" r="76" fill="#ffcf5c"/>
-<path d="M0 105 Q100 10 202 54 T376 19" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="5 6"/>
-<path fill="white" transform="translate(383 15) rotate(-22)" d="M-17 -3H-6L-17 -20L-10 -20L8 -4Q29 -4 29 0T8 4L-10 20H-17L-6 3H-17L-23 9H-27L-24 0L-27 -9H-23Z"/>
-<path fill="#6887ba" d="M0 124h43v-30h27v21h34V83h33v49h27V98h35V75h26v45h41V94h32v30h32V88h26v45h42V99h32v24h50v69H0Z"/>
-<path fill="#172644" d="M0 149h28v-29h43V96l18-15 16 15v50h17V62h9V50h21v12h7v91h17V94h33v40h22v-24h25v36h35v-35l16-10 15 10v38h26v-23h51v18h19V85h-7l-8-19h19v-9h3v9h20l-8 19h-7v59h60v48H0Z"/>
-<path stroke="#91a9d1" stroke-width="5" stroke-dasharray="4 6" d="M132 72v67m9-67v67m9-67v67m41-30v34M80 104v32m13-32v32m212-18v20"/>
-<path stroke="#ffda75" stroke-width="5" d="M401 74h26M37 131h22m138-24h6m152 29h30"/>
-<path fill="#0c162e" d="M0 179Q135 122 254 162T480 151V192H0Z"/>
-<path stroke="#ffcf5c" stroke-width="2" d="M0 189Q125 135 254 171T480 161" fill="none" stroke-dasharray="16 10"/>
-</svg></div>
+</div>
+<svg id="geo" viewBox="0 0 480 335" aria-label="Interactive Houston area diagram. Straight line between selected areas.">
+<defs><pattern id="gridMap" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#dce5ef"/></pattern></defs>
+<rect width="480" height="335" fill="url(#gridMap)"/>
+<path fill="#bedcec" d="M480 145L412 140 370 162 377 196 406 197 392 237 449 213 480 220ZM480 247L394 302 332 335H480Z"/>
+<path fill="#d1e6db" d="M71 80L151 97 177 126 109 127 56 111ZM235 48L266 38 294 74 264 78Z"/>
+<path fill="none" stroke="white" stroke-width="6" d="M0 109L219 122 303 101 480 102M81 0L220 122 305 185 412 308M241 0L220 122 197 211 123 335M0 282L220 122 315 0"/>
+<ellipse cx="222" cy="124" rx="60" ry="56" fill="none" stroke="white" stroke-width="5"/>
+<path id="connection" fill="none" stroke="#2755ad" stroke-width="5" stroke-linecap="round" stroke-dasharray="8 6"/>
+<g role="button" tabindex="0" aria-label="IAH" id="v1-iah-0" transform="translate(237.4 35.7)"><circle r="12"/><text x="18" y="4" text-anchor="start">IAH</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-iah-0"></text></g>
+<g role="button" tabindex="0" aria-label="HOU" id="v1-hou-0" transform="translate(259.6 166.0)"><circle r="12"/><text x="-18" y="5" text-anchor="end">HOU</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-hou-0"></text></g>
+<g role="button" tabindex="0" aria-label="Katy" id="v1-katy-0" transform="translate(50.2 113.0)"><circle r="12"/><text x="0" y="-20" text-anchor="middle">Katy</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-katy-0"></text></g>
+<g role="button" tabindex="0" aria-label="West Houston" id="v1-west-houston-0" transform="translate(128.6 122.7)"><circle r="12"/><text x="-6" y="30" text-anchor="middle">West Houston</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-west-houston-0"></text></g>
+<g role="button" tabindex="0" aria-label="Cypress" id="v1-cypress-0" transform="translate(99.0 43.7)"><circle r="12"/><text x="0" y="-20" text-anchor="middle">Cypress</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-cypress-0"></text></g>
+<g role="button" tabindex="0" aria-label="Sugar Land" id="v1-sugar-land-0" transform="translate(122.9 175.8)"><circle r="12"/><text x="0" y="29" text-anchor="middle">Sugar Land</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-sugar-land-0"></text></g>
+<g role="button" tabindex="0" aria-label="Downtown" id="v1-downtown-0" transform="translate(224.7 122.6)"><circle r="12"/><text x="0" y="-19" text-anchor="middle">Downtown</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-downtown-0"></text></g>
+<g role="button" tabindex="0" aria-label="Galveston" id="v1-galveston-0" transform="translate(444.4 296.1)"><circle r="12"/><text x="-18" y="4" text-anchor="end">Galveston</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-galveston-0"></text></g>
+<g role="button" tabindex="0" aria-label="Clear Lake" id="v1-clear-lake-0" transform="translate(334.7 198.0)"><circle r="12"/><text x="18" y="3" text-anchor="start">Clear Lake</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-clear-lake-0"></text></g>
+<g role="button" tabindex="0" aria-label="League City" id="v1-league-city-0" transform="translate(330.3 224.2)"><circle r="12"/><text x="-18" y="4" text-anchor="end">League City</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-league-city-0"></text></g>
+<g role="button" tabindex="0" aria-label="Texas City" id="v1-texas-city-0" transform="translate(404.1 264.9)"><circle r="12"/><text x="-18" y="5" text-anchor="end">Texas City</text><text class="letter" text-anchor="middle" y="4" id="letter-v1-texas-city-0"></text></g>
+<text x="16" y="315">Area diagram · No live traffic</text></svg>
+<p id="mapHint"></p>
 <div id="metrics"></div>
 <aside><strong>Choose your driver</strong><p class="caption">Compare private offers and see the fare and fees before you confirm. Sending a request doesn’t book a ride.</p></aside>
 </div>
@@ -94,12 +126,15 @@ header{gap:4px;padding:10px 12px}h1{font-size:21px}nav button{padding:6px 9px;fo
 <button type="button" id="cityRide">City ride</button>
 </div>
 <div id="mode"><button type="button" id="single">One way</button><button type="button" id="round">Round trip</button></div>
-<div id="places">
+<div id="stopsPick"><button type="button" id="editA"></button><button type="button" id="editB"></button><button type="button" id="swap" aria-label="Swap pickup and drop-off">⇅</button></div>
+<div id="finder" hidden><label id="lookupLabel" for="lookup">Find a pickup</label><input type="search" maxlength="90" id="lookup" autocomplete="off" placeholder="Area, sample street or terminal"><div id="results"></div><button id="closeFinder" type="button">Close search</button></div>
+<p class="caption">Tap A or B to search sample addresses and terminals. Use only test data.</p>
+<div id="places" hidden>
 <div><label for="airport">Airport</label><select id="airport"><option value="IAH">IAH — Bush Intercontinental</option><option value="HOU">HOU — Hobby</option></select></div>
 <div><label for="zone">Corridor</label><select id="zone"><option>Katy</option><option>West Houston</option><option>Cypress</option><option>Sugar Land</option><option>Downtown</option><option>Galveston</option><option>Clear Lake</option><option>League City</option><option>Texas City</option></select></div>
 <div hidden><label for="cityStart">Pickup area</label><select id="cityStart"><option>Clear Lake</option><option>Cypress</option><option>Downtown</option><option>Galveston</option><option selected>Katy</option><option>League City</option><option>Sugar Land</option><option>Texas City</option><option>West Houston</option></select></div>
 <div hidden><label for="cityEnd">Drop-off area</label><select id="cityEnd"><option>Clear Lake</option><option>Cypress</option><option selected>Downtown</option><option>Galveston</option><option>Katy</option><option>League City</option><option>Sugar Land</option><option>Texas City</option><option>West Houston</option></select></div>
-<button type="button" id="swap" aria-label="Swap pickup and drop-off">⇅</button></div><div hidden><label for="direction">Direction</label><select id="direction"><option value="TO_AIRPORT">To airport</option><option value="FROM_AIRPORT">From airport</option></select></div>
+</div><div hidden><label for="direction">Direction</label><select id="direction"><option value="TO_AIRPORT">To airport</option><option value="FROM_AIRPORT">From airport</option></select></div>
 <div id="whenFields"><div><label for="pickup">Pickup · device time</label><input type="datetime-local" id="pickup" required aria-describedby="houstonPickup"></div><div hidden><label for="back">Return · device time</label><input type="datetime-local" id="back" required disabled></div></div>
 <p id="houstonPickup" class="caption" aria-live="polite"></p><div id="party">
 <div><label for="seats">Passengers</label><input type="number" id="seats" min="1" max="4" value="1" required></div>
@@ -130,6 +165,11 @@ function requestAction(r,action,details={}){return api('/requests/'+r.id+'/'+act
 function localDate(value){let d=new Date(value);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)}
 function timeControl(c,r,label,action,value){let l=el('label',label),n=el('input');n.type='datetime-local';n.required=true;n.value=localDate(value);n.id=action+'-'+r.id;l.htmlFor=n.id;c.append(l,n,button('Submit update',async()=>{if(!n.checkValidity())throw new Error('Enter a valid time');let key=action==='delay'?'estimated_end_at':'ready_at';await requestAction(r,action,{[key]:new Date(n.value).toISOString(),observed_at:new Date().toISOString()});notify('Update recorded. Review schedule status.');await refresh()}))}
 function rideStatus(c,r){
+  if(r.trip_points){
+    const p=r.trip_points;
+    const labels=[p.origin_id,p.destination_id].map(id=>placesById[id]?.label||'Unavailable');
+    c.append(el('p','Leg '+p.leg+' · '+labels.join(' → '),'caption'));
+  }
   if(r.pickup_identity)c.append(el('p','Pickup identity (demo): '+r.pickup_identity.driver_label+' · '+r.pickup_identity.vehicle_class+' · plate '+r.pickup_identity.sample_plate,'caption'));
   if(r.driver_stage)c.append(el('p','Driver status: '+r.driver_stage.replaceAll('_',' ')+(r.driver_stage_stale?' (stale; refresh or contact support)':''),'caption'));
   if(r.passenger_stage)c.append(el('p','Passenger shared: '+r.passenger_stage.replaceAll('_',' '),'caption'));
@@ -438,11 +478,19 @@ function updateOptionalFields(){
   by('preferencePolicy').disabled=!by('preferred').value;
   for(const n of [1,2])by('minutes'+n).disabled=!by('stop'+n).value;
 }
-function bookingKey(details){
-  const fingerprint=JSON.stringify(details),owner=actor();
-  if(!pendingBooking||pendingBooking.fingerprint!==fingerprint||pendingBooking.owner!==owner)
-    pendingBooking={fingerprint,owner,key:uid()};
-  return pendingBooking.key;
+async function bookingKey(details){
+  // Keep only a digest and random replay key in this tab, never addresses or tokens.
+  const owner=actor();
+  const bytes=new TextEncoder().encode(JSON.stringify([owner,details]));
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  const slot='rideguru.pending.'+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  if(pendingBooking?.slot===slot)return pendingBooking;
+  let key;
+  try{key=sessionStorage.getItem(slot)}catch{}
+  if(!key||!/^[a-f0-9-]{36}$/.test(key))key=uid();
+  try{sessionStorage.setItem(slot,key)}catch{}
+  pendingBooking={slot,key,owner};
+  return pendingBooking;
 }
 function requestMessage(message,error=false){
   const n=by('requestMessage');n.textContent=message;n.className='form-message'+(error?' error':'');
@@ -464,7 +512,7 @@ function favoriteControls(c,r,favorites){
     let saved=favorites.some(f=>f.driver_id===r.driver);
     c.append(button(saved?'Remove saved driver':'Save this driver',async()=>{await api('/favorites',{request_id:uid(),ride_id:r.id,save:!saved});await refresh()}));
     let next=el('input');next.type='datetime-local';next.value=by('pickup').value;next.setAttribute('aria-label','New pickup time for repeat ride');
-    c.append(next,button('Repeat itinerary (new offers)',async()=>{if(!next.value)throw new Error('Choose pickup time');await api('/requests/'+r.id+'/repeat',{request_id:uid(),pickup_at:new Date(next.value).toISOString()});notify('New request created; no fare or driver reserved.');await refresh()}));
+    c.append(next,button('Repeat this leg (new offers)',async()=>{if(!next.value)throw new Error('Choose pickup time');await api('/requests/'+r.id+'/repeat',{request_id:uid(),pickup_at:new Date(next.value).toISOString()});notify('New request created; no fare or driver reserved.');await refresh()}));
   }
 }
 async function pilotDriverPanels(box,who){
@@ -647,38 +695,41 @@ async function refresh(){
     await showCases(box,who);
   }catch(e){if(actor()===who)notify(e.message,true)}
 }
-by('actor').addEventListener('change',()=>{trips=false;requestMessage('');notify('');refresh()});by('refresh').addEventListener('click',refresh);
+by('actor').addEventListener('change',()=>{resetPlaces();trips=false;requestMessage('');notify('');refresh()});by('refresh').addEventListener('click',refresh);
 by('pilotRefresh').addEventListener('click',refresh);
 by('authForm').addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter;if(b)b.disabled=true;try{let r=await api('/auth/login',{username:by('testName').value,password:by('testSecret').value});bearer=r.token;session=r.account;notify('Signed in to synthetic pilot.');await refresh()}catch(err){notify(err.message,true)}finally{by('testSecret').value='';if(b)b.disabled=false}});
 by('registerAccount').addEventListener('click',async e=>{const f=by('authForm');if(!f.reportValidity())return;e.target.disabled=true;try{await api('/auth/register',{username:by('testName').value,password:by('testSecret').value,role:by('signupRole').value});notify('Test account created. Enter your test password and sign in.')}catch(err){notify(err.message,true)}finally{by('testSecret').value='';e.target.disabled=false}});
-by('logoutAccount').addEventListener('click',async()=>{stopGps();try{await api('/auth/logout',{})}catch(err){notify(err.message,true)}finally{bearer=null;session=null;trips=false;pendingBooking=null;requestMessage('');await refresh()}});
+by('logoutAccount').addEventListener('click',async()=>{stopGps();try{await api('/auth/logout',{})}catch(err){notify(err.message,true)}finally{resetPlaces();bearer=null;session=null;trips=false;pendingBooking=null;requestMessage('');await refresh()}});
 
 by('requestForm').addEventListener('submit',async e=>{
   e.preventDefault();if(sending)return;
   sending=true;
   const locked=[by('actor'),by('logoutAccount'),by('submitRide')];
   locked.forEach(n=>n.disabled=true);
-  by('requestForm').inert=true;
-  let firstSaved=false;
+  by('requestPanel').inert=true;
+
   try{
-    const details={...rideRoute(),pickup_at:new Date(by('pickup').value).toISOString(),vehicle:pilot?by('vehicle').value:'SEDAN',seats:Number(by('seats').value),bags:Number(by('bags').value),
+    const [origin,destination]=selectedPoints();
+    const details={origin_id:origin.id,destination_id:destination.id,pickup_at:new Date(by('pickup').value).toISOString(),vehicle:pilot?by('vehicle').value:'SEDAN',seats:Number(by('seats').value),bags:Number(by('bags').value),
       ...(pilot?{experience:{child_seats:Number(by('childSeats').value),wheelchair_accessible:by('wheelchair').value==='true',preferred_driver_id:by('preferred').value||null,preferred_policy:by('preferred').value?by('preferencePolicy').value:'ANY',stops:[1,2].filter(n=>by('stop'+n).value).map(n=>({kind:by('stop'+n).value,minutes:Number(by('minutes'+n).value)}))}}:{})};
     const back=round?new Date(by('back').value).toISOString():null;
     if(back&&new Date(back)>Date.now()+30*86400000)throw new Error('Choose a return within 30 days.');
     if(back&&Date.parse(back)<Date.parse(details.pickup_at)+duration()[1]*60000)throw new Error('Allow enough time for the first trip.');
-    const key=bookingKey(details);
-    await api('/requests',{...details,request_id:key});
-    firstSaved=true;
-    if(back){
-      if(pendingBooking.back!==back){pendingBooking.back=back;pendingBooking.returnKey=uid()}
-      await api('/requests',{...details,pickup_at:back,...reverseRoute(details),request_id:pendingBooking.returnKey});
-    }
+    details.return_at=back;
+    const receipt=await bookingKey(details);
+    if(actor()!==receipt.owner)throw new Error('Account changed. Check Trips.');
+    await api('/itineraries',{...details,request_id:receipt.key});
+    try{sessionStorage.removeItem(receipt.slot)}catch{}
     pendingBooking=null;trips=true;requestMessage('');
     notify((back?'Both legs requested. ':'Request created. ')+(pilot?'Waiting for eligible test drivers.':'Open Drive to submit a private offer, then Trips to compare.'));
     await refresh();window.scrollTo(0,0)
-  }catch(err){requestMessage((firstSaved?'First leg saved. Check Trips before retrying the return. ':'')+err.message+' If you are unsure whether a request was saved, refresh your trips before changing details; retrying the same details uses the same request ID.',true);notify(err.message,true)}finally{sending=false;by('requestForm').inert=false;locked.forEach(n=>n.disabled=false)}
+  }catch(err){requestMessage(err.message+' If you are unsure whether a request was saved, refresh your trips before changing details; retrying the same details uses the same request ID.',true);notify(err.message,true)}finally{sending=false;by('requestPanel').inert=false;locked.forEach(n=>n.disabled=false)}
 });
-by('airport').addEventListener('change',()=>{for(let opt of by('zone').options)opt.disabled=by('airport').value==='HOU'&&['Clear Lake','League City','Texas City'].includes(opt.value);if(by('zone').selectedOptions[0]?.disabled)by('zone').value='Katy'});
+function syncZones(){
+  const supported=routes[by('airport').value];
+  for(const opt of by('zone').options)opt.disabled=!supported[opt.value];
+}
+by('airport').addEventListener('change',syncZones);
 by('demoOptions').hidden=pilot;
 if(pilot)by('experiencePanel').classList.remove('hidden');
 for(const id of ['vehicle','seats','bags','childSeats','wheelchair'])by(id).addEventListener('input',updateCaps);
@@ -687,19 +738,102 @@ by('pickup').addEventListener('input',updatePickupHint);updateCaps();updatePicku
 const routes={"IAH": {"Katy": [450, 60], "West Houston": [330, 45], "Cypress": [310, 45], "Sugar Land": [440, 60], "Downtown": [220, 35], "Clear Lake": [430, 55], "League City": [490, 65], "Texas City": [610, 80], "Galveston": [710, 90]}, "HOU": {"Katy": [410, 60], "West Houston": [300, 45], "Cypress": [460, 65], "Sugar Land": [280, 40], "Downtown": [110, 25], "Galveston": [420, 55]}};
 const cityRoutes={"Clear Lake":{"Cypress":[580,105],"Downtown":[276,53],"Galveston":[311,59],"Katy":[589,106],"League City":[47,14],"Sugar Land":[418,77],"Texas City":[205,41],"West Houston":[438,81]},"Cypress":{"Clear Lake":[580,105],"Downtown":[305,58],"Galveston":[889,158],"Katy":[185,37],"League City":[603,109],"Sugar Land":[306,58],"Texas City":[782,140],"West Houston":[190,38]},"Downtown":{"Clear Lake":[276,53],"Cypress":[305,58],"Galveston":[585,106],"Katy":[342,64],"League City":[301,57],"Sugar Land":[234,46],"Texas City":[479,88],"West Houston":[188,38]},"Galveston":{"Clear Lake":[311,59],"Cypress":[889,158],"Downtown":[585,106],"Katy":[878,156],"League City":[286,55],"Sugar Land":[688,123],"Texas City":[107,24],"West Houston":[735,131]},"Katy":{"Clear Lake":[589,106],"Cypress":[185,37],"Downtown":[342,64],"Galveston":[878,156],"League City":[599,108],"Sugar Land":[202,40],"Texas City":[775,138],"West Houston":[155,32]},"League City":{"Clear Lake":[47,14],"Cypress":[603,109],"Downtown":[301,57],"Galveston":[286,55],"Katy":[599,108],"Sugar Land":[418,77],"Texas City":[180,36],"West Houston":[451,83]},"Sugar Land":{"Clear Lake":[418,77],"Cypress":[306,58],"Downtown":[234,46],"Galveston":[688,123],"Katy":[202,40],"League City":[418,77],"Texas City":[587,106],"West Houston":[122,26]},"Texas City":{"Clear Lake":[205,41],"Cypress":[782,140],"Downtown":[479,88],"Galveston":[107,24],"Katy":[775,138],"League City":[180,36],"Sugar Land":[587,106],"West Houston":[630,113]},"West Houston":{"Clear Lake":[438,81],"Cypress":[190,38],"Downtown":[188,38],"Galveston":[735,131],"Katy":[155,32],"League City":[451,83],"Sugar Land":[122,26],"Texas City":[630,113]}};
 let city=false;
+const placesById={"v1-iah-0":{"id":"v1-iah-0","area":"IAH","label":"Bush Intercontinental · Terminal A","lat":29.9902,"lon":-95.3368},"v1-iah-1":{"id":"v1-iah-1","area":"IAH","label":"Bush Intercontinental · Terminal C","lat":29.9932,"lon":-95.3338},"v1-hou-0":{"id":"v1-hou-0","area":"HOU","label":"Hobby · Arrivals","lat":29.6454,"lon":-95.2789},"v1-hou-1":{"id":"v1-hou-1","area":"HOU","label":"Hobby · Departures","lat":29.6484,"lon":-95.2759},"v1-katy-0":{"id":"v1-katy-0","area":"Katy","label":"100 Demo Plaza","lat":29.7858,"lon":-95.8244},"v1-katy-1":{"id":"v1-katy-1","area":"Katy","label":"200 Sample Boulevard","lat":29.7888,"lon":-95.8214},"v1-west-houston-0":{"id":"v1-west-houston-0","area":"West Houston","label":"100 Demo Plaza","lat":29.76,"lon":-95.62},"v1-west-houston-1":{"id":"v1-west-houston-1","area":"West Houston","label":"200 Sample Boulevard","lat":29.763,"lon":-95.617},"v1-cypress-0":{"id":"v1-cypress-0","area":"Cypress","label":"100 Demo Plaza","lat":29.9691,"lon":-95.6972},"v1-cypress-1":{"id":"v1-cypress-1","area":"Cypress","label":"200 Sample Boulevard","lat":29.9721,"lon":-95.6942},"v1-sugar-land-0":{"id":"v1-sugar-land-0","area":"Sugar Land","label":"100 Demo Plaza","lat":29.6197,"lon":-95.6349},"v1-sugar-land-1":{"id":"v1-sugar-land-1","area":"Sugar Land","label":"200 Sample Boulevard","lat":29.6227,"lon":-95.6319},"v1-downtown-0":{"id":"v1-downtown-0","area":"Downtown","label":"100 Demo Plaza","lat":29.7604,"lon":-95.3698},"v1-downtown-1":{"id":"v1-downtown-1","area":"Downtown","label":"200 Sample Boulevard","lat":29.7634,"lon":-95.3668},"v1-galveston-0":{"id":"v1-galveston-0","area":"Galveston","label":"100 Demo Plaza","lat":29.3013,"lon":-94.7977},"v1-galveston-1":{"id":"v1-galveston-1","area":"Galveston","label":"200 Sample Boulevard","lat":29.3043,"lon":-94.7947},"v1-clear-lake-0":{"id":"v1-clear-lake-0","area":"Clear Lake","label":"100 Demo Plaza","lat":29.5609,"lon":-95.0835},"v1-clear-lake-1":{"id":"v1-clear-lake-1","area":"Clear Lake","label":"200 Sample Boulevard","lat":29.5639,"lon":-95.0805},"v1-league-city-0":{"id":"v1-league-city-0","area":"League City","label":"100 Demo Plaza","lat":29.5075,"lon":-95.0949},"v1-league-city-1":{"id":"v1-league-city-1","area":"League City","label":"200 Sample Boulevard","lat":29.5105,"lon":-95.0919},"v1-texas-city-0":{"id":"v1-texas-city-0","area":"Texas City","label":"100 Demo Plaza","lat":29.3838,"lon":-94.9027},"v1-texas-city-1":{"id":"v1-texas-city-1","area":"Texas City","label":"200 Sample Boulevard","lat":29.3868,"lon":-94.8997}};
+const locations=Object.values(placesById);
+const choices={};
+let editing=0;
+function resetPlaces(){
+  for(const key of Object.keys(choices))delete choices[key];
+  by('lookup').value='';by('results').replaceChildren();
+  by('airport').value='IAH';by('direction').value='TO_AIRPORT';
+  by('zone').value=by('cityStart').value='Katy';by('cityEnd').value='Downtown';
+  syncZones();serviceMode(false);setRound(false);
+}
+function pointFor(area){
+  return choices[area]||locations.find(p=>p.area===area);
+}
+function selectedPoints(){
+  const r=rideRoute();
+  const pair=city?[r.zone,r.destination_zone]:r.direction==='TO_AIRPORT'?[r.zone,r.airport]:[r.airport,r.zone];
+  return pair.map(pointFor);
+}
+function allowedPoint(place){
+  const other=selectedPoints()[1-editing].area,a=place.area;
+  if(city)return !(a in routes)&&a!==other;
+  if(other in routes)return !!routes[other][a];
+  return !!routes[a]?.[other];
+}
+function applyPlace(p){
+  if(sending)return;
+  if(!allowedPoint(p))return;
+  const id=city?(editing?'cityEnd':'cityStart'):(p.area in routes?'airport':'zone');
+  choices[p.area]=p;
+  by(id).value=p.area;
+  if(id==='airport')syncZones();
+  by('lookup').value='';
+  by('finder').hidden=true;
+  editing=1-editing;
+  preview();
+}
+function searchPlaces(){
+  const box=by('results');
+  box.replaceChildren();
+  const terms=by('lookup').value.toLowerCase().trim().split(/\s+/);
+  const matches=locations.filter(p=>allowedPoint(p)&&terms.every(t=>(p.area+' '+p.label).toLowerCase().includes(t)));
+  for(const p of matches){
+    const btn=el('button',p.area+' · '+p.label);
+    btn.type='button';btn.onclick=()=>applyPlace(p);box.append(btn);
+  }
+  if(!matches.length)box.append(el('p','No matching test address on this route. Try another area or terminal.','caption'));
+}
+function editPoint(index){
+  editing=index;
+  by('finder').hidden=false;
+  by('lookup').value='';
+  drawMap();
+  by('lookup').focus();
+}
+by('editA').onclick=()=>editPoint(0);
+by('editB').onclick=()=>editPoint(1);
+by('lookup').addEventListener('input',searchPlaces);
+by('closeFinder').onclick=()=>{by('finder').hidden=true;by(editing?'editB':'editA').focus()};
+by('lookup').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();by('results').firstElementChild?.focus()}
+  if(e.key==='Escape'){e.preventDefault();by('closeFinder').onclick()}
+});
+function drawMap(){
+  const pair=selectedPoints();
+  for(const [i,id] of ['editA','editB'].entries()){
+    const p=pair[i];
+    by(id).textContent=(i?'B  ·  ':'A  ·  ')+p.area+' — '+p.label;
+    by(id).setAttribute('aria-pressed',i===editing);
+  }
+  const project=p=>[48+(p.lon+95.83)*384,32+(30-p.lat)*378+(p.area==='League City'?6:0)];
+  const [[x,y],[u,v]]=pair.map(project);
+  by('connection').setAttribute('d','M'+x+' '+y+' L'+u+' '+v);
+  for(const p of locations.filter(p=>p.id.endsWith('-0'))){
+    const n=by(p.id),i=pair.findIndex(q=>q.area===p.area);
+    by('letter-'+p.id).textContent=i<0?'':i?'B':'A';
+    n.setAttribute('class',i===0?'origin':i===1?'destination':allowedPoint(p)?'available':'muted');
+    n.setAttribute('aria-disabled',!allowedPoint(p));
+    n.onclick=()=>{if(allowedPoint(p))applyPlace(pointFor(p.area))};
+    n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.onclick()}};
+  }
+  by('mapHint').textContent='Select a highlighted area for '+(editing?'drop-off B':'pickup A')+'.';
+  by('lookupLabel').textContent=editing?'Find a drop-off':'Find a pickup';
+  if(!by('finder').hidden)searchPlaces();
+}
+
 function rideRoute(){
   if(city)return {direction:'CITY',airport:null,zone:by('cityStart').value,destination_zone:by('cityEnd').value};
   return {direction:by('direction').value,airport:by('airport').value,zone:by('zone').value};
-}
-function reverseRoute(r){
-  if(r.direction==='CITY')return {zone:r.destination_zone,destination_zone:r.zone};
-  return {direction:r.direction==='TO_AIRPORT'?'FROM_AIRPORT':'TO_AIRPORT'};
 }
 function routeLabel(r){
   if(r.direction==='CITY')return r.zone+' → '+r.destination_zone;
   return r.direction==='TO_AIRPORT'?r.zone+' → '+r.airport:r.airport+' → '+r.zone;
 }
 function serviceMode(value){
+  editing=0;by("finder").hidden=true;
   city=value;
   by('cityRide').setAttribute('aria-pressed',city);
   by('airportRide').setAttribute('aria-pressed',!city);
@@ -740,6 +874,7 @@ function duration(){
   return [distance/10,time];
 }
 function preview(){
+  drawMap();
   const from=by('direction').value==='FROM_AIRPORT';
   const start=city?'cityStart':from?'airport':'zone',end=city?'cityEnd':from?'zone':'airport';
   const same=city&&by(start).value===by(end).value;
@@ -753,10 +888,12 @@ function preview(){
   const pickup=new Date(by('pickup').value);
   by('when').textContent=isNaN(pickup)?'Choose a pickup time':pickup.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+' Houston time';
   by('back').min=isNaN(pickup)?'':localDate(pickup.getTime()+min*60000);
-  by('returnNote').textContent=round?'Two separate requests with the same ride options. Each leg needs its own offer and confirmation.':'Compare driver offers before confirming. No payment now.';
+  by('returnNote').textContent=round?'Both legs are requested together. Choose and confirm a driver for each leg.':'Compare driver offers before confirming. No payment now.';
   by('submitRide').textContent=round?'Request offers for both legs →':'Request independent offers →';
 }
 by('swap').onclick=()=>{
+  if(sending)return;
+  by('finder').hidden=true;
   if(city){
     const a=by('cityStart'),b=by('cityEnd');
     [a.value,b.value]=[b.value,a.value];
@@ -782,8 +919,8 @@ for(const id of ['seats','bags']){
     wrap.append(btn);
   }
 }
-by('requestForm').addEventListener('change',preview);
-by('requestForm').addEventListener('input',e=>{if(e.target.id!=='airport')preview()});
+by('requestForm').addEventListener('change',e=>{if(e.target.id!=='lookup')preview()});
+by('requestForm').addEventListener('input',e=>{if(!['airport','lookup'].includes(e.target.id))preview()});
 serviceMode(false);setRound(false);
 refresh();
 </script></body></html>

@@ -7,6 +7,7 @@ from datetime import timedelta
 import re
 from .app import Problem, dt, integer
 from .community_market import CommunityMarket, fields, request_id, get_enum, new_id, synthetic_profile
+from . import itineraries
 from . import pilot_accounts as accounts, pilot_finance as finance, community_experience as experience
 from .community_recovery import OPEN
 from .pilot_safety import SafetyContinuity
@@ -164,7 +165,16 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
         fresh["experience"]={k:deepcopy(r.get(k,default)) for k,default in (
             ("stops",[]),("child_seats",0),("wheelchair_accessible",False))}
         fresh["experience"].update(preferred_policy="ANY",preferred_driver_id=None)
-        return self._once(uid,rid,"repeat",body,lambda:(201,self.create(uid,fresh)))
+        def create_repeat():
+            points = self._trip_points.get(rid)
+            if not points:
+                return 201,self.create(uid,fresh)
+            command = {k:fresh[k] for k in ("vehicle","seats","bags","experience","pickup_at")}
+            command.update(request_id=new_id(),origin_id=points["origin_id"],
+                           destination_id=points["destination_id"],return_at=None)
+            _, receipt = itineraries.submit(self,uid,command)
+            return 201,itineraries.private_view(self,self._requests[receipt["ride_ids"][0]])
+        return self._once(uid,rid,"repeat",body,create_repeat)
 
     def passenger_offers(self,rid,uid):
         rows=super().passenger_offers(rid,uid)

@@ -58,15 +58,23 @@ def main(city=False):
             availability=call("driver-test","/availability")
             call("driver-test","/availability",{"request_id":rid(),"expected_version":availability["version"],"available":True,"until":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat()})
             pickup=datetime.now(timezone.utc)+timedelta(seconds=5)
-            endpoints = ({"airport":None, "zone":"Katy", "destination_zone":"Downtown", "direction":"CITY"}
-                         if city else {"airport":"IAH","zone":"Katy","direction":"FROM_AIRPORT"})
-            ride=call("rider-test","/requests",{"request_id":rid(),**endpoints,"pickup_at":pickup.isoformat(),"vehicle":"XL","seats":2,"bags":2,"experience":{"stops":[{"kind":"FOOD","minutes":10}],"child_seats":1,"wheelchair_accessible":True,"preferred_driver_id":None,"preferred_policy":"ANY"}},201)
+            points = ("v1-katy-1","v1-downtown-0") if city else ("v1-iah-1","v1-katy-0")
+            command = {"request_id":rid(),"origin_id":points[0],"destination_id":points[1],
+                       "pickup_at":pickup.isoformat(),"return_at":None,"vehicle":"XL","seats":2,"bags":2,
+                       "experience":{"stops":[{"kind":"FOOD","minutes":10}],"child_seats":1,
+                                     "wheelchair_accessible":True,"preferred_driver_id":None,"preferred_policy":"ANY"}}
+            trip=call("rider-test","/itineraries",command,201)
+            assert call("rider-test","/itineraries",command)==trip
+            ride=call("rider-test","/requests")[0]
+            assert trip["ride_ids"]==[ride["id"]] and ride["trip_points"]["origin_id"]==points[0]
             route=f"/requests/{ride['id']}/"
             inv=call("driver-test","/invitations")[0]
+            assert "trip_points" not in inv and "origin_id" not in inv
             assert inv["stops"]==[{"kind":"FOOD","minutes":10}] and inv["duration_min"]==(84 if city else 80)
             bid=call("driver-test",f"/invitations/{inv['invitation_id']}/bid",{"request_id":rid(),"driver_fare_cents":7500},201)
             call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"DECLINE_TEST"},402)
             call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"APPROVE_TEST"})
+            assert call("driver-test","/assignments")[0]["trip_points"]==ride["trip_points"]
             assert call("rider-test",route+"route-preview")["source"]=="MODELED_CORRIDOR"
             call("driver-test",route+"location-consent",{"share":True})
             call("driver-test",route+"location",{"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":datetime.now(timezone.utc).isoformat(),"source":"SIMULATOR"})
@@ -131,6 +139,9 @@ def main(city=False):
             assert call("rider-test","/favorites")[0]["accepts_preference"]
             repeat_body={"request_id":rid(),"pickup_at":(datetime.now(timezone.utc)+timedelta(hours=1,minutes=30)).isoformat()}
             new=call("rider-test",route+"repeat",repeat_body,201)
+            assert new["trip_points"]["origin_id"]==points[0]
+            assert new["trip_points"]["destination_id"]==points[1]
+            assert new["trip_points"]["itinerary_id"]!=ride["trip_points"]["itinerary_id"]
             assert new["id"]!=ride["id"] and new["status"]=="REQUESTED" and new["stops"]==ride["stops"] and "locked_pricing" not in new
             assert call("rider-test",route+"repeat",repeat_body,201)["id"]==new["id"]
             fbody={"request_id":rid(),"rating":5,"tags":["PUNCTUAL"]}

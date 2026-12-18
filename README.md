@@ -9,7 +9,9 @@ infrastructure and operating approvals remain unverified.
 
 ## Try a city ride
 
-Run `python community_local.py` and open http://127.0.0.1:8081/. Choose **City ride** and two distinct areas. Select **Round trip** for two separately priced requests. Use **Drive** to submit a private fare and **Trips** to compare and accept offers. A failed second leg can be retried with the same first leg in the current page session. Check Trips before reloading or modifying the first leg.
+Run `python community_local.py` and open http://127.0.0.1:8081/. Choose **City ride** and two distinct areas. Select **Round trip** for two separately priced requests. Use **Drive** to submit a private fare and **Trips** to compare and accept offers. The map and search use synthetic pickup and drop-off points. Both legs are now created in one transaction. Check Trips after an uncertain response before changing details.
+
+Read [Location selection, transaction rules and database upgrades](docs/ITINERARIES.md) before opening an older local database.
 
 City requests use `direction="CITY"`, `airport=null`, `zone` for pickup and `destination_zone` for drop-off. Each city estimate uses synthetic center coordinates, a 1.25 distance multiplier, 35 mph and five minutes of access time. These figures do not use traffic or live addresses. Stops add the same modeled allowances as airport rides. City trips exclude airport fees, airport permits, flight plans and airport return matching. Driver and vehicle checks still apply.
 
