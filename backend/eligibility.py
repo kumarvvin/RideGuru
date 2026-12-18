@@ -60,7 +60,13 @@ def evaluate(profile,ride,now):
         if not isinstance(year,(int,Decimal)) or not 0<=pickup.year-year<=max_age: reasons.append('VEHICLE_AGE')
         if isinstance(seats,(int,Decimal)) and isinstance(bags,(int,Decimal)) and (seats<min_seats or bags<min_bags): reasons.append('CLASS_CAPACITY')
     permit=moment((v.get('airport_authorized_until') or {}).get(ride.get('airport')))
-    if permit is None or permit<=max(now,end): reasons.append('AIRPORT_AUTHORIZATION')
+    city = False
+    if ride.get('direction') == 'CITY' and ride.get('airport') is None:
+        from .city_routes import ZONES
+        start, finish = ride.get('zone'), ride.get('destination_zone')
+        city = (isinstance(start,str) and isinstance(finish,str) and
+                start in ZONES and finish in ZONES and start != finish)
+    if not city and (permit is None or permit<=max(now,end)): reasons.append('AIRPORT_AUTHORIZATION')
     stamp=moment(c.get('checked_at'))
     if stamp is None or not timedelta(0)<=now-stamp<=timedelta(hours=24): reasons.append('CLEANLINESS_CHECK_STALE')
     for k in CLEAN_FLAGS:

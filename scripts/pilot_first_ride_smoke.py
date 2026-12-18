@@ -16,7 +16,7 @@ sys.path.insert(0,str(ROOT))
 from backend.community_store import SQLiteMarket
 SECRET="synthetic-smoke-password-123"
 
-def main():
+def main(city=False):
     with tempfile.TemporaryDirectory() as tmp:
         db=Path(tmp)/"pilot.sqlite3"
         SQLiteMarket(db,mode="pilot").bootstrap_reviewer("review-test",SECRET)
@@ -58,13 +58,23 @@ def main():
             availability=call("driver-test","/availability")
             call("driver-test","/availability",{"request_id":rid(),"expected_version":availability["version"],"available":True,"until":(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat()})
             pickup=datetime.now(timezone.utc)+timedelta(seconds=5)
-            ride=call("rider-test","/requests",{"request_id":rid(),"airport":"IAH","zone":"Katy","direction":"FROM_AIRPORT","pickup_at":pickup.isoformat(),"vehicle":"XL","seats":2,"bags":2,"experience":{"stops":[{"kind":"FOOD","minutes":10}],"child_seats":1,"wheelchair_accessible":True,"preferred_driver_id":None,"preferred_policy":"ANY"}},201)
+            points = ("v1-katy-1","v1-downtown-0") if city else ("v1-iah-1","v1-katy-0")
+            command = {"request_id":rid(),"origin_id":points[0],"destination_id":points[1],
+                       "pickup_at":pickup.isoformat(),"return_at":None,"vehicle":"XL","seats":2,"bags":2,
+                       "experience":{"stops":[{"kind":"FOOD","minutes":10}],"child_seats":1,
+                                     "wheelchair_accessible":True,"preferred_driver_id":None,"preferred_policy":"ANY"}}
+            trip=call("rider-test","/itineraries",command,201)
+            assert call("rider-test","/itineraries",command)==trip
+            ride=call("rider-test","/requests")[0]
+            assert trip["ride_ids"]==[ride["id"]] and ride["trip_points"]["origin_id"]==points[0]
             route=f"/requests/{ride['id']}/"
             inv=call("driver-test","/invitations")[0]
-            assert inv["stops"]==[{"kind":"FOOD","minutes":10}] and inv["duration_min"]==80
+            assert "trip_points" not in inv and "origin_id" not in inv
+            assert inv["stops"]==[{"kind":"FOOD","minutes":10}] and inv["duration_min"]==(84 if city else 80)
             bid=call("driver-test",f"/invitations/{inv['invitation_id']}/bid",{"request_id":rid(),"driver_fare_cents":7500},201)
             call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"DECLINE_TEST"},402)
             call("rider-test",route+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"APPROVE_TEST"})
+            assert call("driver-test","/assignments")[0]["trip_points"]==ride["trip_points"]
             assert call("rider-test",route+"route-preview")["source"]=="MODELED_CORRIDOR"
             call("driver-test",route+"location-consent",{"share":True})
             call("driver-test",route+"location",{"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":datetime.now(timezone.utc).isoformat(),"source":"SIMULATOR"})
@@ -73,23 +83,32 @@ def main():
             def action(name,kind,expected=200,**extra):
                 current=call("rider-test","/requests")[0]
                 return call(name,route+kind,{"request_id":rid(),"expected_version":current["version"],**extra},expected)
-            # Synthetic diversion requires an explicit passenger decision and
-            # cannot change confirmed pickup or cancel the authorization.
-            action("rider-test","flight-plan",flight_ref="TEST-208",scheduled_at=(pickup-timedelta(minutes=45)).isoformat(),buffer_minutes=45)
-            plan=call("rider-test","/flight-plans")[0]
-            action("review-test","flight-observation",flight_ref=plan["flight_ref"],airport=plan["airport"],
-                scheduled_at=plan["scheduled_at"],generation=plan["generation"],observed_at=datetime.now(timezone.utc).isoformat(),status="DIVERTED",estimated_at=None)
-            assert call("rider-test","/requests")[0]["pickup_at"]==pickup.isoformat()
-            assert call("rider-test",route+"payment")["state"]=="AUTHORIZED"
-            notice=next(n for n in call("rider-test","/notifications") if n["kind"]=="FLIGHT_REVIEW_REQUIRED")
-            call("driver-test","/notifications/"+notice["id"]+"/read",{},404)
-            read=call("rider-test","/notifications/"+notice["id"]+"/read",{})
-            assert read["read_at"]
-            call("driver-test","/flight-plans",expected=404)
-            action("rider-test","flight-decision",decision="KEEP_PICKUP")
-            assert not call("rider-test","/requests")[0]["flight_advisory"]["review_required"]
-            assert not any(n["kind"]=="FLIGHT_REVIEW_REQUIRED" for n in call("rider-test","/notifications"))
-            action("rider-test","rider-stage",stage="BAGGAGE_CLAIM")
+            if city:
+                assert inv["destination_zone"]=="Downtown" and inv["airport"] is None
+                assert call("driver-test","/return-anchors")==[]
+                preview=call("rider-test",route+"route-preview")
+                assert (preview["origin"],preview["destination"])==("Katy","Downtown")
+                action("rider-test","flight-plan",expected=400,flight_ref="TEST-208",scheduled_at=pickup.isoformat(),buffer_minutes=90)
+                action("rider-test","rider-stage",expected=400,stage="BAGGAGE_CLAIM")
+                action("rider-test","rider-stage",stage="WALKING_TO_PICKUP")
+            else:
+                # Synthetic diversion requires an explicit passenger decision and
+                # cannot change confirmed pickup or cancel the authorization.
+                action("rider-test","flight-plan",flight_ref="TEST-208",scheduled_at=(pickup-timedelta(minutes=45)).isoformat(),buffer_minutes=45)
+                plan=call("rider-test","/flight-plans")[0]
+                action("review-test","flight-observation",flight_ref=plan["flight_ref"],airport=plan["airport"],
+                    scheduled_at=plan["scheduled_at"],generation=plan["generation"],observed_at=datetime.now(timezone.utc).isoformat(),status="DIVERTED",estimated_at=None)
+                assert call("rider-test","/requests")[0]["pickup_at"]==pickup.isoformat()
+                assert call("rider-test",route+"payment")["state"]=="AUTHORIZED"
+                notice=next(n for n in call("rider-test","/notifications") if n["kind"]=="FLIGHT_REVIEW_REQUIRED")
+                call("driver-test","/notifications/"+notice["id"]+"/read",{},404)
+                read=call("rider-test","/notifications/"+notice["id"]+"/read",{})
+                assert read["read_at"]
+                call("driver-test","/flight-plans",expected=404)
+                action("rider-test","flight-decision",decision="KEEP_PICKUP")
+                assert not call("rider-test","/requests")[0]["flight_advisory"]["review_required"]
+                assert not any(n["kind"]=="FLIGHT_REVIEW_REQUIRED" for n in call("rider-test","/notifications"))
+                action("rider-test","rider-stage",stage="BAGGAGE_CLAIM")
             action("driver-test","driver-stage",stage="EN_ROUTE")
             action("driver-test","driver-stage",stage="ARRIVED")
             pin=action("rider-test","issue-pin",identity_matched=True)["pin"]
@@ -99,6 +118,10 @@ def main():
             action("driver-test","start",expected=409,pin="000000" if pin!="000000" else "000001")
             action("driver-test","start",pin=pin);action("driver-test","complete")
             payment=call("rider-test",route+"payment")
+            if city:
+                assert payment["receipt"]["fare"]["external_fee_cents"]==0
+                assert payment["receipt"]["destination_zone"]=="Downtown"
+                assert payment["receipt"]["origin_zone"]=="Katy"
             assert payment["state"]=="CAPTURED" and payment["receipt"]["paid_cents"]==payment["amount_cents"]
             assert call("driver-test","/wallet")["available_cents"]==7500
             call("review-test",f"/finance/{ride['id']}/payout",{"request_id":rid(),"decision":"PAY_TEST"})
@@ -116,6 +139,9 @@ def main():
             assert call("rider-test","/favorites")[0]["accepts_preference"]
             repeat_body={"request_id":rid(),"pickup_at":(datetime.now(timezone.utc)+timedelta(hours=1,minutes=30)).isoformat()}
             new=call("rider-test",route+"repeat",repeat_body,201)
+            assert new["trip_points"]["origin_id"]==points[0]
+            assert new["trip_points"]["destination_id"]==points[1]
+            assert new["trip_points"]["itinerary_id"]!=ride["trip_points"]["itinerary_id"]
             assert new["id"]!=ride["id"] and new["status"]=="REQUESTED" and new["stops"]==ride["stops"] and "locked_pricing" not in new
             assert call("rider-test",route+"repeat",repeat_body,201)["id"]==new["id"]
             fbody={"request_id":rid(),"rating":5,"tags":["PUNCTUAL"]}
@@ -145,4 +171,4 @@ def main():
             print("PASS: authenticated first ride via HTTP, synthetic eligibility, bid, decline/authorize, route, consented location, restart, PIN, capture, receipt, payout and durable balanced journal")
         finally:
             server.terminate();server.wait(timeout=5)
-if __name__=="__main__":main()
+if __name__=="__main__":main(city="--city" in sys.argv)

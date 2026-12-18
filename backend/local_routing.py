@@ -20,7 +20,8 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
 def route_preview(ride,port=None,opener=None):
-    origin,dest=(ride["zone"],ride["airport"]) if ride["direction"]=="TO_AIRPORT" else (ride["airport"],ride["zone"])
+    from .city_routes import endpoints
+    origin, dest = endpoints(ride)
     fallback={"source":"MODELED_CORRIDOR","origin":origin,"destination":dest,
               "distance_miles10":ride["distance_miles10"],"duration_min":ride["duration_min"],
               "geometry":None,"notice":"Model estimate only; not live routing or traffic."}

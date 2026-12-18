@@ -14,9 +14,10 @@ from .community_market import CommunityMarket
 from .pilot_market import PilotMarket, PILOT_MAPS
 from .pilot_tracking import LocationBuffer
 from .app import Problem
+from . import itineraries
 
-SCHEMA_VERSION = 6
-DEMO_SCHEMA_VERSION = 3
+SCHEMA_VERSION = 8
+DEMO_SCHEMA_VERSION = 7
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
         "_availability", "_dispatch_state", "_journeys", "_cases")
@@ -77,14 +78,15 @@ class SQLiteMarket:
                 db.execute("CREATE TABLE market_meta(mode TEXT PRIMARY KEY CHECK(mode IN ('demo','pilot')))")
                 db.execute("INSERT INTO market_meta VALUES('demo')")
                 db.execute(f"PRAGMA user_version={target_version}")
-            elif version not in ((3,4,5,6) if self.mode=="pilot" else (3,)):
+            elif version not in ((3,4,5,6,8) if self.mode=="pilot" else (3,7)):
                 raise RuntimeError("Unsupported market schema; migration required")
             modes=db.execute("SELECT mode FROM market_meta").fetchall()
             if modes!=[(self.mode,)]:raise RuntimeError("Database mode mismatch; demo and pilot data must be isolated")
-            if version in (3,4,5) and self.mode=="pilot":
-                # Additive entity buckets; update only after verifying mode.
-                # Older pilot code refuses v6 rather than silently ignoring return watch.
+            if version != target_version:
+                itineraries.migrate(db)
                 db.execute(f"PRAGMA user_version={target_version}")
+            else:
+                itineraries.verify_catalog(db)
         if self.path.is_file():
             self.path.chmod(0o600)
 
@@ -115,6 +117,7 @@ class SQLiteMarket:
             k = tuple(json.loads(key)) if bucket in TUPLE_KEYS else key
             getattr(m, bucket)[k] = decoded(bucket, payload)
             old[(bucket,key)] = (payload,owner,ride_id,status,position)
+        itineraries.load(db,m)
         m._events = [json.loads(row[0]) for row in db.execute("SELECT payload FROM audit ORDER BY seq")]
         return m, old, len(m._events)
 
@@ -146,6 +149,7 @@ class SQLiteMarket:
                     VALUES(?,?,?,?,?,?,?) ON CONFLICT(bucket,entity_key) DO UPDATE SET
                     payload=excluded.payload,owner=excluded.owner,ride_id=excluded.ride_id,
                     status=excluded.status,position=excluded.position""", (bucket,key,*row))
+        itineraries.save(db,m)
         for event in m._events[event_count:]:
             db.execute("INSERT INTO audit(event_id,payload) VALUES(?,?)", (event["event_id"],encode(event)))
             db.execute("INSERT INTO outbox(event_id,kind,created_at) VALUES(?,?,?)",
