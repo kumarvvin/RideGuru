@@ -18,7 +18,8 @@ def main():
         def settle(page):
             # Loopback HTTP only; wait for completed UI refresh (no arbitrary long sleeps).
             page.wait_for_load_state("networkidle")
-            if page.locator("#pilotIdentity").is_visible():
+            # The rider console opens on the Book tab; the private reports live on Trips.
+            if page.locator("#pilotIdentity").is_visible() and page.locator("#tripPanel").is_visible():
                 expect(page.get_by_role("heading",name="Your private reports" if "reviewer" not in page.locator("#accountLabel").inner_text() else "Safety case desk",exact=True)).to_be_visible()
         def click(page,name):
             # Every authenticated action refreshes the safety desk last; wait
@@ -77,7 +78,7 @@ def main():
                 # 90–150 seconds away, allowing UI actions to complete first.
                 pickup=math.ceil((time.time()+90)/60)*60
                 rider.locator("#pickup").fill(rider.evaluate("(ms)=>localDate(new Date(ms))",pickup*1000))
-                click(rider,"Request independent offers");click(driver,"Refresh")
+                click(rider,"Request independent offers →");click(driver,"Refresh")
                 driver.locator("[id^=fare-]").first.fill("75")
                 click(driver,"Submit private offer");click(rider,"Refresh");fits_mobile(rider)
                 click(rider,"Authorize test payment and book");fits_mobile(rider)

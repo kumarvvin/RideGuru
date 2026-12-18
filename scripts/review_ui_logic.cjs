@@ -16,7 +16,7 @@ class Node {
 const ids={pickup:new Node('input'),vehicle:new Node('select'),seats:new Node('input'),bags:new Node('input')};
 ids.vehicle.value='SEDAN';ids.seats.value='4';ids.bags.value='4';
 const dom={getElementById:id=>ids[id]||(ids[id]=new Node('div')),createElement:tag=>new Node(tag),body:{dataset:{pilot:'true'}}};
-let ctx=vm.createContext({document:dom,console,Date,Intl,crypto:require('crypto').webcrypto});
+let ctx=vm.createContext({document:dom,console,Date,Intl,crypto:require('crypto').webcrypto,TextEncoder,requestAnimationFrame:fn=>fn()});
 vm.runInContext(source,ctx);
 const flatten=n=>[n,...n.children.flatMap(flatten)];
 (async()=>{
@@ -32,7 +32,8 @@ const flatten=n=>[n,...n.children.flatMap(flatten)];
   ids.vehicle.value='XL';ids.seats.value='4';ids.wheelchair.value='true';
   vm.runInContext('updateCaps()',ctx);assert.equal(ids.bags.max,3);assert.equal(ids.seats.max,5);
   ids.vehicle.value='SEDAN';vm.runInContext('updateCaps()',ctx);assert.ok(ids.wheelchair.validationMessage);
-  const keys=JSON.parse(vm.runInContext(`JSON.stringify((()=>{let a=bookingKey({seats:2}),b=bookingKey({seats:2}),c=bookingKey({seats:3});session={id:'new-rider',role:'passenger'};let d=bookingKey({seats:3});return [a,b,c,d]})())`,ctx));
+  // bookingKey is async (SHA-256 digest of the booking); compare the replay keys it returns.
+  const keys=JSON.parse(await vm.runInContext(`(async()=>{let a=(await bookingKey({seats:2})).key,b=(await bookingKey({seats:2})).key,c=(await bookingKey({seats:3})).key;session={id:'new-rider',role:'passenger'};let d=(await bookingKey({seats:3})).key;return JSON.stringify([a,b,c,d])})()`,ctx));
   assert.equal(keys[0],keys[1]);assert.notEqual(keys[1],keys[2]);assert.notEqual(keys[2],keys[3]);
   vm.runInContext("requestMessage('test failure',true)",ctx);assert.equal(ids.requestMessage.textContent,'test failure');assert.equal(ids.requestMessage.focused,true);
   vm.runInContext('updatePickupHint();updateOptionalFields()',ctx);
