@@ -21,7 +21,8 @@ Driver A and Driver B. The demo drivers are already approved and available.
 
 A full ride:
 
-1. **Rider A**: Book → choose area, airport and time → **Request offers**.
+1. **Rider A**: Book → choose **Airport** or **City ride**, the areas, the pickup and drop-off points
+   and the time → **Request offers**. **Round trip** books both legs in one request.
 2. **Driver A**: Today → type a price → **Send offer**.
 3. **Rider A**: Trips → **Accept**.
 4. **Driver A**: Rides → **Start driving to pickup** → **I've arrived**.
@@ -39,8 +40,9 @@ python pilot_local.py
 
 Open http://127.0.0.1:8082/app.
 
-- **Rider:** Create a test account → I'm a rider. Book, then accept an offer with the simulated
-  test card (no money moves).
+- **Rider:** Create a test account → I'm a rider. Book (optionally a larger vehicle, child seats,
+  wheelchair access with an XL or SUV, and up to two short stops under **Extras**), then accept an
+  offer with the simulated test card (no money moves).
 - **Driver:** Create a test account → I'm a driver. Choose a vehicle and submit test documents.
 - **Reviewer:** open http://127.0.0.1:8082/ in another browser or a private window, sign in as
   `reviewer-one`, and approve the driver. The driver's app updates by itself. Then switch
@@ -59,7 +61,8 @@ can also keep watching until their home-by time; matches appear on Rides.
 
 Riders can add a test flight (numbers like `TEST-1234`) to an upcoming ride. A reviewer records
 test flight updates in the operations console. If the flight lands late, the rider is offered a
-later pickup; if a departure is at risk, they're asked to confirm their pickup time.
+later pickup; if a departure is at risk, they're asked to confirm their pickup time. If a moved pickup
+affects an assigned ride, the driver confirms the new time (or releases the ride) before pickup.
 
 ## What it can't do yet
 
