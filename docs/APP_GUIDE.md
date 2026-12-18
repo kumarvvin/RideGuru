@@ -111,6 +111,15 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 (signed-in mode).
 
 
+## Where the money goes (public cost page)
+
+Open http://127.0.0.1:8081/costs (or **Where the money goes** in Account). No sign-in needed. It
+shows the monthly costs, the drivers' dues from the last 30 days (computed live from completed
+trips with the subscription rule), how much of the costs they cover, and open bounties anyone can
+pick up. Only totals are shown: no names, trips or per-driver amounts. In this test version the
+budget and bounties are examples in `backend/ledger.py`, to be replaced with real quotes; the
+"stop new bookings if underfunded" rule is a proposal and isn't enforced.
+
 ## Messages and test calls during a trip
 
 On an assigned or in-progress trip, the rider (Trips) and the driver (Rides) can open **Message or

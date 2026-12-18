@@ -400,6 +400,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             role=get_enum(body["role"],("passenger","driver"),"role")
             return 201,self.create_account(body["username"],body["password"],role)
         if path=="/auth/login" and method=="POST":return self.login(body)
+        if path=="/public/ledger" and method=="GET":return 200,self.public_ledger()
         if path=="/auth/phone/start" and method=="POST":return self.phone_start(body)
         if path=="/auth/phone/verify" and method=="POST":return self.phone_verify(body)
         actor,digest=self.session(token);uid,role=actor["id"],actor["role"]

@@ -17,6 +17,7 @@ from .pricing import ROUTES, VEHICLES
 from . import itineraries
 from . import fair_fares
 from .subscriptions import DriverSubscriptions
+from .ledger import PublicLedger
 from .city_routes import ZONES, estimate
 from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start, driver_guidance, connection_label
 from .community_return import plan as return_advisory
@@ -122,7 +123,7 @@ def breakdown(fare, airport, suggested=None):
 from .trip_contact import TripContact  # noqa: E402
 
 
-class CommunityMarket(TripContact, DriverSubscriptions):
+class CommunityMarket(TripContact, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -1058,6 +1059,9 @@ class CommunityMarket(TripContact, DriverSubscriptions):
         with self._lock:
             if path=="/health" and method=="GET":
                 return 200,{"status":"ok","mode":"synthetic-community-only","policy":POLICY_VERSION}
+            if path=="/public/ledger" and method=="GET":
+                self._refresh()
+                return 200,self.public_ledger()
             if not actor or self._role(actor[0])!=actor[1] or actor[1] not in ("passenger","driver","reviewer"):
                 raise Problem(401,"Synthetic identity required")
             uid,role=actor
