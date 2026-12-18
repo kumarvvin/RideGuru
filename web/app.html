@@ -1,0 +1,899 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131e38">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RideGuru">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/app-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/app-icon.svg">
+<title>RideGuru</title>
+<style>
+:root {
+  --ink: #131e38;
+  --ink-2: #26345a;
+  --muted: #55607a;
+  --line: #dce2ef;
+  --soft: #eef1f7;
+  --bg: #f5f7fb;
+  --accent: #ffca48;
+  --info-bg: #e8f0ff;
+  --info: #163a8a;
+  --ok-bg: #e6f4ec;
+  --ok: #1a6b43;
+  --warn-bg: #fff6dc;
+  --warn: #5c4a12;
+  --danger: #a12d2d;
+  --radius: 14px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #2457c5; outline-offset: 2px; }
+.app { max-width: 480px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; background: var(--bg); }
+.top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background: var(--ink); color: #fff;
+}
+.brand { font-weight: 800; font-size: 22px; letter-spacing: -.3px; }
+.brand span { color: var(--accent); }
+.brand small { font-size: 13px; font-weight: 600; color: #c7d0e4; margin-left: 6px; }
+.avatar {
+  min-width: 44px; height: 44px; padding: 0 12px; border-radius: 22px; border: 0;
+  background: var(--ink-2); color: #fff; font-weight: 700; font-size: 14px;
+}
+main { flex: 1; padding: 16px 16px 96px; display: flex; flex-direction: column; gap: 14px; }
+h1 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.3px; }
+h2 { margin: 0; font-size: 18px; line-height: 1.25; }
+p { margin: 0; line-height: 1.45; }
+.muted { color: var(--muted); font-size: 14px; }
+.small { font-size: 13px; }
+.card {
+  background: #fff; border: 1px solid var(--line); border-radius: 16px;
+  padding: 16px; display: flex; flex-direction: column; gap: 12px;
+}
+.card.pick { border: 2px solid var(--ink); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stack { display: flex; flex-direction: column; gap: 4px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.btn {
+  min-height: 50px; border-radius: 12px; border: 0; padding: 0 18px;
+  font-weight: 700; font-size: 16px; background: var(--accent); color: var(--ink);
+}
+.btn.big { min-height: 58px; font-size: 18px; }
+.btn.ghost { background: #fff; border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+.btn.outline { background: #fff; border: 1px solid var(--ink); }
+.btn.dark { background: var(--ink); color: #fff; }
+.link {
+  min-height: 44px; border: 0; background: transparent; padding: 0 8px;
+  font-weight: 600; font-size: 15px; color: #2457c5; align-self: center;
+}
+.link.danger { color: var(--danger); }
+.seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 4px; background: var(--soft); border-radius: 12px; }
+.seg button { min-height: 42px; border: 0; border-radius: 9px; background: transparent; font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.field { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+.field label, .field .lbl { font-size: 12px; color: var(--muted); }
+.field select, .field input { border: 0; padding: 2px 0; background: transparent; font-size: 16px; font-weight: 600; outline: none; width: 100%; }
+.stepper { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+.stepper b { font-size: 15px; }
+.stepper div { display: flex; gap: 4px; }
+.stepper button { width: 40px; height: 40px; border-radius: 10px; border: 0; background: var(--soft); font-weight: 800; font-size: 18px; }
+.chip { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 8px; background: var(--soft); font-size: 12px; font-weight: 600; }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; font-size: 14px; line-height: 1.4; }
+.banner.info { background: var(--info-bg); color: var(--info); }
+.banner.ok { background: var(--ok-bg); color: var(--ok); }
+.banner.warn { background: var(--warn-bg); color: var(--warn); }
+.price { font-size: 22px; font-weight: 800; }
+.who { display: flex; align-items: center; gap: 12px; }
+.face { width: 46px; height: 46px; flex: none; border-radius: 23px; background: var(--ink-2); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.progress { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.progress li { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--muted); }
+.progress li::before { content: ""; height: 6px; border-radius: 3px; background: var(--line); }
+.progress li.done { color: var(--ink); font-weight: 600; }
+.progress li.done::before { background: var(--ink); }
+.progress li.now { color: var(--ink); font-weight: 800; }
+.progress li.now::before { background: var(--ink); }
+.pin { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: var(--radius); background: var(--warn-bg); }
+.pin strong { font-size: 32px; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+.sketch { width: 100%; height: auto; display: block; border-radius: var(--radius); background: #e4eaf3; }
+.stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--bg); }
+.stat span { font-size: 12px; color: var(--muted); }
+.stat b { font-size: 15px; }
+.toggle { width: 58px; height: 34px; flex: none; border-radius: 17px; border: 0; padding: 3px; background: #8a94ab; display: flex; }
+.toggle[aria-checked="true"] { background: #2f9e73; justify-content: flex-end; }
+.toggle span { width: 28px; height: 28px; border-radius: 14px; background: #fff; }
+.avail { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: var(--radius); background: var(--ink); color: #fff; }
+.avail .muted { color: #c7d0e4; }
+.avail .chip { background: var(--ink-2); color: #fff; }
+.money-in { flex: 1; display: flex; align-items: center; gap: 4px; padding: 0 14px; min-height: 50px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+.money-in input { border: 0; outline: none; width: 100%; font-size: 18px; font-weight: 700; background: transparent; }
+.pin-in { width: 100%; min-height: 56px; border: 2px solid var(--ink); border-radius: 12px; text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 8px; }
+nav.tabs {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 480px; margin: 0 auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #fff; border-top: 1px solid var(--line);
+}
+nav.tabs button { min-height: 58px; border: 0; background: transparent; font-weight: 600; font-size: 14px; color: var(--muted); }
+nav.tabs button[aria-current="page"] { color: var(--ink); font-weight: 800; }
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: 76px; z-index: 9; max-width: 448px; margin: 0 auto;
+  padding: 12px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 14px; line-height: 1.4;
+}
+.toast.err { background: var(--danger); }
+.toast[hidden] { display: none; }
+.sheet-bg { position: fixed; inset: 0; z-index: 10; background: rgba(19, 30, 56, .45); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 480px; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; background: #fff; display: flex; flex-direction: column; gap: 12px; }
+.choice { min-height: 52px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; padding: 0 14px; font-weight: 600; }
+.choice[aria-pressed="true"] { border: 2px solid var(--ink); }
+.empty { padding: 24px 16px; text-align: center; color: var(--muted); border: 1px dashed #b7c1d6; border-radius: 16px; font-size: 14px; line-height: 1.45; }
+.inset { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+.past { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  .card { transition: border-color .15s; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand" id="brand">Ride<span>Guru</span></div>
+    <button class="avatar" id="who" type="button" aria-haspopup="dialog">Test mode</button>
+  </header>
+  <main id="view" aria-live="polite"></main>
+  <nav class="tabs" id="tabs" aria-label="Main"></nav>
+  <div class="toast" id="toast" role="status" hidden></div>
+</div>
+
+<!--
+  Client copies of backend data, used only to draw the route sketch and the
+  distance preview before a ride exists. tests/test_rider_driver_app.py checks
+  they match backend/pricing.py ROUTES and backend/local_routing.py POINTS.
+-->
+<script type="application/json" id="routes-data">
+{"IAH":{"Katy":[450,60],"West Houston":[330,45],"Cypress":[310,45],"Sugar Land":[440,60],"Downtown":[220,35],"Clear Lake":[430,55],"League City":[490,65],"Texas City":[610,80],"Galveston":[710,90]},
+ "HOU":{"Katy":[410,60],"West Houston":[300,45],"Cypress":[460,65],"Sugar Land":[280,40],"Downtown":[110,25],"Galveston":[420,55]}}
+</script>
+<script type="application/json" id="points-data">
+{"IAH":[29.9902,-95.3368],"HOU":[29.6454,-95.2789],
+ "Katy":[29.7858,-95.8244],"West Houston":[29.76,-95.62],
+ "Cypress":[29.9691,-95.6972],"Sugar Land":[29.6197,-95.6349],
+ "Downtown":[29.7604,-95.3698],"Galveston":[29.3013,-94.7977],
+ "Clear Lake":[29.5609,-95.0835],"League City":[29.5075,-95.0949],"Texas City":[29.3838,-94.9027]}
+</script>
+
+<script>
+"use strict";
+
+// ---------- Data and small helpers ----------
+
+const ROUTES = JSON.parse(document.getElementById("routes-data").textContent);
+const POINTS = JSON.parse(document.getElementById("points-data").textContent);
+const AIRPORT_NAMES = { IAH: "Bush Intercontinental", HOU: "Hobby" };
+// Seats -> most bags for a sedan (backend/community_experience.py CAPACITY).
+const SEDAN_BAGS = [4, 4, 3, 2];
+const RELEASE_REASONS = [
+  ["SCHEDULE_CONFLICT", "Schedule conflict"],
+  ["VEHICLE_ISSUE", "Vehicle problem"],
+  ["PERSONAL_EMERGENCY", "Personal emergency"],
+  ["CANNOT_FULFILL", "Can't do this ride"],
+];
+const IDENTITIES = [
+  ["rider-a", "Rider A", "rider"],
+  ["rider-b", "Rider B", "rider"],
+  ["driver-a", "Driver A", "driver"],
+  ["driver-b", "Driver B", "driver"],
+];
+const ACTIVE = ["REQUESTED", "RECOVERY_PENDING", "ASSIGNED", "IN_PROGRESS"];
+
+const view = document.getElementById("view");
+const tabs = document.getElementById("tabs");
+const toastBox = document.getElementById("toast");
+
+function store(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch (e) {
+    return null;
+  }
+  return null;
+}
+
+// Build elements without ever parsing server text as HTML.
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+
+function money(cents) {
+  return "$" + (cents / 100).toFixed(2);
+}
+
+function count(n, word) {
+  return n + " " + (n === 1 ? word : word + "s");
+}
+
+function miles(m10) {
+  return (m10 / 10).toFixed(m10 % 10 ? 1 : 0) + " mi";
+}
+
+function niceName(label) {
+  if (!label) return "Your driver";
+  const m = /^(driver|rider)-([a-z])$/.exec(label);
+  if (m) return (m[1] === "driver" ? "Driver " : "Rider ") + m[2].toUpperCase();
+  return label.length > 16 ? "Driver " + label.slice(-4).toUpperCase() : label;
+}
+
+function initials(label) {
+  const n = niceName(label).split(" ");
+  return (n[0][0] + (n[1] ? n[1][0] : "")).toUpperCase();
+}
+
+function when(iso) {
+  return new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function clock(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function routeText(r) {
+  return r.direction === "TO_AIRPORT" ? r.zone + " → " + r.airport : r.airport + " → " + r.zone;
+}
+
+function toast(message, isError) {
+  toastBox.textContent = message;
+  toastBox.className = isError ? "toast err" : "toast";
+  toastBox.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { toastBox.hidden = true; }, isError ? 6000 : 3500);
+}
+
+// ---------- Identity (test mode) and API ----------
+
+const state = {
+  actor: store("rg.actor") || "rider-a",
+  tab: null,
+  pins: {},
+  sentOffers: {},
+  form: null,
+};
+
+function role() {
+  return state.actor.startsWith("driver") ? "driver" : "rider";
+}
+
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+}
+
+// Reuse one request_id per action until the server answers, so a retry after a
+// dropped connection cannot create a second ride or offer.
+const pendingKeys = new Map();
+function keyFor(action) {
+  if (!pendingKeys.has(action)) pendingKeys.set(action, newId());
+  return pendingKeys.get(action);
+}
+
+async function api(path, body, action) {
+  const options = {
+    method: body ? "POST" : "GET",
+    headers: { "X-Demo-Actor": state.actor, "Content-Type": "application/json" },
+  };
+  if (body) {
+    const payload = action ? { request_id: keyFor(action), ...body } : body;
+    options.body = JSON.stringify(payload);
+  }
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch (e) {
+    throw new Error("Can't reach RideGuru. Check your connection and try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (action && res.status < 500) pendingKeys.delete(action);
+  if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  return data;
+}
+
+// Run a button's action once, show errors, then refresh.
+function act(button, fn) {
+  return async () => {
+    if (button) button.disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      if (button) button.disabled = false;
+      render();
+    }
+  };
+}
+
+function btn(label, cls, fn, attrs) {
+  const b = h("button", { type: "button", class: cls, ...(attrs || {}) }, label);
+  b.addEventListener("click", act(b, fn));
+  return b;
+}
+
+// ---------- Route sketch (no outside map service) ----------
+
+function sketch(zone, airport, toAirport) {
+  const W = 360;
+  const H = 190;
+  const pad = 26;
+  const all = Object.values(POINTS);
+  const lats = all.map(p => p[0]);
+  const lngs = all.map(p => p[1]);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const xy = p => [
+    pad + (p[1] - minLng) / (maxLng - minLng) * (W - 2 * pad),
+    pad + (maxLat - p[0]) / (maxLat - minLat) * (H - 2 * pad),
+  ];
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "sketch");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Route sketch from ${toAirport ? zone : airport} to ${toAirport ? airport : zone}`);
+  const el = (tag, attrs, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text) n.textContent = text;
+    svg.append(n);
+    return n;
+  };
+  for (let i = 1; i < 6; i++) el("line", { x1: 0, x2: W, y1: i * H / 6, y2: i * H / 6, stroke: "#fff", "stroke-width": 1.5 });
+  for (let i = 1; i < 9; i++) el("line", { y1: 0, y2: H, x1: i * W / 9, x2: i * W / 9, stroke: "#fff", "stroke-width": 1.5 });
+  for (const [name, p] of Object.entries(POINTS)) {
+    const [x, y] = xy(p);
+    el("circle", { cx: x, cy: y, r: 3, fill: "#9aa6bf" });
+  }
+  const a = xy(POINTS[zone]);
+  const b = xy(POINTS[airport]);
+  const mx = (a[0] + b[0]) / 2;
+  const my = Math.min(a[1], b[1]) - 26;
+  el("path", { d: `M${a[0]} ${a[1]} Q ${mx} ${my} ${b[0]} ${b[1]}`, fill: "none", stroke: "#2457c5", "stroke-width": 4, "stroke-linecap": "round" });
+  el("circle", { cx: a[0], cy: a[1], r: 9, fill: "#131e38", stroke: "#fff", "stroke-width": 3 });
+  el("rect", { x: b[0] - 9, y: b[1] - 9, width: 18, height: 18, rx: 4, fill: "#ffca48", stroke: "#131e38", "stroke-width": 2.5 });
+  const label = (p, text) => {
+    const x = Math.min(Math.max(p[0], 40), W - 40);
+    const y = p[1] > H - 34 ? p[1] - 16 : p[1] + 24;
+    el("text", { x, y, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#131e38" }, text);
+  };
+  label(a, zone);
+  label(b, airport);
+  return svg;
+}
+
+// ---------- Rider: book ----------
+
+function defaultPickup() {
+  const d = new Date(Date.now() + 2 * 3600 * 1000);
+  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
+function bookForm() {
+  if (!state.form) {
+    state.form = { direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", pickup: defaultPickup(), seats: 1, bags: 1 };
+  }
+  return state.form;
+}
+
+function renderBook() {
+  const f = bookForm();
+  if (!ROUTES[f.airport][f.zone]) f.zone = "Katy";
+  const maxBags = SEDAN_BAGS[f.seats - 1];
+  if (f.bags > maxBags) f.bags = maxBags;
+  const est = ROUTES[f.airport][f.zone];
+  const toAirport = f.direction === "TO_AIRPORT";
+  const redraw = () => render();
+
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Direction" },
+    ["TO_AIRPORT", "FROM_AIRPORT"].map(d => h("button", {
+      type: "button",
+      "aria-pressed": String(f.direction === d),
+      onclick: () => { f.direction = d; redraw(); },
+    }, d === "TO_AIRPORT" ? "To airport" : "From airport")));
+
+  const zoneSelect = h("select", { id: "zone", onchange: e => { f.zone = e.target.value; redraw(); } },
+    Object.keys(ROUTES[f.airport]).map(z => h("option", { value: z, selected: z === f.zone }, z)));
+  const airportSelect = h("select", { id: "airport", onchange: e => { f.airport = e.target.value; redraw(); } },
+    Object.keys(ROUTES).map(a => h("option", { value: a, selected: a === f.airport }, a + " · " + AIRPORT_NAMES[a])));
+  const areaField = h("div", { class: "field" }, h("label", { for: "zone" }, toAirport ? "Pickup area" : "Drop-off area"), zoneSelect);
+  const airportField = h("div", { class: "field" }, h("label", { for: "airport" }, "Airport"), airportSelect);
+
+  const timeInput = h("input", { id: "pickup", type: "datetime-local", value: f.pickup, onchange: e => { f.pickup = e.target.value; } });
+  const stepper = (label, key, min, max) => h("div", { class: "stepper" },
+    h("b", {}, f[key] + " " + (f[key] === 1 ? label : label + "s")),
+    h("div", {},
+      h("button", { type: "button", "aria-label": "Fewer " + label + "s", disabled: f[key] <= min, onclick: () => { f[key]--; redraw(); } }, "−"),
+      h("button", { type: "button", "aria-label": "More " + label + "s", disabled: f[key] >= max, onclick: () => { f[key]++; redraw(); } }, "+")));
+
+  const submit = btn("Request offers", "btn big", async () => {
+    const at = new Date(f.pickup);
+    if (!(at > new Date())) throw new Error("Choose a pickup time in the future.");
+    const ride = await api("/requests", {
+      airport: f.airport, zone: f.zone, direction: f.direction,
+      pickup_at: at.toISOString(), vehicle: "SEDAN", seats: f.seats, bags: f.bags,
+    }, "book:" + JSON.stringify(f));
+    state.form = null;
+    state.tab = "trips";
+    toast("Ride requested for " + when(ride.pickup_at) + ". Drivers are being invited.");
+  });
+
+  view.replaceChildren(
+    h("h1", {}, "Book an airport ride"),
+    sketch(f.zone, f.airport, toAirport),
+    h("div", { class: "row" },
+      h("span", { class: "muted" }, "About " + miles(est[0]) + " · " + est[1] + " min drive"),
+      h("span", { class: "chip" }, "Sedan")),
+    seg,
+    toAirport ? h("div", { class: "stack" }, areaField, airportField) : h("div", { class: "stack" }, airportField, areaField),
+    h("div", { class: "field" }, h("label", { for: "pickup" }, "Pickup time"), timeInput),
+    h("div", { class: "grid2" }, stepper("rider", "seats", 1, 4), stepper("bag", "bags", 0, maxBags)),
+    submit,
+    h("p", { class: "muted small", style: "text-align:center" }, "Nearby drivers send private offers. You choose one. Nothing is charged in test mode."));
+}
+
+// ---------- Rider: trips ----------
+
+const STAGES = ["Booked", "On the way", "Arrived", "In ride", "Done"];
+
+function stageIndex(r) {
+  if (r.status === "COMPLETED") return 4;
+  if (r.status === "IN_PROGRESS") return 3;
+  if (r.driver_stage === "ARRIVED") return 2;
+  if (r.driver_stage === "EN_ROUTE") return 1;
+  return 0;
+}
+
+function progress(r) {
+  const at = stageIndex(r);
+  return h("ol", { class: "progress", "aria-label": "Trip progress" },
+    STAGES.map((s, i) => h("li", { class: i < at ? "done" : i === at ? "now" : "", "aria-current": i === at ? "step" : null }, s)));
+}
+
+function feeLine(p) {
+  const fees = p.operating_fee_cents + p.external_fee_cents + p.estimated_processing_cents + p.tax_cents;
+  return "Driver gets " + money(p.driver_payout_cents) + ". Fees " + money(fees) +
+    ": platform " + money(p.operating_fee_cents) + ", airport " + money(p.external_fee_cents) +
+    ", card " + money(p.estimated_processing_cents) + (p.tax_cents ? ", tax " + money(p.tax_cents) : "") + ".";
+}
+
+function cancelButton(r) {
+  return btn("Cancel ride", "link danger", async () => {
+    if (!confirm("Cancel this ride?")) return;
+    const res = await api("/requests/" + r.id + "/cancel", { expected_version: r.version }, "cancel:" + r.id);
+    toast(res.cancellation_fee_status === "POLICY_REVIEW_REQUIRED"
+      ? "Ride cancelled. Because pickup was close, a late-cancel review may apply."
+      : "Ride cancelled. No charge.");
+  });
+}
+
+async function offersCard(r) {
+  const offers = await api("/requests/" + r.id + "/offers");
+  const card = h("section", { class: "card" },
+    h("div", { class: "stack" }, h("h2", {}, "Choose your driver"),
+      h("span", { class: "muted small" }, routeText(r) + " · " + when(r.pickup_at) + " · " + count(r.seats, "rider") + " · " + count(r.bags, "bag"))));
+  if (r.status === "RECOVERY_PENDING") {
+    card.append(h("div", { class: "banner warn" }, "Your driver had to cancel. We're finding a replacement at the same price."));
+  }
+  if (!offers.length) {
+    const waiting = r.dispatch_status === "SUPPORT_REQUIRED"
+      ? "No driver has answered yet. Support has been alerted and will keep looking."
+      : "Drivers near you have been invited. Offers appear here automatically.";
+    card.append(h("div", { class: "empty" }, waiting));
+  } else {
+    const cheapest = Math.min(...offers.map(o => o.pricing.total_cents));
+    card.append(h("div", { class: "banner info" }, offers.length + (offers.length === 1 ? " offer" : " offers") + " so far. Each driver set their own price."));
+    for (const o of [...offers].sort((x, y) => x.pricing.total_cents - y.pricing.total_cents)) {
+      const best = o.pricing.total_cents === cheapest;
+      card.append(h("article", { class: best ? "card pick" : "card" },
+        h("div", { class: "row" },
+          h("div", { class: "who" }, h("div", { class: "face", "aria-hidden": "true" }, initials(o.driver_label)),
+            h("div", { class: "stack" }, h("b", {}, niceName(o.driver_label)),
+              h("span", { class: "muted small" }, "Offer valid until " + clock(o.expires_at)))),
+          h("div", { class: "stack", style: "align-items:flex-end" }, h("span", { class: "price" }, money(o.pricing.total_cents)), h("span", { class: "muted small" }, "total"))),
+        best && offers.length > 1 ? h("div", { class: "chips" }, h("span", { class: "chip ok" }, "Lowest price")) : null,
+        h("p", { class: "muted small" }, feeLine(o.pricing)),
+        btn("Accept for " + money(o.pricing.total_cents), best ? "btn" : "btn outline", async () => {
+          await api("/requests/" + r.id + "/accept", { offer_id: o.offer_id });
+          toast("Ride confirmed with " + niceName(o.driver_label) + ".");
+        })));
+    }
+  }
+  card.append(cancelButton(r));
+  return card;
+}
+
+function pinBlock(r) {
+  const shown = state.pins[r.id];
+  if (shown && r.pin_status === "ACTIVE") {
+    return h("div", { class: "pin" },
+      h("div", { class: "stack" }, h("b", { class: "small" }, "Your pickup PIN"),
+        h("span", { class: "small", style: "color:var(--warn)" }, "Tell your driver. Valid until " + clock(r.pin_expires_at) + ".")),
+      h("strong", { "aria-label": "PIN " + shown.split("").join(" ") }, shown));
+  }
+  if (r.driver_stage !== "ARRIVED") {
+    return h("div", { class: "banner warn" }, "When your driver arrives, check the car and plate, then get your pickup PIN here.");
+  }
+  if (r.pin_status === "ACTIVE") {
+    return h("div", { class: "banner warn" }, "A PIN was already shown on another screen. If you lost it, wait until " + clock(r.pin_expires_at) + " and get a new one.");
+  }
+  return h("div", { class: "stack" },
+    h("div", { class: "banner warn" }, "Your driver has arrived. Check that the car and plate match before you continue."),
+    btn("The car matches. Show my PIN", "btn", async () => {
+      const res = await api("/requests/" + r.id + "/issue-pin", { expected_version: r.version, identity_matched: true }, "pin:" + r.id);
+      if (res.pin) state.pins[r.id] = res.pin;
+    }));
+}
+
+function liveCard(r) {
+  const id = r.pickup_identity || {};
+  const p = r.locked_pricing;
+  const title = r.status === "IN_PROGRESS" ? "On your way to " + (r.direction === "TO_AIRPORT" ? r.airport : r.zone)
+    : r.driver_stage === "ARRIVED" ? niceName(r.driver) + " has arrived"
+    : r.driver_stage === "EN_ROUTE" ? niceName(r.driver) + " is on the way"
+    : "Ride confirmed";
+  const card = h("section", { class: "card" },
+    sketch(r.zone, r.airport, r.direction === "TO_AIRPORT"),
+    h("div", { class: "stack" }, h("h2", {}, title), h("span", { class: "muted small" }, routeText(r) + " · pickup " + when(r.confirmed_pickup_at || r.pickup_at))),
+    progress(r));
+  if (r.driver_stage_stale) card.append(h("div", { class: "banner warn" }, "Driver status hasn't updated in a while. It may be out of date."));
+  if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "Support is reviewing a safety report on this ride."));
+  card.append(h("div", { class: "inset" },
+    h("div", { class: "who" }, h("div", { class: "face", "aria-hidden": "true" }, initials(r.driver)),
+      h("div", { class: "stack" }, h("b", {}, niceName(r.driver) + " · " + (id.vehicle_class || "Sedan").toLowerCase().replace(/^./, c => c.toUpperCase())),
+        h("span", { class: "muted small" }, "Plate " + (id.sample_plate || "shown at pickup"))))));
+  if (r.status === "ASSIGNED") card.append(pinBlock(r));
+  if (p) card.append(h("div", { class: "row" }, h("span", { class: "muted" }, "Total, charged after the ride"), h("b", {}, money(p.total_cents))));
+  if (r.status === "ASSIGNED") card.append(cancelButton(r));
+  return card;
+}
+
+function pastRow(r) {
+  const labels = { COMPLETED: "Completed", CANCELLED: "Cancelled", EXPIRED: "No driver booked" };
+  return h("div", { class: "past" },
+    h("div", { class: "stack" }, h("b", {}, routeText(r)), h("span", { class: "muted small" }, when(r.pickup_at))),
+    h("div", { class: "stack", style: "align-items:flex-end" },
+      h("span", { class: "chip" }, labels[r.status] || r.status.replaceAll("_", " ").toLowerCase()),
+      r.status === "COMPLETED" && r.locked_pricing ? h("b", { class: "small" }, money(r.locked_pricing.total_cents)) : null));
+}
+
+async function renderTrips() {
+  const rides = (await api("/requests")).sort((a, b) => b.pickup_at.localeCompare(a.pickup_at));
+  const active = rides.filter(r => ACTIVE.includes(r.status));
+  const past = rides.filter(r => !ACTIVE.includes(r.status));
+  const parts = [h("h1", {}, "Your trips")];
+  if (!active.length) {
+    parts.push(h("div", { class: "empty" }, "No upcoming rides. ",
+      h("button", { type: "button", class: "link", onclick: () => { state.tab = "book"; render(); } }, "Book a ride")));
+  }
+  for (const r of active) {
+    parts.push(r.status === "REQUESTED" || r.status === "RECOVERY_PENDING" ? await offersCard(r) : liveCard(r));
+  }
+  if (past.length) {
+    parts.push(h("h2", { style: "margin-top:8px" }, "Past rides"), ...past.slice(0, 10).map(pastRow));
+  }
+  return parts;
+}
+
+// ---------- Driver: today ----------
+
+async function availabilityCard() {
+  const a = await api("/availability");
+  const on = a.available && a.effective !== false;
+  const toggle = h("button", { type: "button", class: "toggle", role: "switch", "aria-checked": String(on), "aria-label": "Available for rides" }, h("span", {}));
+  toggle.addEventListener("click", act(toggle, async () => {
+    const until = new Date(Date.now() + 12 * 3600 * 1000).toISOString();
+    await api("/availability", { expected_version: a.version, available: !on, until }, "availability");
+    toast(on ? "You're offline. No new invitations." : "You're available for the next 12 hours.");
+  }));
+  return h("div", { class: "avail" },
+    h("div", { class: "stack" }, h("b", {}, on ? "You're available" : "You're offline"),
+      h("span", { class: "muted small" }, on && a.until ? "Until " + when(a.until) : "Turn on to get ride invitations")),
+    toggle);
+}
+
+function invitationCard(i) {
+  const sent = state.sentOffers[i.invitation_id];
+  const card = h("article", { class: "card" },
+    h("div", { class: "row", style: "align-items:flex-start" },
+      h("div", { class: "stack" }, h("h2", {}, routeText(i)),
+        h("span", { class: "muted small" }, "Pickup " + when(i.pickup_window_start) + " – " + clock(i.pickup_window_end))),
+      h("span", { class: "chip warn" }, "Expires " + clock(i.expires_at))),
+    h("div", { class: "grid3" },
+      h("div", { class: "stat" }, h("span", {}, "Distance"), h("b", {}, miles(i.distance_miles10))),
+      h("div", { class: "stat" }, h("span", {}, "Riders"), h("b", {}, i.seats)),
+      h("div", { class: "stat" }, h("span", {}, "Bags"), h("b", {}, i.bags))));
+  if (i.replacement_driver_fare_cents !== undefined) {
+    card.append(h("div", { class: "banner info" }, "Another driver had to cancel. Take this ride at the agreed price."),
+      btn("Take ride for " + money(i.replacement_driver_fare_cents), "btn", async () => {
+        await api("/invitations/" + i.invitation_id + "/replacement",
+          { expected_version: i.expected_version, driver_fare_cents: i.replacement_driver_fare_cents }, "replace:" + i.invitation_id);
+        toast("Ride added to your schedule.");
+        state.tab = "rides";
+      }));
+    return card;
+  }
+  if (sent) {
+    card.append(h("div", { class: "banner info row" },
+      h("b", {}, sent.cents ? "Your offer: " + money(sent.cents) : "Offer sent"),
+      h("span", {}, sent.status === "REVIEW_REQUIRED" ? "Being reviewed" : "Waiting for rider")));
+    return card;
+  }
+  const fieldId = "fare-" + i.invitation_id;
+  const input = h("input", { id: fieldId, inputmode: "decimal", placeholder: "0.00", autocomplete: "off" });
+  const send = btn("Send offer", "btn", async () => {
+    const dollars = Number(input.value);
+    if (!input.value || !(dollars > 0) || dollars > 1000) throw new Error("Enter a price between $1 and $1,000.");
+    const cents = Math.round(dollars * 100);
+    try {
+      const o = await api("/invitations/" + i.invitation_id + "/bid", { driver_fare_cents: cents }, "bid:" + i.invitation_id);
+      state.sentOffers[i.invitation_id] = { cents, status: o.status };
+      toast(o.status === "REVIEW_REQUIRED" ? "Offer sent for a quick safety review." : "Offer sent. The rider pays " + money(o.pricing.total_cents) + " with fees.");
+    } catch (e) {
+      if (/one active offer/i.test(e.message)) {
+        state.sentOffers[i.invitation_id] = { cents: 0, status: "OFFERED" };
+        toast("You already sent an offer for this ride.");
+        return;
+      }
+      throw e;
+    }
+  });
+  card.append(h("label", { for: fieldId, class: "small", style: "font-weight:600" }, "Your price (you keep all of it)"),
+    h("div", { class: "row", style: "gap:8px" }, h("div", { class: "money-in" }, h("b", {}, "$"), input), send),
+    h("p", { class: "muted small" }, "The rider sees your price plus platform, airport and card fees."));
+  return card;
+}
+
+async function renderToday() {
+  const [avail, invites] = await Promise.all([availabilityCard(), api("/invitations")]);
+  const parts = [avail, h("div", { class: "row" }, h("h1", {}, "Ride invitations"), h("span", { class: "muted" }, invites.length + " open"))];
+  if (!invites.length) parts.push(h("div", { class: "empty" }, "No invitations right now. New rides near you appear here automatically."));
+  parts.push(...invites.map(invitationCard));
+  return parts;
+}
+
+// ---------- Driver: rides ----------
+
+function mapsLinks(r) {
+  const goingToPickup = r.status !== "IN_PROGRESS";
+  const pickupPlace = r.direction === "TO_AIRPORT" ? r.zone + ", TX" : r.airport + " airport Houston";
+  const dropPlace = r.direction === "TO_AIRPORT" ? r.airport + " airport Houston" : r.zone + ", TX";
+  const dest = encodeURIComponent(goingToPickup ? pickupPlace : dropPlace);
+  return h("div", { class: "grid2" },
+    h("a", { class: "btn ghost", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener" }, "Google Maps"),
+    h("a", { class: "btn ghost", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", href: "https://maps.apple.com/?daddr=" + dest, target: "_blank", rel: "noopener" }, "Apple Maps"));
+}
+
+function releaseBlock(r) {
+  const box = h("details", {},
+    h("summary", { class: "link danger", style: "list-style:none;text-align:center;padding:10px" }, "Can't make it? Release ride"));
+  const pick = h("select", { id: "reason-" + r.id, style: "min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 10px;width:100%" },
+    RELEASE_REASONS.map(([v, t]) => h("option", { value: v }, t)));
+  box.append(h("div", { class: "stack", style: "gap:8px;padding-top:6px" },
+    h("label", { for: pick.id, class: "small muted" }, "Reason (the rider is offered a replacement at the same price)"),
+    pick,
+    btn("Release this ride", "btn ghost", async () => {
+      if (!confirm("Release this ride? The rider will need another driver.")) return;
+      await api("/requests/" + r.id + "/release", { expected_version: r.version, reason: pick.value }, "release:" + r.id);
+      toast("Ride released. We're finding the rider a replacement.");
+    })));
+  return box;
+}
+
+function nextStep(r) {
+  const stage = (s, label, msg) => btn(label, "btn big", async () => {
+    await api("/requests/" + r.id + "/driver-stage", { expected_version: r.version, stage: s }, "stage:" + s + ":" + r.id);
+    toast(msg);
+  });
+  if (r.status === "IN_PROGRESS") {
+    return btn("Complete trip", "btn big", async () => {
+      await api("/requests/" + r.id + "/complete", { expected_version: r.version }, "complete:" + r.id);
+      toast("Trip complete. " + money(r.locked_pricing.driver_payout_cents) + " added to your earnings.");
+    });
+  }
+  if (r.driver_stage === "ARRIVED") {
+    const pin = h("input", { id: "pin-" + r.id, class: "pin-in", inputmode: "numeric", maxlength: 6, autocomplete: "one-time-code", "aria-label": "Rider's 6-digit PIN" });
+    // The backend only lets a trip start at or after the pickup time.
+    const due = new Date(r.pickup_at) <= new Date();
+    return h("div", { class: "stack", style: "gap:10px" },
+      due ? null : h("div", { class: "banner info" }, "You're early. You can start the trip at " + clock(r.pickup_at) + "."),
+      h("label", { for: pin.id, class: "small", style: "font-weight:600" }, "Ask the rider for their 6-digit PIN"),
+      pin,
+      btn(due ? "Start trip" : "Start trip at " + clock(r.pickup_at), "btn big", async () => {
+        if (!/^[0-9]{6}$/.test(pin.value)) throw new Error("Enter the rider's 6-digit PIN.");
+        await api("/requests/" + r.id + "/start", { expected_version: r.version, pin: pin.value }, "start:" + r.id);
+        toast("Trip started. Drive safely.");
+      }, { disabled: !due }));
+  }
+  if (r.driver_stage === "EN_ROUTE") return stage("ARRIVED", "I've arrived", "The rider has been told you're here.");
+  return stage("EN_ROUTE", "Start driving to pickup", "The rider can see you're on the way.");
+}
+
+function tripCard(r) {
+  const p = r.locked_pricing;
+  const stepText = r.status === "IN_PROGRESS" ? "Step 4 of 5 · Drive to " + (r.direction === "TO_AIRPORT" ? r.airport : r.zone)
+    : r.driver_stage === "ARRIVED" ? "Step 3 of 5 · Verify the rider"
+    : r.driver_stage === "EN_ROUTE" ? "Step 2 of 5 · Drive to pickup"
+    : "Step 1 of 5 · Booked";
+  const card = h("section", { class: "card" },
+    sketch(r.zone, r.airport, r.direction === "TO_AIRPORT"),
+    h("div", { class: "stack" }, h("span", { class: "muted small", style: "font-weight:600" }, stepText),
+      h("h2", {}, "Pickup " + when(r.confirmed_pickup_at || r.pickup_at))),
+    h("div", { class: "inset" },
+      h("div", { class: "stack" }, h("b", {}, routeText(r)),
+        h("span", { class: "muted small" }, count(r.seats, "rider") + " · " + count(r.bags, "bag") + " · " + miles(r.distance_miles10)))),
+    p ? h("div", { class: "row" }, h("span", { class: "muted" }, "You earn"), h("span", { class: "price" }, money(p.driver_payout_cents))) : null);
+  if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "A safety review is open on this ride. Wait for support before continuing."));
+  card.append(nextStep(r), mapsLinks(r));
+  if (r.status === "ASSIGNED") card.append(releaseBlock(r));
+  return card;
+}
+
+async function renderRides() {
+  const rides = (await api("/assignments")).sort((a, b) => a.pickup_at.localeCompare(b.pickup_at));
+  const parts = [h("h1", {}, "Your rides")];
+  if (!rides.length) {
+    parts.push(h("div", { class: "empty" }, "No booked rides yet. Send offers from Today."));
+  }
+  const [first, ...rest] = rides;
+  if (first) parts.push(tripCard(first));
+  if (rest.length) {
+    parts.push(h("h2", { style: "margin-top:8px" }, "Coming up"));
+    for (const r of rest) {
+      parts.push(h("div", { class: "past" },
+        h("div", { class: "stack" }, h("b", {}, routeText(r)), h("span", { class: "muted small" }, when(r.pickup_at))),
+        r.locked_pricing ? h("b", {}, money(r.locked_pricing.driver_payout_cents)) : null));
+    }
+  }
+  return parts;
+}
+
+async function renderEarnings() {
+  const trips = (await api("/trip-history")).filter(t => t.status === "COMPLETED");
+  const total = trips.reduce((s, t) => s + (t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0), 0);
+  return [
+    h("h1", {}, "Earnings"),
+    h("div", { class: "avail" },
+      h("div", { class: "stack" }, h("span", { class: "muted small" }, "Completed trips (test mode)"), h("b", { style: "font-size:28px" }, money(total))),
+      h("span", { class: "chip" }, trips.length + (trips.length === 1 ? " trip" : " trips"))),
+    trips.length ? h("div", { class: "stack", style: "gap:8px" }, trips.map(t => h("div", { class: "past" },
+      h("div", { class: "stack" }, h("b", {}, routeText(t)), h("span", { class: "muted small" }, when(t.completed_at || t.pickup_at))),
+      h("b", {}, money(t.locked_pricing ? t.locked_pricing.driver_payout_cents : 0)))))
+      : h("div", { class: "empty" }, "Completed trips and what you earned appear here."),
+  ];
+}
+
+// ---------- Shell ----------
+
+const TABS = {
+  rider: [["book", "Book"], ["trips", "Trips"], ["account", "Account"]],
+  driver: [["today", "Today"], ["rides", "Rides"], ["earnings", "Earnings"]],
+};
+
+function openAccount() {
+  const close = () => bg.remove();
+  const bg = h("div", { class: "sheet-bg", onclick: e => { if (e.target === bg) close(); } });
+  const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "acct-title" },
+    h("h2", { id: "acct-title" }, "Test mode"),
+    h("p", { class: "muted small" }, "Switch between test riders and drivers to try both sides of a ride. Data is synthetic."),
+    IDENTITIES.map(([id, name, kind]) => h("button", {
+      type: "button", class: "choice", "aria-pressed": String(state.actor === id),
+      onclick: () => {
+        state.actor = id;
+        store("rg.actor", id);
+        toastBox.hidden = true;
+        state.tab = null;
+        close();
+        render();
+      },
+    }, name + (kind === "driver" ? " (driver app)" : " (rider app)"))),
+    h("a", { href: "/", class: "link", style: "text-align:center;text-decoration:none;padding:12px" }, "Open the operations console"),
+    h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"));
+  bg.append(sheet);
+  document.body.append(bg);
+  sheet.querySelector("button[aria-pressed='true']").focus();
+}
+
+function renderAccount() {
+  view.replaceChildren(
+    h("h1", {}, "Account"),
+    h("div", { class: "card" },
+      h("div", { class: "who" }, h("div", { class: "face", "aria-hidden": "true" }, initials(state.actor)),
+        h("div", { class: "stack" }, h("b", {}, niceName(state.actor)), h("span", { class: "muted small" }, "Test rider account"))),
+      h("button", { type: "button", class: "btn ghost", onclick: openAccount }, "Switch test account")),
+    h("p", { class: "muted small" }, "RideGuru test version. Rides, drivers and payments are simulated."));
+}
+
+let rendering = false;
+async function render() {
+  const r = role();
+  const list = TABS[r];
+  if (!state.tab || !list.some(([k]) => k === state.tab)) state.tab = list[0][0];
+  document.getElementById("brand").replaceChildren("Ride", h("span", {}, "Guru"), r === "driver" ? h("small", {}, "Driver") : "");
+  document.getElementById("who").textContent = niceName(state.actor);
+  tabs.replaceChildren(...list.map(([k, label]) => h("button", {
+    type: "button", "aria-current": state.tab === k ? "page" : null,
+    onclick: () => { state.tab = k; render(); window.scrollTo(0, 0); },
+  }, label)));
+  if (state.tab === "book") return renderBook();
+  if (state.tab === "account") return renderAccount();
+  if (rendering) return;
+  rendering = true;
+  const tab = state.tab;
+  const actor = state.actor;
+  try {
+    const fill = { trips: renderTrips, today: renderToday, rides: renderRides, earnings: renderEarnings }[tab];
+    const parts = await fill();
+    // Drop a slow answer if the person switched tab or account meanwhile.
+    if (tab !== state.tab || actor !== state.actor) return;
+    const focused = document.activeElement && document.activeElement.id;
+    const typed = {};
+    for (const n of view.querySelectorAll("input[id]")) typed[n.id] = n.value;
+    view.replaceChildren(...parts);
+    for (const n of view.querySelectorAll("input[id]")) if (typed[n.id]) n.value = typed[n.id];
+    if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
+  } catch (e) {
+    view.replaceChildren(h("h1", {}, "Something went wrong"), h("div", { class: "banner warn" }, e.message),
+      h("button", { type: "button", class: "btn ghost", onclick: render }, "Try again"));
+  } finally {
+    rendering = false;
+  }
+}
+
+document.getElementById("who").addEventListener("click", openAccount);
+
+// Live updates, paused while the page is hidden or someone is typing.
+setInterval(() => {
+  if (document.hidden) return;
+  if (["book", "account"].includes(state.tab)) return;
+  const a = document.activeElement;
+  if (a && view.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
+  if (document.querySelector(".sheet-bg")) return;
+  if (view.querySelector("details[open]")) return;
+  render();
+}, 5000);
+
+render();
+</script>
+</body>
+</html>

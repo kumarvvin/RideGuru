@@ -1,0 +1,14 @@
+{
+  "name": "RideGuru",
+  "short_name": "RideGuru",
+  "description": "Houston airport rides with private driver offers (test version).",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f7fb",
+  "theme_color": "#131e38",
+  "icons": [
+    {"src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ]
+}
