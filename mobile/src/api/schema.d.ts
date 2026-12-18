@@ -737,6 +737,45 @@ export interface components {
             preferred_driver_id?: string | null;
             preferred_policy?: string | null;
         };
+        FlightAdvisory: {
+            status: string;
+            stale: boolean;
+            review_required: boolean;
+            reason?: string | null;
+            proposed_pickup_at?: string | null;
+            driver_feasibility?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        FlightPlan: {
+            /** Format: uuid */
+            ride_id: string;
+            flight_ref: string;
+            /** Format: date-time */
+            scheduled_at: string;
+            buffer_minutes: number;
+            airport?: string;
+            direction?: string;
+            generation?: number;
+            review_required?: boolean;
+            reason?: string | null;
+            summary?: components["schemas"]["FlightAdvisory"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        Feedback: {
+            /** Format: uuid */
+            ride_id: string;
+            rating: number;
+            tags: string[];
+            /** Format: uuid */
+            id?: string;
+            author_role?: string;
+            /** Format: date-time */
+            created_at?: string;
+        } & {
+            [key: string]: unknown;
+        };
         Ride: {
             /** Format: uuid */
             id: string;
@@ -778,6 +817,10 @@ export interface components {
             /** Format: date-time */
             next_search_at?: string;
             search_again_available?: boolean;
+            flight_advisory?: components["schemas"]["FlightAdvisory"];
+            /** Format: date-time */
+            completed_at?: string;
+            cancellation_fee_status?: string;
         } & {
             [key: string]: unknown;
         };
@@ -1117,7 +1160,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["Feedback"][];
                 };
             };
             /** @description Error */
@@ -1146,7 +1189,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["FlightPlan"][];
                 };
             };
             /** @description Error */

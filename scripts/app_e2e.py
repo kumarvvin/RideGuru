@@ -547,6 +547,188 @@ def mobile_demo_ride(browser, log):
         log("full demo ride in the phone app; rider paid $63.65, driver earned $55.00")
 
 
+def bearer_call(base, token, path, body=None):
+    return api(base, path, body, token)
+
+
+def phone_sign_up(phone, username, driver=False):
+    phone.tab("Account")
+    phone.page.get_by_role("radio", name="Test accounts").click()
+    time.sleep(0.4)
+    phone.tap("Create a test account")
+    if driver:
+        phone.page.get_by_role("radio", name="I'm a driver").click()
+    phone.page.get_by_label("Test username").fill(username)
+    phone.page.get_by_label("Test password (12+ characters)").fill(PASSWORD)
+    phone.tap("Create account", exact=True)
+    check(phone.page.get_by_role("button", name="Sign out").count() == 1, f"{username} signed in")
+
+
+def phone_token(phone):
+    return phone.page.evaluate("JSON.parse(localStorage.getItem('rg.mobile.connection')).session.token")
+
+
+def mobile_signed_in(browser, log):
+    """Phone app, signed in: onboarding, airport ride, flight delay -> later pickup -> driver confirms, help, ratings."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        rider, driver = Phone(browser, url, "rider"), Phone(browser, url, "driver")
+        phone_sign_up(driver, "phone-driver", driver=True)
+        driver.tab("Today")
+        driver.tap("Submit test documents")
+        check("Application sent" in driver.text(), "application pending")
+        reviewer = api(base, "/auth/login", {"username": REVIEWER[0], "password": REVIEWER[1]})["token"]
+        queued = api(base, "/onboarding-queue", token=reviewer)[0]
+        api(base, f"/onboarding/{queued['driver_id']}/decision", {"request_id": "phone-approve-0001", "expected_version": queued["version"],
+            "decision": "APPROVE", "reason": "SYNTHETIC_DOCUMENT_CHECKED"}, reviewer)
+        time.sleep(6)
+        driver.tap("Go online")
+        check("You're available" in driver.text(), "driver online")
+
+        phone_sign_up(rider, "phone-rider")
+        rider.tab("Book")
+        rider.page.get_by_role("radio", name="From the airport").click()
+        time.sleep(0.4)
+        rider.tap("Request offers")
+        check("Ride requested" in rider.toast(), "booked: " + rider.toast())
+        time.sleep(5)
+        driver.tab("Today")
+        driver.page.get_by_label(re.compile("^Your price for IAH")).fill("60")
+        driver.tap("Send offer")
+        rider.tab("Trips")
+        rider.tap("Accept and pay")
+        check("Ride confirmed" in rider.text(), "paid and confirmed")
+        log("signed-in onboarding, booking and test payment in the phone app")
+
+        rider.tap("Add your flight (optional)")
+        rider.page.get_by_label("Test flight number").fill("TEST-1234")
+        rider.tap("Save flight")
+        check("Flight TEST-1234" in rider.text(), "flight linked")
+        plan = api(base, "/flight-plans", token=reviewer)[0]
+        now = datetime.now(timezone.utc)
+        api(base, f"/requests/{plan['ride_id']}/flight-observation", {
+            "request_id": "phone-observation-1", "expected_version": plan["generation"], "flight_ref": plan["flight_ref"],
+            "airport": plan["airport"], "scheduled_at": plan["scheduled_at"], "generation": plan["generation"],
+            "observed_at": now.isoformat(), "status": "DELAYED",
+            "estimated_at": (datetime.fromisoformat(plan["scheduled_at"]) + timedelta(minutes=60)).isoformat()}, reviewer)
+        rider.tab("Book")
+        rider.tab("Trips")
+        check("running late" in rider.text(), "delay explained")
+        check("Show my PIN" not in rider.text(), "no PIN during flight review")
+        rider.tap("Move pickup to")
+        check("Waiting for your driver to confirm" in rider.text(), "rider waits for driver")
+        driver.tab("Rides")
+        driver.tap("I can make")
+        check("I can make" not in driver.text(), "driver confirmed")
+        log("flight delay -> later pickup -> driver confirmed, in the phone app")
+
+        rider.tap("Get help")
+        rider.tap("Open a support case")
+        check("Support case opened" in rider.toast(), "support case: " + rider.toast())
+
+        # A short second ride, driven through the API, so both sides can rate it in the app.
+        rt, dt_ = phone_token(rider), phone_token(driver)
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=3)
+        two = bearer_call(base, rt, "/itineraries", {"request_id": "phone-ride-0002", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                          "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        time.sleep(5)
+        invite = next(i for i in bearer_call(base, dt_, "/invitations") if i["direction"] == "TO_AIRPORT")
+        bearer_call(base, dt_, f"/invitations/{invite['invitation_id']}/bid", {"request_id": "phone-bid-0002", "driver_fare_cents": 5000})
+        offer = bearer_call(base, rt, f"/requests/{two}/offers")[0]
+        bearer_call(base, rt, f"/requests/{two}/checkout", {"request_id": "phone-pay-0002", "offer_id": offer["offer_id"], "scenario": "APPROVE_TEST"})
+        version = lambda: next(r for r in bearer_call(base, rt, "/requests") if r["id"] == two)["version"]
+        for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+            bearer_call(base, dt_, f"/requests/{two}/driver-stage", {"request_id": f"phone-stage-000{n}", "expected_version": version(), "stage": stage})
+        pin = bearer_call(base, rt, f"/requests/{two}/issue-pin", {"request_id": "phone-pin-0002", "expected_version": version(), "identity_matched": True})["pin"]
+        time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+        bearer_call(base, dt_, f"/requests/{two}/start", {"request_id": "phone-start-0002", "expected_version": version(), "pin": pin})
+        bearer_call(base, dt_, f"/requests/{two}/complete", {"request_id": "phone-done-0002", "expected_version": version()})
+        rider.tab("Book")
+        rider.tab("Trips")
+        rider.page.get_by_role("button", name="Rate", exact=True).click()
+        time.sleep(0.6)
+        rider.page.get_by_role("radio", name="Rating: 5 ★").click()
+        rider.page.get_by_role("checkbox", name="What went well: On time").click()
+        rider.tap("Submit rating")
+        check("Your rating was recorded" in rider.toast(), "rider rated: " + rider.toast())
+        time.sleep(1.5)
+        check(rider.page.get_by_role("button", name="Rate", exact=True).count() == 0 and "Rated" in rider.text(), "shows Rated")
+        driver.tab("Earnings")
+        driver.tap("Rate rider")
+        driver.page.get_by_role("radio", name="Rating: 4 ★").click()
+        driver.tap("Submit rating")
+        check("Your rating was recorded" in driver.toast(), "driver rated")
+        check(not rider.errors and not driver.errors, rider.errors + driver.errors)
+        log("support case and private ratings from both sides in the phone app")
+
+
+def mobile_demo_safety(browser, log):
+    """Phone app, demo: a rider sends a private safety report from a confirmed ride."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(hours=2)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "phone-safe-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "phone-safe-0002", "driver_fare_cents": 5500})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        offer = demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": offer["offer_id"]})
+        phone = Phone(browser, url, "phone")
+        phone.tab("Trips")
+        phone.tap("Get help")
+        check("Call 911" in phone.text(), "911 shown first")
+        check("Open a support case" not in phone.text(), "support cases are signed-in only")
+        phone.page.get_by_role("radio", name="Safety problem: Unsafe driving").click()
+        phone.tap("Send safety report")
+        check("Report sent privately" in phone.toast(), "safety report: " + phone.toast())
+        cases = demo_get(base, "rider-a", "/safety-cases")
+        check(len(cases) == 1 and cases[0]["category"] == "UNSAFE_DRIVING", f"one report: {cases}")
+        check(not phone.errors, phone.errors)
+        log("private safety report from the phone app")
+
+
+def mobile_ride_back(browser, log):
+    """Phone app, demo: after an airport drop-off, a ride back needs 'still at the airport', then an offer."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=3)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "phone-back-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "phone-back-0002", "driver_fare_cents": 5500})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+        version = lambda: demo_get(base, "rider-a", "/requests")[0]["version"]
+        for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+            demo_post(base, "driver-a", f"/requests/{ride['id']}/driver-stage", {"request_id": f"phone-back-st{n}", "expected_version": version(), "stage": stage})
+        pin = demo_post(base, "rider-a", f"/requests/{ride['id']}/issue-pin", {"request_id": "phone-back-pin", "expected_version": version(), "identity_matched": True})["pin"]
+        time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+        demo_post(base, "driver-a", f"/requests/{ride['id']}/start", {"request_id": "phone-back-go", "expected_version": version(), "pin": pin})
+        demo_post(base, "driver-a", f"/requests/{ride['id']}/complete", {"request_id": "phone-back-end", "expected_version": version()})
+        demo_post(base, "rider-b", "/itineraries", {"request_id": "phone-back-0003", "origin_id": "v1-iah-0", "destination_id": "v1-katy-0",
+                  "pickup_at": (datetime.now(timezone.utc) + timedelta(minutes=40)).isoformat(), "return_at": None,
+                  "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        phone = Phone(browser, url, "phone")
+        phone.be("Driver A")
+        phone.tab("Rides")
+        phone.tap("Find a ride back from IAH")
+        check_button = phone.page.get_by_role("button", name="Check return rides")
+        check(check_button.is_disabled(), "check disabled until the driver confirms they're still at the airport")
+        sent = []
+        phone.page.on("request", lambda r: sent.append(json.loads(r.post_data)) if r.url.endswith("/return-plan") else None)
+        # Drivers see the rider's pickup hour, not the minute, so allow up to two hours of waiting.
+        phone.choose("Longest wait", "120 min")
+        phone.page.get_by_role("radio", name="I'm still at IAH").click()
+        time.sleep(0.4)
+        phone.tap("Check return rides")
+        check(sent and sent[-1]["at_airport_if_completed"] is True, "presence sent only after confirming")
+        check("A return ride could fit" in phone.text(), "match found: " + phone.text()[-400:])
+        phone.tap("Offer $")
+        check("Offer sent" in phone.text(), "offer sent")
+        offers = demo_get(base, "rider-b", f"/requests/{demo_get(base, 'rider-b', '/requests')[0]['id']}/offers")
+        check(len(offers) == 1, f"rider B sees the offer: {offers}")
+        check(not phone.errors, phone.errors)
+        log("ride back after a completed drop-off: confirmed presence, match, offer")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -554,6 +736,9 @@ JOURNEYS = {
     "signed_in": signed_in_requirements_and_delay,
     "mobile_booking": mobile_booking,
     "mobile_demo_ride": mobile_demo_ride,
+    "mobile_demo_safety": mobile_demo_safety,
+    "mobile_signed_in": mobile_signed_in,
+    "mobile_ride_back": mobile_ride_back,
 }
 
 

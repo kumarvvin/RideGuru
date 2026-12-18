@@ -5,8 +5,11 @@ import { Text, TextInput, View } from "react-native";
 import type { Availability, Invitation, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { DATA, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, clock, count, ends, miles, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s } from "../ui";
+import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s } from "../ui";
 import { Needs } from "./Trips";
+import { HelpButton, RateButton } from "./Help";
+import { ReturnPanel } from "./Return";
+import type { components } from "../api/schema";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
 
@@ -172,6 +175,7 @@ function NextStep({ r }: { r: Ride }) {
 export function RidesScreen() {
   const { api } = useApp();
   const { data, error } = useLoad(() => api.get<Ride[]>("/assignments"));
+  const { data: anchors } = useLoad(() => api.get<components["schemas"]["ReturnAnchor"][]>("/return-anchors"));
   const rides = [...(data ?? [])].sort((a, b) => a.pickup_at.localeCompare(b.pickup_at));
   return (
     <View style={{ gap: 16 }}>
@@ -185,8 +189,11 @@ export function RidesScreen() {
           <Needs r={r} />
           {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
           <NextStep r={r} />
+          <HelpButton r={r} />
         </Card>
       ))}
+      {(anchors ?? []).length ? <H2>Ride back</H2> : null}
+      {(anchors ?? []).map((a) => <ReturnPanel key={a.id} anchor={a} />)}
     </View>
   );
 }
@@ -195,6 +202,7 @@ export function EarningsScreen() {
   const { api, conn } = useApp();
   const { data } = useLoad(() => api.get<Ride[]>("/trip-history"));
   const { data: wallet } = useLoad(() => (conn.mode === "pilot" ? api.get<{ available_cents: number; held_cents: number }>("/wallet") : Promise.resolve(null)));
+  const { data: rated } = useLoad(() => (conn.mode === "pilot" ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])));
   const trips = (data ?? []).filter((t) => t.status === "COMPLETED");
   const payout = (t: Ride) => t.locked_pricing?.driver_payout_cents ?? 0;
   const total = trips.reduce((sum, t) => sum + payout(t), 0);
@@ -211,6 +219,10 @@ export function EarningsScreen() {
           <Row style={{ justifyContent: "space-between" }}>
             <View style={{ flexShrink: 1 }}><Text style={{ fontWeight: "700", color: C.ink }}>{routeText(t)}</Text><Muted small>{when(t.pickup_at)}</Muted></View>
             <Text style={{ fontWeight: "800", color: C.ink }}>{money(payout(t))}</Text>
+          </Row>
+          <Row>
+            {conn.mode === "pilot" ? ((rated ?? []).some((f) => f.ride_id === t.id) ? <Chip>Rated</Chip> : <RateButton r={t} />) : null}
+            <HelpButton r={t} compact />
           </Row>
         </Card>
       ))}

@@ -14,7 +14,7 @@ type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 const DAY_MS = 86400000;
 
 /** A pickup time picker that works the same on phones and the web: a day, an hour and a quarter. */
-function TimePicker({ label, value, onChange, days = 7 }: { label: string; value: Date; onChange: (d: Date) => void; days?: number }) {
+export function TimePicker({ label, value, onChange, days = 7 }: { label: string; value: Date; onChange: (d: Date) => void; days?: number }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const options: [string, string][] = Array.from({ length: days }, (_, i) => {
