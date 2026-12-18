@@ -88,12 +88,12 @@ p { margin: 0; line-height: 1.45; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .field { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
 .field label, .field .lbl { font-size: 12px; color: var(--muted); }
-.field select, .field input { border: 0; padding: 2px 0; background: transparent; font-size: 16px; font-weight: 600; outline: none; width: 100%; }
+.field select, .field input { min-height: 34px; border: 0; padding: 2px 0; background: transparent; font-size: 16px; font-weight: 600; outline: none; width: 100%; }
 .stepper { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
 .stepper b { font-size: 15px; }
 .stepper div { display: flex; gap: 4px; }
 .stepper button { width: 40px; height: 40px; border-radius: 10px; border: 0; background: var(--soft); font-weight: 800; font-size: 18px; }
-.chip { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 8px; background: var(--soft); font-size: 12px; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; white-space: nowrap; padding: 5px 9px; border-radius: 8px; background: var(--soft); font-size: 12px; font-weight: 600; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
 .chip.warn { background: var(--warn-bg); color: var(--warn); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -117,14 +117,14 @@ p { margin: 0; line-height: 1.45; }
 .stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--bg); }
 .stat span { font-size: 12px; color: var(--muted); }
 .stat b { font-size: 15px; }
-.toggle { width: 58px; height: 34px; flex: none; border-radius: 17px; border: 0; padding: 3px; background: #8a94ab; display: flex; }
+.toggle { width: 64px; height: 40px; flex: none; border-radius: 20px; border: 0; padding: 4px; background: #8a94ab; display: flex; }
 .toggle[aria-checked="true"] { background: #2f9e73; justify-content: flex-end; }
-.toggle span { width: 28px; height: 28px; border-radius: 14px; background: #fff; }
+.toggle span { width: 32px; height: 32px; border-radius: 16px; background: #fff; }
 .avail { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: var(--radius); background: var(--ink); color: #fff; }
 .avail .muted { color: #c7d0e4; }
 .avail .chip { background: var(--ink-2); color: #fff; }
 .money-in { flex: 1; display: flex; align-items: center; gap: 4px; padding: 0 14px; min-height: 50px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
-.money-in input { border: 0; outline: none; width: 100%; font-size: 18px; font-weight: 700; background: transparent; }
+.money-in input { min-height: 46px; border: 0; outline: none; width: 100%; font-size: 18px; font-weight: 700; background: transparent; }
 .pin-in { width: 100%; min-height: 56px; border: 2px solid var(--ink); border-radius: 12px; text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 8px; }
 nav.tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
@@ -147,6 +147,10 @@ nav.tabs button[aria-current="page"] { color: var(--ink); font-weight: 800; }
 .choice[aria-pressed="true"] { border: 2px solid var(--ink); }
 .empty { padding: 24px 16px; text-align: center; color: var(--muted); border: 1px dashed #b7c1d6; border-radius: 16px; font-size: 14px; line-height: 1.45; }
 .inset { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+summary::before { content: "▸"; font-size: 12px; }
+details[open] > summary::before { content: "▾"; }
+summary::-webkit-details-marker { display: none; }
 .past { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
 @media (prefers-reduced-motion: no-preference) {
   .card { transition: border-color .15s; }
@@ -741,7 +745,7 @@ function flightBlock(r, plan) {
       buffers.map(m => h("option", { value: m, selected: m === (inbound ? 45 : 120) },
         inbound ? m + " min after landing" : m + " min before departure")));
     return h("details", { id: "flight-box-" + r.id, class: "inset", style: "display:block" },
-      h("summary", { style: "font-weight:600;min-height:28px;cursor:pointer" }, "Add your flight (optional)"),
+      h("summary", { style: "font-weight:600" }, "Add your flight (optional)"),
       h("div", { class: "stack", style: "gap:8px;padding-top:10px" },
         h("p", { class: "muted small" }, inbound
           ? "We'll suggest a later pickup if your flight lands late."
@@ -1040,7 +1044,7 @@ function mapsLinks(r) {
 
 function releaseBlock(r) {
   const box = h("details", { id: "release-" + r.id },
-    h("summary", { class: "link danger", style: "list-style:none;text-align:center;padding:10px" }, "Can't make it? Release ride"));
+    h("summary", { class: "link danger", style: "list-style:none;justify-content:center;padding:0 10px" }, "Can't make it? Release ride"));
   const pick = h("select", { id: "reason-" + r.id, style: "min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 10px;width:100%" },
     RELEASE_REASONS.map(([v, t]) => h("option", { value: v }, t)));
   box.append(h("div", { class: "stack", style: "gap:8px;padding-top:6px" },
@@ -1210,7 +1214,7 @@ function returnPanel(anchor) {
     f.result = await api("/return-plan", returnBody(anchor, f));
   };
   return h("details", { id: "ret-" + id, class: "inset", style: "display:block" },
-    h("summary", { style: "font-weight:700;min-height:28px;cursor:pointer" },
+    h("summary", { style: "font-weight:700" },
       "Find a ride back from " + anchor.airport),
     h("div", { class: "stack", style: "gap:8px;padding-top:10px" },
       h("p", { class: "muted small" }, "Arriving at " + anchor.airport + " around " + clock(anchor.estimated_airport_arrival) +
@@ -1221,7 +1225,7 @@ function returnPanel(anchor) {
       field("deadline", "Be home by", { type: "datetime-local" }),
       field("fare", "Your price for a ride back (USD)", { inputmode: "decimal" }),
       h("details", { id: "ret-costs-" + id },
-        h("summary", { class: "small", style: "min-height:28px;cursor:pointer" }, "Your costs (used only for the comparison)"),
+        h("summary", { class: "small" }, "Your costs (used only for the comparison)"),
         h("div", { class: "grid3", style: "padding-top:8px" },
           field("cost", "Car ¢/mile", { inputmode: "numeric" }),
           field("hour", "Your $/hour", { inputmode: "decimal" }),
@@ -1505,6 +1509,14 @@ async function render() {
 }
 
 document.getElementById("who").addEventListener("click", openAccount);
+
+// A tap anywhere on a field box focuses its control, not just the small input.
+view.addEventListener("click", e => {
+  const box = e.target.closest(".field");
+  if (!box || e.target.closest("input, select, label, button")) return;
+  const control = box.querySelector("input, select");
+  if (control) control.focus();
+});
 
 // Live updates, paused while the page is hidden or someone is typing.
 setInterval(() => {
