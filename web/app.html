@@ -186,6 +186,12 @@ summary::-webkit-details-marker { display: none; }
  "items":["BAG","ELECTRONICS","CLOTHING","TRAVEL_ESSENTIAL","OTHER"],
  "feedback":{"passenger":["PUNCTUAL","CLEAN_VEHICLE","COURTEOUS","HELPFUL","SMOOTH_RIDE"],"driver":["READY_AT_PICKUP","COURTEOUS","CLEAR_COMMUNICATION"]}}
 </script>
+<script type="application/json" id="places-data">
+[{"id":"v1-iah-0","area":"IAH","label":"Bush Intercontinental \u00b7 Terminal A"},{"id":"v1-iah-1","area":"IAH","label":"Bush Intercontinental \u00b7 Terminal C"},{"id":"v1-hou-0","area":"HOU","label":"Hobby \u00b7 Arrivals"},{"id":"v1-hou-1","area":"HOU","label":"Hobby \u00b7 Departures"},{"id":"v1-katy-0","area":"Katy","label":"100 Demo Plaza"},{"id":"v1-katy-1","area":"Katy","label":"200 Sample Boulevard"},{"id":"v1-west-houston-0","area":"West Houston","label":"100 Demo Plaza"},{"id":"v1-west-houston-1","area":"West Houston","label":"200 Sample Boulevard"},{"id":"v1-cypress-0","area":"Cypress","label":"100 Demo Plaza"},{"id":"v1-cypress-1","area":"Cypress","label":"200 Sample Boulevard"},{"id":"v1-sugar-land-0","area":"Sugar Land","label":"100 Demo Plaza"},{"id":"v1-sugar-land-1","area":"Sugar Land","label":"200 Sample Boulevard"},{"id":"v1-downtown-0","area":"Downtown","label":"100 Demo Plaza"},{"id":"v1-downtown-1","area":"Downtown","label":"200 Sample Boulevard"},{"id":"v1-galveston-0","area":"Galveston","label":"100 Demo Plaza"},{"id":"v1-galveston-1","area":"Galveston","label":"200 Sample Boulevard"},{"id":"v1-clear-lake-0","area":"Clear Lake","label":"100 Demo Plaza"},{"id":"v1-clear-lake-1","area":"Clear Lake","label":"200 Sample Boulevard"},{"id":"v1-league-city-0","area":"League City","label":"100 Demo Plaza"},{"id":"v1-league-city-1","area":"League City","label":"200 Sample Boulevard"},{"id":"v1-texas-city-0","area":"Texas City","label":"100 Demo Plaza"},{"id":"v1-texas-city-1","area":"Texas City","label":"200 Sample Boulevard"}]
+</script>
+<script type="application/json" id="city-routes-data">
+{"Clear Lake":{"Cypress":[580,105],"Downtown":[276,53],"Galveston":[311,59],"Katy":[589,106],"League City":[47,14],"Sugar Land":[418,77],"Texas City":[205,41],"West Houston":[438,81]},"Cypress":{"Clear Lake":[580,105],"Downtown":[305,58],"Galveston":[889,158],"Katy":[185,37],"League City":[603,109],"Sugar Land":[306,58],"Texas City":[782,140],"West Houston":[190,38]},"Downtown":{"Clear Lake":[276,53],"Cypress":[305,58],"Galveston":[585,106],"Katy":[342,64],"League City":[301,57],"Sugar Land":[234,46],"Texas City":[479,88],"West Houston":[188,38]},"Galveston":{"Clear Lake":[311,59],"Cypress":[889,158],"Downtown":[585,106],"Katy":[878,156],"League City":[286,55],"Sugar Land":[688,123],"Texas City":[107,24],"West Houston":[735,131]},"Katy":{"Clear Lake":[589,106],"Cypress":[185,37],"Downtown":[342,64],"Galveston":[878,156],"League City":[599,108],"Sugar Land":[202,40],"Texas City":[775,138],"West Houston":[155,32]},"League City":{"Clear Lake":[47,14],"Cypress":[603,109],"Downtown":[301,57],"Galveston":[286,55],"Katy":[599,108],"Sugar Land":[418,77],"Texas City":[180,36],"West Houston":[451,83]},"Sugar Land":{"Clear Lake":[418,77],"Cypress":[306,58],"Downtown":[234,46],"Galveston":[688,123],"Katy":[202,40],"League City":[418,77],"Texas City":[587,106],"West Houston":[122,26]},"Texas City":{"Clear Lake":[205,41],"Cypress":[782,140],"Downtown":[479,88],"Galveston":[107,24],"Katy":[775,138],"League City":[180,36],"Sugar Land":[587,106],"West Houston":[630,113]},"West Houston":{"Clear Lake":[438,81],"Cypress":[190,38],"Downtown":[188,38],"Galveston":[735,131],"Katy":[155,32],"League City":[451,83],"Sugar Land":[122,26],"Texas City":[630,113]}}
+</script>
 <script type="application/json" id="points-data">
 {"IAH":[29.9902,-95.3368],"HOU":[29.6454,-95.2789],
  "Katy":[29.7858,-95.8244],"West Houston":[29.76,-95.62],
@@ -201,10 +207,18 @@ summary::-webkit-details-marker { display: none; }
 
 const ROUTES = JSON.parse(document.getElementById("routes-data").textContent);
 const POINTS = JSON.parse(document.getElementById("points-data").textContent);
+// Synthetic pickup and drop-off points (backend/itineraries.py PLACES) and
+// city area-to-area estimates (backend/city_routes.py), checked by tests.
+const PLACES = JSON.parse(document.getElementById("places-data").textContent);
+const CITY_ROUTES = JSON.parse(document.getElementById("city-routes-data").textContent);
+const CITY_ZONES = Object.keys(CITY_ROUTES);
 const AIRPORT_NAMES = { IAH: "Bush Intercontinental", HOU: "Hobby" };
 // Vehicle -> most bags for 1, 2, 3... riders (backend/community_experience.py CAPACITY).
 const CAPACITY = JSON.parse(document.getElementById("capacity-data").textContent);
 const VEHICLE_NAMES = { SEDAN: "Sedan", COMFORT: "Comfort", XL: "XL", SUV: "SUV", PREMIUM: "Premium" };
+// Planned en-route stops (backend/community_experience.py STOP_KINDS).
+const STOP_NAMES = { FOOD: "Food", GROCERY: "Grocery", RESTROOM: "Restroom" };
+const WHEELCHAIR_VEHICLES = ["XL", "SUV"];
 const RELEASE_REASONS = [
   ["SCHEDULE_CONFLICT", "Schedule conflict"],
   ["VEHICLE_ISSUE", "Vehicle problem"],
@@ -294,8 +308,34 @@ function clock(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+// Start and end area of a ride: airport rides use zone + airport, city rides two zones.
+function ends(r) {
+  if (r.direction === "CITY") return [r.zone, r.destination_zone];
+  if (r.direction === "TO_AIRPORT") return [r.zone, r.airport];
+  return [r.airport, r.zone];
+}
+
 function routeText(r) {
-  return r.direction === "TO_AIRPORT" ? r.zone + " → " + r.airport : r.airport + " → " + r.zone;
+  const [from, to] = ends(r);
+  return from + " → " + to;
+}
+
+function isAirport(area) {
+  return Object.prototype.hasOwnProperty.call(AIRPORT_NAMES, area);
+}
+
+// What the rider asked for beyond the basics; drivers see this before offering.
+function needs(r) {
+  const chips = [h("span", { class: "chip" }, VEHICLE_NAMES[r.vehicle] || r.vehicle || "Sedan")];
+  if (r.child_seats) chips.push(h("span", { class: "chip warn" }, count(r.child_seats, "child seat")));
+  if (r.wheelchair_accessible) chips.push(h("span", { class: "chip warn" }, "Wheelchair accessible"));
+  for (const stop of r.stops || []) {
+    chips.push(h("span", { class: "chip warn" }, STOP_NAMES[stop.kind] + " stop · " + stop.minutes + " min"));
+  }
+  if (r.stop_extra_minutes) {
+    chips.push(h("span", { class: "chip" }, "Stops add ~" + r.stop_extra_minutes + " min, " + miles(r.stop_extra_miles10)));
+  }
+  return h("div", { class: "chips" }, chips);
 }
 
 // Replace the screen, skipping parts that are switched off (null).
@@ -437,7 +477,7 @@ function btn(label, cls, fn, attrs) {
 
 // ---------- Route sketch (no outside map service) ----------
 
-function sketch(zone, airport, toAirport) {
+function sketch(from, to) {
   const W = 360;
   const H = 190;
   const pad = 26;
@@ -455,7 +495,7 @@ function sketch(zone, airport, toAirport) {
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("class", "sketch");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Route sketch from ${toAirport ? zone : airport} to ${toAirport ? airport : zone}`);
+  svg.setAttribute("aria-label", `Route sketch from ${from} to ${to}`);
   const el = (tag, attrs, text) => {
     const n = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -465,27 +505,34 @@ function sketch(zone, airport, toAirport) {
   };
   for (let i = 1; i < 6; i++) el("line", { x1: 0, x2: W, y1: i * H / 6, y2: i * H / 6, stroke: "#fff", "stroke-width": 1.5 });
   for (let i = 1; i < 9; i++) el("line", { y1: 0, y2: H, x1: i * W / 9, x2: i * W / 9, stroke: "#fff", "stroke-width": 1.5 });
-  for (const [name, p] of Object.entries(POINTS)) {
+  for (const p of Object.values(POINTS)) {
     const [x, y] = xy(p);
     el("circle", { cx: x, cy: y, r: 3, fill: "#9aa6bf" });
   }
-  const a = xy(POINTS[zone]);
-  const b = xy(POINTS[airport]);
+  if (!POINTS[from] || !POINTS[to]) return svg;
+  const a = xy(POINTS[from]);
+  const b = xy(POINTS[to]);
   const mx = (a[0] + b[0]) / 2;
   const my = Math.min(a[1], b[1]) - 26;
   el("path", { d: `M${a[0]} ${a[1]} Q ${mx} ${my} ${b[0]} ${b[1]}`, fill: "none", stroke: "#2457c5", "stroke-width": 4, "stroke-linecap": "round" });
-  el("circle", { cx: a[0], cy: a[1], r: 9, fill: "#131e38", stroke: "#fff", "stroke-width": 3 });
-  el("rect", { x: b[0] - 9, y: b[1] - 9, width: 18, height: 18, rx: 4, fill: "#ffca48", stroke: "#131e38", "stroke-width": 2.5 });
+  const mark = (p, area, start) => {
+    if (isAirport(area)) {
+      el("rect", { x: p[0] - 9, y: p[1] - 9, width: 18, height: 18, rx: 4, fill: "#ffca48", stroke: "#131e38", "stroke-width": 2.5 });
+    } else {
+      el("circle", { cx: p[0], cy: p[1], r: 9, fill: start ? "#131e38" : "#fff", stroke: start ? "#fff" : "#131e38", "stroke-width": 3 });
+    }
+  };
+  mark(a, from, true);
+  mark(b, to, false);
   const label = (p, text) => {
     const x = Math.min(Math.max(p[0], 40), W - 40);
     const y = p[1] > H - 34 ? p[1] - 16 : p[1] + 24;
     el("text", { x, y, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#131e38" }, text);
   };
-  label(a, zone);
-  label(b, airport);
+  label(a, from);
+  label(b, to);
   return svg;
 }
-
 
 // ---------- Help, safety and ratings ----------
 
@@ -609,64 +656,140 @@ function defaultPickup() {
   return localInput(d);
 }
 
+function placesIn(area) {
+  return PLACES.filter(p => p.area === area);
+}
+
 function bookForm() {
   if (!state.form) {
-    state.form = { direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", pickup: defaultPickup(), seats: 1, bags: 1, vehicle: "SEDAN", round: false, back: "", savedFirst: null };
+    state.form = {
+      kind: "AIRPORT", direction: "TO_AIRPORT", airport: "IAH", zone: "Katy", to: "Downtown",
+      fromPlace: "", toPlace: "", pickup: defaultPickup(), round: false, back: "",
+      vehicle: "SEDAN", seats: 1, bags: 1, child: 0, wheelchair: false, stops: [],
+    };
   }
   return state.form;
 }
 
+// The two areas of the trip being booked, in travel order.
+function bookEnds(f) {
+  if (f.kind === "CITY") return [f.zone, f.to];
+  return f.direction === "TO_AIRPORT" ? [f.zone, f.airport] : [f.airport, f.zone];
+}
+
+function bookEstimate(f) {
+  const [from, to] = bookEnds(f);
+  if (f.kind === "CITY") return CITY_ROUTES[from][to];
+  return ROUTES[f.airport][f.zone];
+}
+
+// Same request content -> same key, kept for this tab, so a lost response or a
+// reload can't create a second booking. Cleared once the server answers.
+async function itineraryKey(command) {
+  const text = JSON.stringify(command);
+  let digest = text;
+  if (crypto.subtle) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+  }
+  const slot = "rg.itinerary." + me() + "." + digest;
+  let key = null;
+  try {
+    key = sessionStorage.getItem(slot);
+    if (!key) {
+      key = "itin-" + newId();
+      sessionStorage.setItem(slot, key);
+    }
+  } catch (e) {
+    key = key || "itin-" + newId();
+  }
+  return { key, slot };
+}
+
+function forgetKey(slot) {
+  try {
+    sessionStorage.removeItem(slot);
+  } catch (e) {
+    // Nothing stored.
+  }
+}
+
+function placeSelect(id, area, current, set) {
+  const list = placesIn(area);
+  if (!list.some(p => p.id === current)) set(list[0].id);
+  return h("select", { id, onchange: e => set(e.target.value) },
+    // The area is already shown, so airport points read "Terminal A", "Arrivals".
+    list.map(p => h("option", { value: p.id, selected: p.id === (list.some(x => x.id === current) ? current : list[0].id) },
+      isAirport(area) ? p.label.replace(/^.*· /, "") : p.label)));
+}
+
 function renderBook() {
   const f = bookForm();
-  if (!ROUTES[f.airport][f.zone]) f.zone = "Katy";
-  const capacity = CAPACITY[f.vehicle];
-  if (f.seats > capacity.length) f.seats = capacity.length;
-  const maxBags = capacity[f.seats - 1];
-  if (f.bags > maxBags) f.bags = maxBags;
-  const est = ROUTES[f.airport][f.zone];
-  const toAirport = f.direction === "TO_AIRPORT";
   const redraw = () => render();
+  const city = f.kind === "CITY";
+  const toAirport = f.direction === "TO_AIRPORT";
+  if (!city && !ROUTES[f.airport][f.zone]) f.zone = "Katy";
+  if (city && f.to === f.zone) f.to = CITY_ZONES.find(z => z !== f.zone);
+  if (!f.wheelchair || !WHEELCHAIR_VEHICLES.includes(f.vehicle)) f.wheelchair = false;
+  const capacity = CAPACITY[f.vehicle];
+  const occupied = n => n + (f.wheelchair ? 1 : 0);
+  const maxSeats = capacity.length - (f.wheelchair ? 1 : 0);
+  if (f.seats > maxSeats) f.seats = maxSeats;
+  const maxBags = capacity[occupied(f.seats) - 1] - (f.wheelchair ? 1 : 0);
+  if (f.bags > maxBags) f.bags = maxBags;
+  if (f.child + (f.wheelchair ? 1 : 0) > f.seats) f.child = Math.max(0, f.seats - (f.wheelchair ? 1 : 0));
+  const [from, to] = bookEnds(f);
+  const est = bookEstimate(f);
 
-  const seg = h("div", { class: "seg", role: "group", "aria-label": "Direction" },
-    ["TO_AIRPORT", "FROM_AIRPORT"].map(d => h("button", {
-      type: "button",
-      "aria-pressed": String(f.direction === d),
-      onclick: () => { f.direction = d; redraw(); },
-    }, d === "TO_AIRPORT" ? "To airport" : "From airport")));
-
-  const zoneSelect = h("select", { id: "zone", onchange: e => { f.zone = e.target.value; redraw(); } },
-    Object.keys(ROUTES[f.airport]).map(z => h("option", { value: z, selected: z === f.zone }, z)));
-  const airportSelect = h("select", { id: "airport", onchange: e => { f.airport = e.target.value; redraw(); } },
-    Object.keys(ROUTES).map(a => h("option", { value: a, selected: a === f.airport }, a + " · " + AIRPORT_NAMES[a])));
-  const areaField = h("div", { class: "field" }, h("label", { for: "zone" }, toAirport ? "Pickup area" : "Drop-off area"), zoneSelect);
-  const airportField = h("div", { class: "field" }, h("label", { for: "airport" }, "Airport"), airportSelect);
-
-  const timeInput = h("input", { id: "pickup", type: "datetime-local", value: f.pickup, onchange: e => { f.pickup = e.target.value; } });
-  const tripType = h("div", { class: "seg", role: "group", "aria-label": "Trip type" },
-    [[false, "One way"], [true, "Round trip"]].map(([round, label]) => h("button", {
-      type: "button",
-      "aria-pressed": String(f.round === round),
-      onclick: () => {
-        f.round = round;
-        if (round && !f.back && f.pickup) f.back = localInput(new Date(f.pickup).getTime() + 2 * 86400000);
-        redraw();
-      },
-    }, label)));
-  const backInput = h("input", { id: "back", type: "datetime-local", value: f.back, onchange: e => { f.back = e.target.value; } });
-  const backLabel = toAirport ? "Return pickup at " + f.airport : "Return pickup in " + f.zone;
+  const seg = (label, options, value, set) => h("div", { class: "seg", role: "group", "aria-label": label },
+    options.map(([v, text]) => h("button", { type: "button", "aria-pressed": String(value === v), onclick: () => { set(v); redraw(); } }, text)));
+  const select = (id, values, current, set, label) => h("select", { id, onchange: e => { set(e.target.value); redraw(); } },
+    values.map(v => h("option", { value: v, selected: v === current }, label ? label(v) : v)));
+  const field = (id, label, control) => h("div", { class: "field" }, h("label", { for: id }, label), control);
   const stepper = (label, key, min, max) => h("div", { class: "stepper" },
-    h("b", {}, f[key] + " " + (f[key] === 1 ? label : label + "s")),
+    h("b", {}, count(f[key], label)),
     h("div", {},
       h("button", { type: "button", "aria-label": "Fewer " + label + "s", disabled: f[key] <= min, onclick: () => { f[key]--; redraw(); } }, "−"),
       h("button", { type: "button", "aria-label": "More " + label + "s", disabled: f[key] >= max, onclick: () => { f[key]++; redraw(); } }, "+")));
 
+  // Where: an area plus one of its synthetic points, for each end.
+  const areaOf = (end, airportList) => end === "from"
+    ? (city ? select("from-area", CITY_ZONES, f.zone, v => { f.zone = v; })
+      : toAirport ? select("from-area", Object.keys(ROUTES[f.airport]), f.zone, v => { f.zone = v; })
+        : select("from-area", Object.keys(ROUTES), f.airport, v => { f.airport = v; }, a => a + " · " + AIRPORT_NAMES[a]))
+    : (city ? select("to-area", CITY_ZONES.filter(z => z !== f.zone), f.to, v => { f.to = v; })
+      : toAirport ? select("to-area", Object.keys(ROUTES), f.airport, v => { f.airport = v; }, a => a + " · " + AIRPORT_NAMES[a])
+        : select("to-area", Object.keys(ROUTES[f.airport]), f.zone, v => { f.zone = v; }));
+  const fromPoint = placeSelect("from-point", from, f.fromPlace, v => { f.fromPlace = v; });
+  const toPoint = placeSelect("to-point", to, f.toPlace, v => { f.toPlace = v; });
+  const where = h("div", { class: "stack" },
+    h("div", { class: "grid2" }, field("from-area", "From", areaOf("from")), field("from-point", "Pickup point", fromPoint)),
+    h("div", { class: "grid2" }, field("to-area", "To", areaOf("to")), field("to-point", "Drop-off point", toPoint)));
+
+  const timeInput = h("input", { id: "pickup", type: "datetime-local", value: f.pickup, onchange: e => { f.pickup = e.target.value; } });
+  const backInput = h("input", { id: "back", type: "datetime-local", value: f.back, onchange: e => { f.back = e.target.value; } });
+
+  // Extras are part of signed-in requests; demo drivers have no equipment.
+  const extras = PILOT ? h("details", { id: "extras", class: "inset", style: "display:block", open: f.extrasOpen === true,
+    ontoggle: e => { f.extrasOpen = e.target.open; } },
+    h("summary", { style: "font-weight:600" }, "Extras: child seats, wheelchair, stops" +
+      (f.child || f.wheelchair || f.stops.length ? " (" + [f.child ? count(f.child, "child seat") : "", f.wheelchair ? "wheelchair" : "", f.stops.length ? count(f.stops.length, "stop") : ""].filter(Boolean).join(", ") + ")" : "")),
+    h("div", { class: "stack", style: "gap:8px;padding-top:8px" },
+      stepper("child seat", "child", 0, Math.min(2, f.seats - (f.wheelchair ? 1 : 0))),
+      h("label", { for: "wheelchair", class: "row", style: "justify-content:flex-start;gap:10px;min-height:44px" },
+        h("input", { id: "wheelchair", type: "checkbox", checked: f.wheelchair, disabled: !WHEELCHAIR_VEHICLES.includes(f.vehicle),
+          onchange: e => { f.wheelchair = e.target.checked; redraw(); } }),
+        h("span", {}, WHEELCHAIR_VEHICLES.includes(f.vehicle) ? "Wheelchair accessible vehicle" : "Wheelchair accessible (choose XL or SUV)")),
+      f.stops.map((stop, i) => h("div", { class: "grid3", style: "grid-template-columns:1fr 1fr auto;align-items:end" },
+        field("stop-kind-" + i, "Stop " + (i + 1), select("stop-kind-" + i, Object.keys(STOP_NAMES), stop.kind, v => { stop.kind = v; }, k => STOP_NAMES[k])),
+        field("stop-min-" + i, "Minutes", select("stop-min-" + i, ["5", "10", "15", "20", "25", "30"], String(stop.minutes), v => { stop.minutes = Number(v); }, m => m + " min")),
+        h("button", { type: "button", class: "link danger", "aria-label": "Remove stop " + (i + 1), onclick: () => { f.stops.splice(i, 1); redraw(); } }, "Remove"))),
+      f.stops.length < 2 ? h("button", { type: "button", class: "btn ghost", onclick: () => { f.stops.push({ kind: "FOOD", minutes: 15 }); redraw(); } }, "Add a stop on the way") : null,
+      f.stops.length ? h("p", { class: "muted small" }, "Each stop adds its minutes plus about 10 minutes and 5 miles.") : null)) : null;
+
   const submit = btn(f.round ? "Request offers for both rides" : "Request offers", "btn big", async () => {
     const at = new Date(f.pickup);
     if (!(at > new Date())) throw new Error("Choose a pickup time in the future.");
-    const first = {
-      airport: f.airport, zone: f.zone, direction: f.direction,
-      pickup_at: at.toISOString(), vehicle: f.vehicle, seats: f.seats, bags: f.bags,
-    };
     let back = null;
     if (f.round) {
       back = new Date(f.back);
@@ -674,45 +797,56 @@ function renderBook() {
       if (back < new Date(at.getTime() + est[1] * 60000)) throw new Error("The return must start after the first ride ends (about " + est[1] + " min).");
       if (back > new Date(Date.now() + 30 * 86400000)) throw new Error("Choose a return within 30 days.");
     }
-    // Remember a saved first leg so retrying a failed return can't book it twice.
-    const firstKey = "book:" + JSON.stringify(first);
-    if (f.savedFirst !== firstKey) {
-      await api("/requests", first, firstKey);
-      f.savedFirst = firstKey;
+    const command = {
+      origin_id: fromPoint.value, destination_id: toPoint.value,
+      pickup_at: at.toISOString(), return_at: back ? back.toISOString() : null,
+      vehicle: f.vehicle, seats: f.seats, bags: f.bags,
+    };
+    if (PILOT && (f.child || f.wheelchair || f.stops.length)) {
+      command.experience = {
+        stops: f.stops.map(x => ({ kind: x.kind, minutes: x.minutes })), child_seats: f.child,
+        wheelchair_accessible: f.wheelchair, preferred_driver_id: null, preferred_policy: "ANY",
+      };
     }
-    if (back) {
-      const ret = { ...first, pickup_at: back.toISOString(), direction: toAirport ? "FROM_AIRPORT" : "TO_AIRPORT" };
-      try {
-        await api("/requests", ret, "book:" + JSON.stringify(ret));
-      } catch (e) {
-        throw new Error("Your first ride is requested, but the return wasn't: " + e.message + " Tap the button again to retry the return.");
+    const { key, slot } = await itineraryKey(command);
+    let result;
+    try {
+      result = await api("/itineraries", { request_id: key, ...command });
+    } catch (e) {
+      if (/reach RideGuru/.test(e.message)) {
+        throw new Error("We couldn't confirm the booking. Check Trips before changing anything; tapping again with the same details is safe.");
       }
+      forgetKey(slot);
+      throw e;
     }
+    forgetKey(slot);
     state.form = null;
     state.tab = "trips";
-    toast(back ? "Both rides requested. Drivers are being invited." : "Ride requested for " + when(first.pickup_at) + ". Drivers are being invited.");
+    toast(result.ride_ids.length > 1 ? "Both rides requested. Drivers are being invited." : "Ride requested for " + when(command.pickup_at) + ". Drivers are being invited.");
   });
 
   show(
-    h("h1", {}, "Book an airport ride"),
-    sketch(f.zone, f.airport, toAirport),
+    h("h1", {}, "Book a ride"),
+    seg("Ride type", [["AIRPORT", "Airport"], ["CITY", "City ride"]], f.kind, v => { f.kind = v; }),
+    sketch(from, to),
     h("div", { class: "row" },
       h("span", { class: "muted" }, "About " + miles(est[0]) + " · " + est[1] + " min drive"),
       h("span", { class: "chip" }, VEHICLE_NAMES[f.vehicle])),
-    tripType,
-    seg,
-    toAirport ? h("div", { class: "stack" }, areaField, airportField) : h("div", { class: "stack" }, airportField, areaField),
-    h("div", { class: "field" }, h("label", { for: "pickup" }, f.round ? "First pickup" : "Pickup time"), timeInput),
-    f.round ? h("div", { class: "field" }, h("label", { for: "back" }, backLabel), backInput) : null,
-    PILOT ? h("div", { class: "field" }, h("label", { for: "vehicle" }, "Vehicle"),
-      h("select", { id: "vehicle", onchange: e => { f.vehicle = e.target.value; redraw(); } },
-        Object.keys(CAPACITY).map(v => h("option", { value: v, selected: v === f.vehicle },
-          VEHICLE_NAMES[v] + " · up to " + CAPACITY[v].length + " riders")))) : null,
-    h("div", { class: "grid2" }, stepper("rider", "seats", 1, capacity.length), stepper("bag", "bags", 0, maxBags)),
+    city ? null : seg("Direction", [["TO_AIRPORT", "To airport"], ["FROM_AIRPORT", "From airport"]], f.direction, v => { f.direction = v; }),
+    where,
+    seg("Trip type", [[false, "One way"], [true, "Round trip"]], f.round, v => {
+      f.round = v;
+      if (v && !f.back && f.pickup) f.back = localInput(new Date(f.pickup).getTime() + 2 * 86400000);
+    }),
+    field("pickup", f.round ? "First pickup" : "Pickup time", timeInput),
+    f.round ? field("back", "Return pickup in " + to, backInput) : null,
+    PILOT ? field("vehicle", "Vehicle", select("vehicle", Object.keys(CAPACITY), f.vehicle, v => { f.vehicle = v; },
+      v => VEHICLE_NAMES[v] + " · up to " + CAPACITY[v].length + " riders")) : null,
+    h("div", { class: "grid2" }, stepper("rider", "seats", 1, maxSeats), stepper("bag", "bags", 0, maxBags)),
+    extras,
     submit,
     h("p", { class: "muted small", style: "text-align:center" }, "Nearby drivers send private offers. You choose one. Nothing is charged in test mode."));
 }
-
 
 // ---------- Rider: linked test flight (signed-in mode) ----------
 
@@ -727,7 +861,7 @@ const FLIGHT_REASONS = {
 };
 
 function flightBlock(r, plan) {
-  if (!PILOT || !["REQUESTED", "RECOVERY_PENDING", "ASSIGNED"].includes(r.status)) return null;
+  if (!PILOT || r.direction === "CITY" || !["REQUESTED", "RECOVERY_PENDING", "ASSIGNED"].includes(r.status)) return null;
   const inbound = r.direction === "FROM_AIRPORT";
   const decide = (decision, label, cls) => btn(label, cls, async () => {
     await api("/requests/" + r.id + "/flight-decision", { expected_version: r.version, decision }, "flight-decision:" + r.id + ":" + decision + ":" + r.version);
@@ -826,7 +960,8 @@ async function offersCard(r, plan) {
   const offers = await api("/requests/" + r.id + "/offers");
   const card = h("section", { class: "card" },
     h("div", { class: "stack" }, h("h2", {}, "Choose your driver"),
-      h("span", { class: "muted small" }, routeText(r) + " · " + when(r.pickup_at) + " · " + count(r.seats, "rider") + " · " + count(r.bags, "bag"))));
+      h("span", { class: "muted small" }, routeText(r) + " · " + when(r.pickup_at) + " · " + count(r.seats, "rider") + " · " + count(r.bags, "bag"))),
+    needs(r));
   if (r.status === "RECOVERY_PENDING") {
     card.append(h("div", { class: "banner warn" }, "Your driver had to cancel. We're finding a replacement at the same price."));
   }
@@ -866,6 +1001,9 @@ async function offersCard(r, plan) {
 }
 
 function pinBlock(r) {
+  if (r.pickup_change_pending) {
+    return h("div", { class: "banner info" }, "New pickup time " + when(r.pickup_at) + ". Waiting for your driver to confirm it.");
+  }
   if (r.flight_advisory && r.flight_advisory.review_required) {
     return h("div", { class: "banner warn" }, "Confirm your pickup time in the flight box above before getting your PIN.");
   }
@@ -893,13 +1031,13 @@ function pinBlock(r) {
 function liveCard(r, plan) {
   const id = r.pickup_identity || {};
   const p = r.locked_pricing;
-  const title = r.status === "IN_PROGRESS" ? "On your way to " + (r.direction === "TO_AIRPORT" ? r.airport : r.zone)
+  const title = r.status === "IN_PROGRESS" ? "On your way to " + ends(r)[1]
     : r.driver_stage === "ARRIVED" ? niceName(r.driver) + " has arrived"
     : r.driver_stage === "EN_ROUTE" ? niceName(r.driver) + " is on the way"
     : "Ride confirmed";
   const card = h("section", { class: "card" },
-    sketch(r.zone, r.airport, r.direction === "TO_AIRPORT"),
-    h("div", { class: "stack" }, h("h2", {}, title), h("span", { class: "muted small" }, routeText(r) + " · pickup " + when(r.confirmed_pickup_at || r.pickup_at))),
+    sketch(...ends(r)),
+    h("div", { class: "stack" }, h("h2", {}, title), h("span", { class: "muted small" }, routeText(r) + " · pickup " + when(r.pickup_at))),
     progress(r));
   if (r.driver_stage_stale) card.append(h("div", { class: "banner warn" }, "Driver status hasn't updated in a while. It may be out of date."));
   if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "Support is reviewing a safety report on this ride."));
@@ -980,7 +1118,8 @@ function invitationCard(i) {
     h("div", { class: "grid3" },
       h("div", { class: "stat" }, h("span", {}, "Distance"), h("b", {}, miles(i.distance_miles10))),
       h("div", { class: "stat" }, h("span", {}, "Riders"), h("b", {}, i.seats)),
-      h("div", { class: "stat" }, h("span", {}, "Bags"), h("b", {}, i.bags))));
+      h("div", { class: "stat" }, h("span", {}, "Bags"), h("b", {}, i.bags))),
+    needs(i));
   if (i.replacement_driver_fare_cents !== undefined) {
     card.append(h("div", { class: "banner info" }, "Another driver had to cancel. Take this ride at the agreed price."),
       btn("Take ride for " + money(i.replacement_driver_fare_cents), "btn", async () => {
@@ -1034,8 +1173,8 @@ async function renderToday() {
 
 function mapsLinks(r) {
   const goingToPickup = r.status !== "IN_PROGRESS";
-  const pickupPlace = r.direction === "TO_AIRPORT" ? r.zone + ", TX" : r.airport + " airport Houston";
-  const dropPlace = r.direction === "TO_AIRPORT" ? r.airport + " airport Houston" : r.zone + ", TX";
+  const place = area => isAirport(area) ? area + " airport Houston" : area + ", TX";
+  const [pickupPlace, dropPlace] = ends(r).map(place);
   const dest = encodeURIComponent(goingToPickup ? pickupPlace : dropPlace);
   return h("div", { class: "grid2" },
     h("a", { class: "btn ghost", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", href: "https://www.google.com/maps/dir/?api=1&destination=" + dest, target: "_blank", rel: "noopener" }, "Google Maps"),
@@ -1058,7 +1197,18 @@ function releaseBlock(r) {
   return box;
 }
 
+function pickupChange(r) {
+  return h("div", { class: "stack", style: "gap:8px" },
+    h("div", { class: "banner warn" }, "The rider's pickup moved from " + when(r.confirmed_pickup_at) + " to " + when(r.pickup_at) +
+      ". Confirm you can make the new time, or release the ride."),
+    btn("I can make " + clock(r.pickup_at), "btn big", async () => {
+      await api("/requests/" + r.id + "/ack-pickup", { expected_version: r.version }, "ack-pickup:" + r.id + ":" + r.version);
+      toast("New pickup time confirmed.");
+    }));
+}
+
 function nextStep(r) {
+  if (r.pickup_change_pending) return pickupChange(r);
   const stage = (s, label, msg) => btn(label, "btn big", async () => {
     await api("/requests/" + r.id + "/driver-stage", { expected_version: r.version, stage: s }, "stage:" + s + ":" + r.id);
     toast(msg);
@@ -1089,17 +1239,18 @@ function nextStep(r) {
 
 function tripCard(r) {
   const p = r.locked_pricing;
-  const stepText = r.status === "IN_PROGRESS" ? "Step 4 of 5 · Drive to " + (r.direction === "TO_AIRPORT" ? r.airport : r.zone)
+  const stepText = r.status === "IN_PROGRESS" ? "Step 4 of 5 · Drive to " + ends(r)[1]
     : r.driver_stage === "ARRIVED" ? "Step 3 of 5 · Verify the rider"
     : r.driver_stage === "EN_ROUTE" ? "Step 2 of 5 · Drive to pickup"
     : "Step 1 of 5 · Booked";
   const card = h("section", { class: "card" },
-    sketch(r.zone, r.airport, r.direction === "TO_AIRPORT"),
+    sketch(...ends(r)),
     h("div", { class: "stack" }, h("span", { class: "muted small", style: "font-weight:600" }, stepText),
-      h("h2", {}, "Pickup " + when(r.confirmed_pickup_at || r.pickup_at))),
+      h("h2", {}, "Pickup " + when(r.pickup_change_pending ? r.confirmed_pickup_at : r.pickup_at))),
     h("div", { class: "inset" },
       h("div", { class: "stack" }, h("b", {}, routeText(r)),
         h("span", { class: "muted small" }, count(r.seats, "rider") + " · " + count(r.bags, "bag") + " · " + miles(r.distance_miles10)))),
+    needs(r),
     p ? h("div", { class: "row" }, h("span", { class: "muted" }, "You earn"), h("span", { class: "price" }, money(p.driver_payout_cents))) : null);
   if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "A safety review is open on this ride. Wait for support before continuing."));
   card.append(nextStep(r), mapsLinks(r),
@@ -1139,7 +1290,8 @@ function returnBody(anchor, f) {
     time_value_cents_per_hour: Math.round(Number(f.hour) * 100),
     min_incremental_value_cents: Math.round(Number(f.min) * 100),
     hypothetical_driver_fare_cents: Math.round(Number(f.fare) * 100),
-    at_airport_if_completed: anchor.status === "COMPLETED",
+    // Completion alone doesn't mean the driver is still there; ask every time.
+    at_airport_if_completed: anchor.status === "COMPLETED" && f.atAirport === true,
   };
 }
 
@@ -1209,7 +1361,14 @@ function returnPanel(anchor) {
     anchor.destination_choices.map(z => h("option", { value: z, selected: z === f.destination }, z)));
   const wait = h("select", { id: "ret-wait-" + id, onchange: e => { f.wait = e.target.value; } },
     [0, 30, 60, 90, 120, 180].map(m => h("option", { value: m, selected: Number(f.wait) === m }, m ? m + " min" : "No waiting")));
+  const completed = anchor.status === "COMPLETED";
+  const hereBox = completed ? h("label", { for: "ret-here-" + id, class: "row", style: "justify-content:flex-start;gap:10px;min-height:44px" },
+    h("input", { id: "ret-here-" + id, type: "checkbox", checked: f.atAirport === true,
+      onchange: e => { f.atAirport = e.target.checked; f.result = null; render(); } }),
+    h("span", {}, "I'm still at " + anchor.airport + " now")) : null;
+  const ready = !completed || f.atAirport === true;
   const check = async () => {
+    if (!ready) throw new Error("Confirm you're still at " + anchor.airport + " first.");
     if (!(Number(f.fare) > 0)) throw new Error("Enter the price you'd want for a ride back.");
     f.result = await api("/return-plan", returnBody(anchor, f));
   };
@@ -1217,8 +1376,9 @@ function returnPanel(anchor) {
     h("summary", { style: "font-weight:700" },
       "Find a ride back from " + anchor.airport),
     h("div", { class: "stack", style: "gap:8px;padding-top:10px" },
-      h("p", { class: "muted small" }, "Arriving at " + anchor.airport + " around " + clock(anchor.estimated_airport_arrival) +
-        ". We'll look for riders going your way."),
+      h("p", { class: "muted small" }, completed
+        ? "You dropped off at " + anchor.airport + ". Confirm you're still there to look for riders going your way."
+        : "Arriving at " + anchor.airport + " around " + clock(anchor.estimated_airport_arrival) + ". We'll look for riders going your way."),
       h("div", { class: "grid2" },
         h("div", { class: "field" }, h("label", { for: dest.id }, "Going back to"), dest),
         h("div", { class: "field" }, h("label", { for: wait.id }, "Longest wait"), wait)),
@@ -1230,9 +1390,10 @@ function returnPanel(anchor) {
           field("cost", "Car ¢/mile", { inputmode: "numeric" }),
           field("hour", "Your $/hour", { inputmode: "decimal" }),
           field("min", "Min. gain $", { inputmode: "decimal" }))),
-      btn("Check return rides", "btn ghost", check),
+      hereBox,
+      btn("Check return rides", "btn ghost", check, { disabled: !ready }),
       f.result ? returnResult(anchor, f, f.result) : null,
-      PILOT && f.result && f.result.decision !== "DEADLINE_UNREACHABLE" ? btn("Keep watching until " + clock(f.deadline), "link", async () => {
+      PILOT && ready && f.result && f.result.decision !== "DEADLINE_UNREACHABLE" ? btn("Keep watching until " + clock(f.deadline), "link", async () => {
         const w = await api("/return-watch");
         await api("/return-watch", { expected_version: w.version, enabled: true, plan: returnBody(anchor, f) }, "watch:" + id + ":" + w.version);
         toast("Watching for riders going your way. Matches appear on Rides.");

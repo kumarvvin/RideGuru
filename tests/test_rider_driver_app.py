@@ -79,6 +79,34 @@ class AppPageContent(unittest.TestCase):
         for code in codes:
             self.assertIn('"' + code + '"', backend)
 
+    def test_places_match_backend_catalog(self):
+        from backend.itineraries import PLACES
+        expected = [{"id": v["id"], "area": v["area"], "label": v["label"]} for v in PLACES.values()]
+        self.assertEqual(embedded_json("places-data"), expected)
+
+    def test_city_routes_match_backend(self):
+        from backend.city_routes import ZONES, estimate
+        table = embedded_json("city-routes-data")
+        self.assertEqual(set(table), set(ZONES))
+        for a, row in table.items():
+            for b, value in row.items():
+                self.assertEqual(value, list(estimate(a, b)), (a, b))
+
+    def test_stop_kinds_match_backend(self):
+        from backend.community_experience import STOP_KINDS
+        names = PAGE.split("const STOP_NAMES = {")[1].split("};")[0]
+        self.assertEqual(re.findall(r"([A-Z]+):", names), list(STOP_KINDS))
+
+    def test_booking_uses_atomic_itineraries(self):
+        # New rides are created only through /itineraries, never leg by leg.
+        self.assertIn('api("/itineraries", { request_id: key, ...command })', PAGE)
+        self.assertNotRegex(PAGE, r'api\("/requests", \{')
+
+    def test_pickup_change_and_airport_confirmation_guards(self):
+        self.assertIn('"/ack-pickup"', PAGE)
+        self.assertIn('if (r.pickup_change_pending) return pickupChange(r);', PAGE)
+        self.assertIn('anchor.status === "COMPLETED" && f.atAirport === true', PAGE)
+
     def test_no_html_parsing_of_server_text(self):
         # Every server string must go through textContent, never markup.
         for risky in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
@@ -152,7 +180,7 @@ class AppPageServing(unittest.TestCase):
         self.assertTrue(headers["Content-Type"].startswith("text/html"))
         self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
-        self.assertIn(b"Book an airport ride", body)
+        self.assertIn(b"Book a ride", body)
 
     def test_serves_manifest_and_icon(self):
         status, headers, body = self.get("/manifest.webmanifest")
@@ -164,7 +192,7 @@ class AppPageServing(unittest.TestCase):
     def test_existing_console_still_served(self):
         status, _, body = self.get("/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Community sandbox", body[:400])
+        self.assertIn(b"<title>RideGuru", body[:400])
 
     def test_unknown_page_is_not_a_file(self):
         # Only the listed pages are files; any other path goes to the JSON API.
