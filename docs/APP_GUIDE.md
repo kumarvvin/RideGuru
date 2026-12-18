@@ -99,3 +99,20 @@ When a future pickup no longer fits, the driver can confirm a replacement search
 ## Where the implementation runs
 
 The signed-in pilot uses Python for booking, driver eligibility, scheduling, simulated settlement and recovery. SQLite stores local transactions. The browser app uses JavaScript and SVG. The Python return planner can call a separately running local OSRM service and optionally import H3 for area indexing. The schedule calculation above uses the local model. No Namma Yatri service or Uber ride API is required to run this flow.
+
+## Checking the app end to end
+
+`scripts/app_e2e.py` drives the app in a headless phone-sized browser against a fresh local server, the way a rider and a driver would:
+
+- `demo_ride`: book, offer, accept, arrive, PIN, start, complete, earnings.
+- `city_retry`: a city round trip whose first answer is lost, then a reload. Exactly two rides must exist.
+- `ride_back_confirmation`: after a completed drop-off, a ride-back search needs a fresh "still at the airport".
+- `signed_in`: XL, child seat, wheelchair and a food stop reach the driver; a flight delay moves the pickup only after the driver confirms.
+
+```sh
+python -m pip install playwright && python -m playwright install chromium
+python scripts/app_e2e.py --list
+python scripts/app_e2e.py            # about 10 minutes; trips wait for their real pickup time
+```
+
+Playwright is a developer tool only; the app and servers still need nothing beyond Python's standard library. The calls the app makes are pinned in [`docs/api/app-openapi.json`](api/README.md).
