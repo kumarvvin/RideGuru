@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Translates sample app text with web/app.html's own tr() and dictionary, and checks the result,
+// so a broad pattern can't swallow a sentence it wasn't meant for. Run: node scripts/i18n_samples.cjs
+const fs = require("fs");
+const path = require("path");
+const html = fs.readFileSync(path.join(__dirname, "..", "web", "app.html"), "utf8");
+const data = JSON.parse(html.split('<script type="application/json" id="es-data">\n')[1].split("\n</script>")[0]);
+const src = html.slice(html.indexOf("function trCore"), html.indexOf("function ask("));
+const I18N = { es: data }, PATTERNS = { es: data.patterns.map(([re, out]) => [new RegExp(re), out]) };
+let LANG = "es";
+eval(src);
+const SAMPLES = [
+  ["Driver keeps all $72.07 (the suggested fare). Costs passed through at cost $5.56: trip insurance $3.00, card $2.56.",
+   "El conductor se queda con los $72.07 completos (la tarifa sugerida). Costos sin margen, $5.56: seguro del viaje $3.00, tarjeta $2.56."],
+  ["Driver: Driver A · sedan · 45.0 mi", "Conductor: Conductor A · sedán · 45.0 mi"],
+  ["1 offer so far. Each driver set their own price.", "1 oferta hasta ahora. Cada conductor puso su propio precio."],
+  ["About 6 min to your pickup · 2.9 mi · updated 3s ago · test route",
+   "Unos 6 min a tu punto de recogida · 2.9 mi · actualizado hace 3 s · ruta de prueba"],
+  ["Book a ride", "Reserva un viaje"],
+  ["Katy → IAH", "Katy → IAH"],
+];
+let bad = 0;
+for (const [en, es] of SAMPLES) {
+  const got = tr(en);
+  if (got !== es) { bad++; console.log("MISMATCH\n  en:  " + en + "\n  got: " + got + "\n  want:" + es); }
+}
+console.log(bad ? bad + " sample(s) wrong" : "PASS: " + SAMPLES.length + " samples");
+process.exit(bad ? 1 : 0);

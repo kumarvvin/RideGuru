@@ -1127,7 +1127,9 @@
    "Your rider, and anyone they share the trip with, see your phone's position while this screen is open.": "Tu pasajero, y quien él comparta el viaje, ven la posición de tu teléfono mientras esta pantalla esté abierta.",
    "Your rider, and anyone they share the trip with, see your test route position while this app is open.": "Tu pasajero, y quien él comparta el viaje, ven tu posición de la ruta de prueba mientras esta app esté abierta.",
    "Only an upcoming or current ride can be shared": "Solo se puede compartir un viaje próximo o en curso",
-   "Follow my RideGuru trip": "Sigue mi viaje de RideGuru"
+   "Follow my RideGuru trip": "Sigue mi viaje de RideGuru",
+   "sedan": "sedán",
+   "comfort": "confort"
   },
   "patterns": [
    [
@@ -1681,10 +1683,6 @@
    [
     "^Call (.+) to reach your (driver|rider)\\.$",
     "Llama al {1} para comunicarte con tu {2}."
-   ],
-   [
-    "^Driver (.+)$",
-    "Conductor {1}"
    ],
    [
     "^completed (.+)$",
