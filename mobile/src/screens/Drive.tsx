@@ -10,6 +10,7 @@ import { Needs } from "./Trips";
 import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";
 import { TripTracker } from "./Tracking";
+import { ContactBox } from "./Contact";
 import type { components } from "../api/schema";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
@@ -208,6 +209,7 @@ export function RidesScreen() {
           {idx === 0 || r.status === "IN_PROGRESS" ? <TripTracker r={r} driver /> : null}
           <Needs r={r} />
           {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
+          {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
           <NextStep r={r} />
           <HelpButton r={r} />
         </Card>

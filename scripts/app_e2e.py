@@ -969,6 +969,50 @@ def phone_sign_in(browser, log):
         log("phone app: phone code created a rider account")
 
 
+def trip_contact(browser, log):
+    """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=45)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "contact-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "contact-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+
+        web = Screen(browser, base, "web-rider")
+        web.tab("Trips")
+        web.page.click('summary:has-text("Message or call your driver")')
+        time.sleep(1.0)
+        web.tap("Where are you?")
+        check("Where are you?" in web.text(), "rider message shown")
+
+        phone = Phone(browser, url, "phone-driver")
+        phone.be("Driver A")
+        phone.tab("Rides")
+        phone.tap("Message or call your rider")
+        check("Where are you?" in phone.text(), "driver sees the rider's message: " + phone.text()[-300:])
+        phone.tap("I'm here", exact=True)
+        phone.page.get_by_label("Message", exact=True).fill("Text me at 713-555-0142 if lost")
+        phone.tap("Send", exact=True)
+        check("hidden" in phone.toast(), "driver told the number was hidden: " + phone.toast())
+
+        time.sleep(6)
+        web.page.locator("[data-contact]").evaluate("box => box.refreshContact()")
+        time.sleep(1.0)
+        shown = web.text()
+        check("I'm here" in shown and "Text me at [number hidden] if lost" in shown and "0142" not in shown, "rider sees masked messages: " + shown[-400:])
+        web.tap("Call (test)")
+        proxy = web.page.locator("[data-proxy]")
+        check(proxy.count() == 1 and re.search(r"\(713\) 555-01\d\d", proxy.inner_text()), "proxy number shown")
+        phone.tab("Today")
+        phone.tab("Rides")
+        phone.tap("Message or call your rider")
+        check("Test call from your rider" in phone.text(), "driver sees the test call")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("messages both ways, number hidden, test call with a proxy number")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -984,6 +1028,7 @@ JOURNEYS = {
     "live_tracking": live_tracking,
     "spanish": spanish,
     "phone_sign_in": phone_sign_in,
+    "trip_contact": trip_contact,
 }
 
 

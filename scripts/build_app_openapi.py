@@ -86,6 +86,10 @@ COMPONENTS = {
                          "last_30_days": obj({"trips": INT, "days_driven": INT, "dues_cents": CENTS}),
                          "recent_days": array(ref("SubscriptionDay")), "total_dues_cents": CENTS},
                         {"policy_version": S, "synthetic": BOOL}),
+    "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),
+    "TripMessages": obj({"messages": array(ref("TripMessage")), "can_send": BOOL}, {"masked": BOOL, "policy_version": S, "synthetic": BOOL}),
+    "MaskedCall": obj({"proxy_number": S, "display_number": S, "valid_until": TIME, "delivery": enum("SANDBOX")},
+                      {"policy_version": S, "synthetic": BOOL}),
     "PhoneChallenge": obj({"challenge_id": S, "phone_hint": S, "expires_at": TIME, "new_account": BOOL,
                            "delivery": enum("SANDBOX"), "sandbox_code": S}, {"policy_version": S, "synthetic": BOOL}),
     "SharedPoint": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "accuracy_m": {"type": "number"},
@@ -177,6 +181,13 @@ OPS = [
     ("POST", "/requests/{id}/safety-report", RD, BOTH, "Report a safety concern",
      obj({"request_id": KEY, "category": S}), ANY),
 
+    # Shared: masked contact during a trip (sandbox: no SMS or calls are placed)
+    ("GET", "/requests/{id}/messages", RD, BOTH, "Messages and test calls between the rider and driver of a trip", None, ref("TripMessages")),
+    ("POST", "/requests/{id}/messages", RD, BOTH, "Send a short message (numbers and emails are hidden)",
+     obj({"request_id": KEY, "text": S}, extra=False), ref("TripMessages")),
+    ("POST", "/requests/{id}/call", RD, BOTH, "Get a masked test number to call the other person (sandbox)",
+     obj({"request_id": KEY}, extra=False), ref("MaskedCall")),
+
     # Shared: consented location during a trip (signed-in mode). Riders share single
     # points; drivers can opt in to live updates while the app is open.
     ("GET", "/requests/{id}/location", RD, PILOT, "The other person's latest shared point, if any", None, ref("LocationView")),
@@ -246,7 +257,7 @@ def operation_id(method, path):
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
 CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
            ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
-           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/onboarding")}
+           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/onboarding")}
 PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
 

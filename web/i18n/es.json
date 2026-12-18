@@ -448,7 +448,35 @@
     "Too many wrong codes. Ask for a new one.": "Demasiados códigos incorrectos. Pide uno nuevo.",
     "Too many codes for this number. Try again in 15 minutes.": "Demasiados códigos para este número. Inténtalo de nuevo en 15 minutos.",
     "Use a test number: any area code with 555-0100 to 555-0199": "Usa un número de prueba: cualquier código de área con 555-0100 a 555-0199",
-    "Enter a US phone number": "Escribe un número de teléfono de EE. UU."
+    "Enter a US phone number": "Escribe un número de teléfono de EE. UU.",
+    "Message or call your driver": "Envía un mensaje o llama a tu conductor",
+    "Message or call your rider": "Envía un mensaje o llama a tu pasajero",
+    "Loading messages…": "Cargando mensajes…",
+    "You": "Tú",
+    "You called (test)": "Llamaste (prueba)",
+    "Test call from your driver": "Llamada de prueba de tu conductor",
+    "Test call from your rider": "Llamada de prueba de tu pasajero",
+    "No messages yet.": "Todavía no hay mensajes.",
+    "Write a message": "Escribe un mensaje",
+    "Message": "Mensaje",
+    "Send": "Enviar",
+    "Call (test)": "Llamar (prueba)",
+    "Phone numbers and emails are hidden in messages.": "Los números de teléfono y correos se ocultan en los mensajes.",
+    "Numbers and emails are hidden in messages.": "Los números y correos se ocultan en los mensajes.",
+    "Messages and calls are open only during an active trip.": "Los mensajes y llamadas solo están disponibles durante un viaje activo.",
+    "Messages and calls are open only during an active trip": "Los mensajes y llamadas solo están disponibles durante un viaje activo",
+    "I'm at the pickup": "Estoy en el punto de recogida",
+    "I'll be there in 2 minutes": "Llego en 2 minutos",
+    "Where are you?": "¿Dónde estás?",
+    "I'm here": "Ya llegué",
+    "Running 5 minutes late": "Voy 5 minutos tarde",
+    "Stuck in traffic": "Estoy en el tráfico",
+    "Where should we meet?": "¿Dónde nos vemos?",
+    "Your numbers stay private.": "Sus números siguen siendo privados.",
+    "Test mode: no call is placed.": "Modo de prueba: no se hace ninguna llamada.",
+    "[number hidden]": "[número oculto]",
+    "[email hidden]": "[correo oculto]",
+    "driver": "conductor"
   },
   "patterns": [
     [
@@ -998,6 +1026,10 @@
     [
       "^Test mode: no text is sent\\. Your code is (\\d{6})\\.$",
       "Modo de prueba: no se envía ningún mensaje. Tu código es {1}."
+    ],
+    [
+      "^Call (.+) to reach your (driver|rider)\\.$",
+      "Llama al {1} para comunicarte con tu {2}."
     ]
   ]
 }

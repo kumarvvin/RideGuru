@@ -31,6 +31,8 @@ DYNAMIC = {
     'path + "-consent"': "/requests/{id}/location-consent",
     'path + "-snapshot"': "/requests/{id}/location-snapshot",
     "path": "/requests/{id}/location",
+    # contactBox() sets msgPath = "/requests/" + r.id + "/messages".
+    "msgPath": "/requests/{id}/messages",
 }
 # In the contract for the native apps but not called by the web app yet.
 NOT_IN_WEB_APP = {("GET", "/auth/me")}
