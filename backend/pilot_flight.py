@@ -30,6 +30,8 @@ class FlightContinuity:
         return r
 
     def _flight_active(self, r):
+        if r["direction"] == "CITY":
+            raise Problem(400, "Flight plans require an airport ride")
         if r["status"] not in PRETRIP:
             raise Problem(409, "Only unstarted rides support flight changes")
 

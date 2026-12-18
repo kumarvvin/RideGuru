@@ -3,6 +3,7 @@
 from datetime import timedelta
 from .app import dt
 from .pricing import ROUTES
+from .city_routes import estimate
 
 TURNAROUND_MIN = 20
 NO_SHOW_GRACE_MIN = 15  # simulation only; not a fee policy
@@ -25,6 +26,8 @@ def travel_end(ride, now):
     return end
 
 def location(ride, end=False):
+    if ride["direction"] == "CITY":
+        return ("ZONE", ride["destination_zone"] if end else ride["zone"])
     airport_side = (ride["direction"] == "TO_AIRPORT") == end
     return ("AIRPORT", ride["airport"]) if airport_side else ("ZONE", ride["zone"])
 
@@ -33,6 +36,12 @@ def reposition_minutes(a, b):
     x, y = location(a, True), location(b)
     if x == y:
         return TURNAROUND_MIN
+    if "CITY" in (a["direction"], b["direction"]):
+        if x[0] == y[0] == "ZONE":
+            return TURNAROUND_MIN + estimate(x[1], y[1])[1]
+        airport, zone = (x[1], y[1]) if x[0] == "AIRPORT" else (y[1], x[1])
+        leg = ROUTES[airport].get(zone)
+        return TURNAROUND_MIN + leg[1] if leg else None
     if a["airport"] != b["airport"]:
         return None
     # No zone-to-zone matrix: use a conservative via-airport approximation.

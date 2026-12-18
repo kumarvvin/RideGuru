@@ -40,7 +40,8 @@ def capture(payment,ride,journal,now):
         ("tax_payable",0,q["tax_cents"]),
     ])
     payment.update(state="CAPTURED",payout_status="AVAILABLE",captured_at=now.isoformat(),driver=driver)
-    origin,dest=(ride["zone"],ride["airport"]) if ride["direction"]=="TO_AIRPORT" else (ride["airport"],ride["zone"])
+    from .city_routes import endpoints
+    origin, dest = endpoints(ride)
     payment["receipt"]={"receipt_id":"SIM-"+rid,"ride_id":rid,"origin_zone":origin,"destination_zone":dest,
         "started_at":ride.get("started_at"),"completed_at":ride["completed_at"],"modeled_distance_miles10":ride["distance_miles10"],
         "modeled_duration_min":ride["duration_min"],"elapsed_seconds":max(0,int((now-dt(ride["started_at"])).total_seconds())) if ride.get("started_at") else None,"fare":deepcopy(q),"paid_cents":total,"currency":"USD",

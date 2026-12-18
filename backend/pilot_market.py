@@ -158,6 +158,8 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
         r=self.owner(rid,uid)
         if r["status"]!="COMPLETED":raise Problem(409,"Completed ride required")
         fresh={k:r[k] for k in ("airport","zone","direction","vehicle","seats","bags")}
+        if r["direction"] == "CITY":
+            fresh["destination_zone"] = r["destination_zone"]
         fresh.update(request_id=body["request_id"],pickup_at=body["pickup_at"])
         fresh["experience"]={k:deepcopy(r.get(k,default)) for k,default in (
             ("stops",[]),("child_seats",0),("wheelchair_accessible",False))}
@@ -463,7 +465,7 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
             rid,action=m.groups()
             if action=="route-preview" and method=="GET":
                 r=self.location_context(uid,role,rid,active=False)
-                return 200,{k:r[k] for k in ("zone","airport","direction","distance_miles10","duration_min","stop_extra_minutes","stop_extra_miles10") if k in r}
+                return 200,{k:r[k] for k in ("zone","airport","direction","destination_zone","distance_miles10","duration_min","stop_extra_minutes","stop_extra_miles10") if k in r}
             return self.location(uid,role,rid,action,method,body)
         m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(checkout|accept|payment|refund-request)",path)
         if m:

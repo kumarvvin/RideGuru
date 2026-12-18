@@ -1,11 +1,19 @@
 # RideGuru v0.16 (development; production readiness plan)
 
 **Local-only synthetic demonstration; not safe for public operation or real rides.**
-RideGuru is a general-purpose community mobility platform. Airport transfers are the first implementation; general rides are planned but not enabled.
+RideGuru is a general-purpose community mobility platform. Both local servers support airport transfers and city rides between nine Houston-area zones.
 This release builds from the legacy AWS v0.5 prototype and uses the community charter and requirements v5.0.
 The existing commission-based app and AWS template are retained for historical regression only.
 The legacy template is not suitable for launching the community service. Production security,
 infrastructure and operating approvals remain unverified.
+
+## Try a city ride
+
+Run `python community_local.py` and open http://127.0.0.1:8081/. Choose **City ride** and two distinct areas. Select **Round trip** for two separately priced requests. Use **Drive** to submit a private fare and **Trips** to compare and accept offers. A failed second leg can be retried with the same first leg in the current page session. Check Trips before reloading or modifying the first leg.
+
+City requests use `direction="CITY"`, `airport=null`, `zone` for pickup and `destination_zone` for drop-off. Each city estimate uses synthetic center coordinates, a 1.25 distance multiplier, 35 mph and five minutes of access time. These figures do not use traffic or live addresses. Stops add the same modeled allowances as airport rides. City trips exclude airport fees, airport permits, flight plans and airport return matching. Driver and vehicle checks still apply.
+
+Run `python scripts/pilot_first_ride_smoke.py --city` to exercise the authenticated city flow with temporary synthetic accounts and simulated payments. Omit the flag for the airport flow.
 
 ## Production engineering priority
 

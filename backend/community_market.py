@@ -14,13 +14,14 @@ from hashlib import sha256
 from .app import Problem, dt, integer
 from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
+from .city_routes import ZONES, estimate
 from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start
 from .community_return import plan as return_advisory
 from . import community_journey as journey
 
 POLICY_VERSION = "community-simulation-v1"
 OPERATING_FEE = 350  # illustrative cost allocation, not approved production fee
-EXTERNAL_FEES = {"IAH": 300, "HOU": 275}  # placeholders, not current airport charges
+EXTERNAL_FEES = {None: 0, "IAH": 300, "HOU": 275}  # placeholders, not current airport charges
 # Sandbox risk threshold only: review, not a bid floor or crime conclusion.
 REVIEW_UNDER = 500
 MAX_REQUESTS = 100
@@ -262,13 +263,25 @@ class CommunityMarket:
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
     def create(self, passenger, body):
+        destination = None
+        if isinstance(body, dict) and body.get("direction") == "CITY":
+            destination = get_enum(body.get("destination_zone"), ZONES, "destination area")
+            if body.get("airport") is not None or destination == body.get("zone"):
+                raise Problem(400, "Choose two different city areas without an airport")
+            body = {k:v for k,v in body.items() if k != "destination_zone"}
         details=self._request_details(passenger,body)
         key=request_id(body["request_id"])
-        airport=get_enum(body["airport"],ROUTES,"airport")
-        zone=get_enum(body["zone"],ROUTES[airport],"zone")
-        direction=get_enum(body["direction"],("TO_AIRPORT","FROM_AIRPORT"),"direction")
         pickup=dt(body["pickup_at"])
-        miles,minutes=ROUTES[airport][zone]
+        if destination is not None:
+            airport, direction = None, "CITY"
+            zone = get_enum(body["zone"], ZONES, "pickup area")
+            miles, minutes = estimate(zone, destination)
+            details["destination_zone"] = destination
+        else:
+            airport=get_enum(body["airport"],ROUTES,"airport")
+            zone=get_enum(body["zone"],ROUTES[airport],"zone")
+            direction=get_enum(body["direction"],("TO_AIRPORT","FROM_AIRPORT"),"direction")
+            miles,minutes=ROUTES[airport][zone]
         requested=dict(airport=airport,zone=zone,direction=direction,pickup_at=pickup.isoformat(),
                        distance_miles10=miles+details.get("stop_extra_miles10",0),
                        duration_min=minutes+details.get("stop_extra_minutes",0),**deepcopy(details))
@@ -319,7 +332,7 @@ class CommunityMarket:
                            "vehicle":r["vehicle"],"seats":r["seats"],"bags":r["bags"],
                            "distance_miles10":r["distance_miles10"],"duration_min":r["duration_min"],
                            "expires_at":i["expires_at"].isoformat()}
-            for key in ("child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
+            for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
                 if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":
                 item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_payout_cents"]
