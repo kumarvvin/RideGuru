@@ -65,6 +65,12 @@ python pilot_local.py
 
 Open http://127.0.0.1:8082/app.
 
+**Sign in with a phone code (sandbox):** enter a test number (any area code with 555-0100 to
+555-0199, for example `(713) 555-0142`) → **Text me a code**. No text message is sent: the app shows
+the 6-digit code. A new number creates an account (choose rider or driver); the same number signs
+back in to it later. Codes last 5 minutes and allow 5 tries; each number can ask for 5 codes per
+15 minutes. Only a digest of the number is stored. Usernames and passwords still work (**Username**).
+
 - **Rider:** Create a test account → I'm a rider. Book (optionally a larger vehicle, child seats,
   wheelchair access with an XL or SUV, and up to two short stops under **Extras**), then accept an
   offer with the simulated test card (no money moves).

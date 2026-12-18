@@ -217,6 +217,128 @@
         }
       }
     },
+    "/auth/phone/start": {
+      "post": {
+        "operationId": "postAuthPhoneStart",
+        "summary": "Ask for a sign-in code for a test phone number (sandbox shows the code)",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "pilot"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "phone": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "phone"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneChallenge"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/phone/verify": {
+      "post": {
+        "operationId": "postAuthPhoneVerify",
+        "summary": "Sign in (or create an account) with the code",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "pilot"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "challenge_id": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "passenger",
+                      "driver"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "challenge_id",
+                  "code",
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/register": {
       "post": {
         "operationId": "postAuthRegister",
@@ -3625,6 +3747,48 @@
           "last_30_days",
           "recent_days",
           "total_dues_cents"
+        ]
+      },
+      "PhoneChallenge": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "phone_hint": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "new_account": {
+            "type": "boolean"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "SANDBOX"
+            ]
+          },
+          "sandbox_code": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "challenge_id",
+          "phone_hint",
+          "expires_at",
+          "new_account",
+          "delivery",
+          "sandbox_code"
         ]
       },
       "SharedPoint": {

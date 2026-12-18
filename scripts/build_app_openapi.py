@@ -86,6 +86,8 @@ COMPONENTS = {
                          "last_30_days": obj({"trips": INT, "days_driven": INT, "dues_cents": CENTS}),
                          "recent_days": array(ref("SubscriptionDay")), "total_dues_cents": CENTS},
                         {"policy_version": S, "synthetic": BOOL}),
+    "PhoneChallenge": obj({"challenge_id": S, "phone_hint": S, "expires_at": TIME, "new_account": BOOL,
+                           "delivery": enum("SANDBOX"), "sandbox_code": S}, {"policy_version": S, "synthetic": BOOL}),
     "SharedPoint": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "accuracy_m": {"type": "number"},
                         "observed_at": TIME, "source": enum("SIMULATOR", "DEVICE_TEST")}),
     "LocationView": obj({"sharing": BOOL, "sharing_remaining_ms": INT, "fresh_for_ms": INT, "device_enabled": BOOL,
@@ -132,6 +134,10 @@ OPS = [
      obj({"username": S, "password": S, "role": enum("passenger", "driver")}, extra=False), ref("Account")),
     ("POST", "/auth/login", RD, PILOT, "Sign in and get a bearer token",
      obj({"username": S, "password": S}, extra=False), ref("Session")),
+    ("POST", "/auth/phone/start", RD, PILOT, "Ask for a sign-in code for a test phone number (sandbox shows the code)",
+     obj({"phone": S}, extra=False), ref("PhoneChallenge")),
+    ("POST", "/auth/phone/verify", RD, PILOT, "Sign in (or create an account) with the code",
+     obj({"challenge_id": S, "code": S, "role": enum("passenger", "driver")}, extra=False), ref("Session")),
     ("GET", "/auth/me", RD, PILOT, "The signed-in account", None, ref("Account")),
     ("POST", "/auth/logout", RD, PILOT, "End this session", obj(), ANY),
 
@@ -238,10 +244,10 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/auth/register"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
+CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
            ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
            ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/onboarding")}
-PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login")}
+PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
 
 def build():

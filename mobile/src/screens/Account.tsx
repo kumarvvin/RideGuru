@@ -3,6 +3,9 @@
 import React, { useState } from "react";
 import { Platform, View } from "react-native";
 import { Api, DEMO_IDENTITIES, type Connection, type Mode, type Session } from "../api/client";
+import type { components } from "../api/schema";
+
+type PhoneChallenge = components["schemas"]["PhoneChallenge"];
 import { Banner, Button, Card, Choices, Field, H1, H2, Muted, Segmented } from "../ui";
 import { setStreetMap, streetMapOn } from "../geo";
 import { getLang, setLang, type Lang } from "../i18n";
@@ -18,6 +21,11 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
   const [password, setPassword] = useState("");
   const [creating, setCreating] = useState<"rider" | "driver" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [method, setMethod] = useState<"phone" | "password">("phone");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [challenge, setChallenge] = useState<PhoneChallenge | null>(null);
+  const [phoneRole, setPhoneRole] = useState<"rider" | "driver">("rider");
   const [street, setStreet] = useState(streetMapOn());
 
   const setMode = (mode: Mode) => onChange({ ...conn, mode, baseUrl, session: null });
@@ -34,6 +42,31 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
       onChange({ ...conn, baseUrl, session });
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function sendCode() {
+    setError(null);
+    try {
+      setChallenge(await new Api({ ...conn, baseUrl, session: null }).post<PhoneChallenge>("/auth/phone/start", { phone }));
+      setCode("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function verifyCode() {
+    if (!challenge) return;
+    setError(null);
+    try {
+      const session = await new Api({ ...conn, baseUrl, session: null }).post<Session>("/auth/phone/verify",
+        { challenge_id: challenge.challenge_id, code, role: phoneRole === "driver" ? "driver" : "passenger" });
+      setChallenge(null);
+      onChange({ ...conn, baseUrl, session });
+    } catch (e) {
+      setError((e as Error).message);
+      setCode("");
+      if (/expired|Too many/.test((e as Error).message)) setChallenge(null);
     }
   }
 
@@ -77,9 +110,39 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
             onChange({ ...conn, session: null });
           }} />
         </Card>
+      ) : method === "phone" && !creating ? (
+        <Card>
+          <H2>Sign in</H2>
+          <Segmented label="Sign in with" value={method} onChange={setMethod} options={[["phone", "Phone code"], ["password", "Username"]]} />
+          {!challenge ? (
+            <>
+              <Field label="Phone number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel"
+                placeholder="(713) 555-0123" />
+              <Muted small>Test mode: use any area code with 555-0100 to 555-0199. No text is sent.</Muted>
+              {error ? <Banner kind="warn">{error}</Banner> : null}
+              <Button label="Text me a code" onPress={sendCode} disabled={phone.replace(/\D/g, "").length < 10} />
+            </>
+          ) : (
+            <>
+              <Muted>We sent a code to {challenge.phone_hint}.</Muted>
+              <Banner>{`Test mode: no text is sent. Your code is ${challenge.sandbox_code}.`}</Banner>
+              <Field label="6-digit code" value={code} onChangeText={(t) => setCode(t.replace(/\D/g, "").slice(0, 6))}
+                keyboardType="number-pad" autoComplete="sms-otp" textContentType="oneTimeCode" />
+              {challenge.new_account ? (
+                <Segmented label="Account type" value={phoneRole} onChange={setPhoneRole}
+                  options={[["rider", "I'm a rider"], ["driver", "I'm a driver"]]} />
+              ) : null}
+              {error ? <Banner kind="warn">{error}</Banner> : null}
+              <Button label={challenge.new_account ? "Create account" : "Sign in"} onPress={verifyCode} disabled={code.length !== 6} />
+              <Button kind="ghost" label="Use a different number" onPress={() => { setChallenge(null); setError(null); }} />
+            </>
+          )}
+          <Button kind="ghost" label="Create a test account" onPress={() => setCreating("rider")} />
+        </Card>
       ) : (
         <Card>
           <H2>{creating ? "Create a test account" : "Sign in"}</H2>
+          {!creating ? <Segmented label="Sign in with" value={method} onChange={setMethod} options={[["phone", "Phone code"], ["password", "Username"]]} /> : null}
           {creating ? (
             <Segmented label="Account type" value={creating} onChange={setCreating}
               options={[["rider", "I'm a rider"], ["driver", "I'm a driver"]]} />
