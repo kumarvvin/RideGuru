@@ -304,9 +304,22 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
         return r
 
     def location(self,uid,role,rid,action,method,body):
-        r=self.location_context(uid,role,rid)
+        withdrawing=action=="location-consent" and method=="POST" and isinstance(body,dict) and body.get("share") is False
+        r=self.location_context(uid,role,rid,active=not withdrawing)
         if self.location_buffer is None:raise Problem(503,"Local location service unavailable")
-        peer=r["driver"] if role=="passenger" else r["passenger"]
+        if not withdrawing and (self._safety_block(rid) or self._held_cases(r["driver"]) or self._coordination_locked(r)):
+            self.location_buffer.clear(rid)
+            raise Problem(409,"Location unavailable during pickup or safety review")
+        if action=="location-snapshot" and method=="POST":
+            fields(body,("expected_version","share","lat","lon","accuracy_m","observed_at","source"))
+            version=integer(body["expected_version"],1,1000000000,"expected_version")
+            if version!=r["version"]:raise Problem(409,"Ride changed. Refresh before sharing")
+            if body["share"] is not True:raise Problem(400,"Explicit consent required")
+            point={k:v for k,v in body.items() if k not in ("expected_version","share")}
+            result=self.location_buffer.publish(rid,uid,self.clock(),point,snapshot=True)
+            self._event("LOCATION_SNAPSHOT_SHARED",rid,uid)
+            return 200,result
+        peer=r.get("driver") if role=="passenger" else r["passenger"]
         now=self.clock()
         if action=="location" and method=="GET":return 200,self.location_buffer.view(rid,uid,peer,now)
         if action=="location-consent" and method=="POST":
@@ -470,7 +483,7 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
         if path=="/finance-journal" and role=="reviewer" and method=="GET":return 200,deepcopy(list(self._journal.values()))
         m=re.fullmatch(r"/onboarding/([a-z0-9-]{1,80})/decision",path)
         if m and role=="reviewer" and method=="POST":return self.onboarding_decide(uid,m.group(1),body)
-        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(location|location-consent|route-preview)",path)
+        m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(location|location-consent|location-snapshot|route-preview)",path)
         if m:
             rid,action=m.groups()
             if action=="route-preview" and method=="GET":

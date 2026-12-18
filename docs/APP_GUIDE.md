@@ -76,3 +76,14 @@ affects an assigned ride, the driver confirms the new time (or releases the ride
 
 Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/pilot.sqlite3`
 (signed-in mode).
+
+
+## Trip location in the signed-in local pilot
+
+Open the same confirmed trip on the rider and driver screens in separate browser profiles. Tap **Share sample pickup point** on either screen. The other participant sees a green marker on the route sketch, its age and reported accuracy. Samples use the pickup area's center. The sketch is schematic and cannot guide street navigation.
+
+Each tap shares one point for up to 30 seconds. **Stop sharing** clears it on the server. The other screen removes the point on its next refresh, normally within five seconds, or when its freshness timer expires. A serious safety report or driver restriction clears sharing. An assignment change requires fresh consent. Reviewers cannot read points.
+
+Device testing requires the operator's existing GPS switch, browser permission and confirmation for each point. Use only with consenting testers while parked. The app never starts a background location watch. A single point replaces earlier sharing for that trip and account, including a longer test session in the console.
+
+The pilot uses one server process. Location stays in memory and disappears on restart. Only the event, actor, trip and time enter the audit trail. This feature has no external location provider or production tracking infrastructure.

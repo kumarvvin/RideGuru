@@ -80,6 +80,18 @@ def main(city=False):
             call("driver-test",route+"location",{"lat":29.1,"lon":-95.1,"accuracy_m":5,"observed_at":datetime.now(timezone.utc).isoformat(),"source":"SIMULATOR"})
             assert call("rider-test",route+"location")["peer_status"]=="FRESH"
             call("review-test",route+"location",expected=404)
+            version=call("rider-test","/requests")[0]["version"]
+            point={"lat":29.123456,"lon":-95.212345,"accuracy_m":12,"source":"SIMULATOR",
+                   "observed_at":datetime.now(timezone.utc).isoformat(),"expected_version":version,"share":True}
+            for change,code in [({"expected_version":version+1},409),({"share":False},400),({"source":"DEVICE_TEST"},403)]:
+                call("rider-test",route+"location-snapshot",{**point,**change},code)
+            assert not call("rider-test",route+"location")["sharing"]
+            call("rider-test",route+"location-snapshot",point)
+            peer=call("driver-test",route+"location")
+            assert peer["peer_location"]["lat"]==point["lat"] and 0<peer["fresh_for_ms"]<=30000
+            assert b"29.123456" not in db.read_bytes()
+            call("rider-test",route+"location-consent",{"share":False})
+            assert call("driver-test",route+"location")["peer_location"] is None
             def action(name,kind,expected=200,**extra):
                 current=call("rider-test","/requests")[0]
                 return call(name,route+kind,{"request_id":rid(),"expected_version":current["version"],**extra},expected)
@@ -117,6 +129,7 @@ def main(city=False):
             time.sleep(max(0,(pickup-datetime.now(timezone.utc)).total_seconds()+.1))
             action("driver-test","start",expected=409,pin="000000" if pin!="000000" else "000001")
             action("driver-test","start",pin=pin);action("driver-test","complete")
+            call("driver-test",route+"location",expected=409)
             payment=call("rider-test",route+"payment")
             if city:
                 assert payment["receipt"]["fare"]["external_fee_cents"]==0

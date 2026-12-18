@@ -106,6 +106,8 @@ class SafetyContinuity:
         result=super().safety_report(uid,role,rid,body)
         if not replay:
             self._cases[result["id"]]["assignment_driver"]=self._requests[rid].get("driver")
+            if self.location_buffer and self._safety_block(rid):
+                self.location_buffer.clear(rid)
         return result
 
     def _case_view(self,c):
@@ -158,6 +160,10 @@ class SafetyContinuity:
             if integer(body["expected_version"],1,1000000,"expected_version")!=c["version"]:raise Problem(409,"Case changed; refresh")
             if decision=="PLACE":
                 if c.get("hold_status") or reason!="PRECAUTIONARY_REVIEW":raise Problem(409,"Invalid restriction action")
+                if self.location_buffer:
+                    for ride in self._requests.values():
+                        if ride.get("driver")==c["assignment_driver"]:
+                            self.location_buffer.clear(ride["id"])
                 c.update(hold_status="ACTIVE",hold_started_at=self.clock().isoformat(),
                          hold_due_at=(self.clock()+timedelta(hours=24)).isoformat())
             else:
@@ -216,6 +222,7 @@ class SafetyContinuity:
                 raise Problem(409,"Reset would create a schedule conflict; recover the ride instead")
             # One audited reset per reservation. Old PIN/arrival/readiness destroyed.
             self._journeys[rid]=journey.new_journey()
+            if self.location_buffer:self.location_buffer.clear(rid)
             r.pop("no_show_reported",None);r.pop("coordination_reset_requested",None)
             r.update(coordination_reset_used=True,version=r["version"]+1)
             self._event("PICKUP_RESET_REVIEWED",rid,uid)

@@ -101,7 +101,7 @@ def dt(s):
         d=datetime.fromisoformat(s.replace('Z','+00:00'))
         if d.tzinfo is None: raise ValueError()
         return d.astimezone(timezone.utc)
-    except (ValueError,AttributeError,TypeError): raise Problem(400,'Use an ISO-8601 timestamp with timezone')
+    except (ValueError,AttributeError,TypeError,OverflowError): raise Problem(400,'Use an ISO-8601 timestamp with timezone')
 
 def integer(x,lo,hi,name):
     if type(x) is not int or not lo<=x<=hi: raise Problem(400,f'{name} must be an integer between {lo} and {hi}')

@@ -4,7 +4,7 @@
 One writer transaction covers authorization, schedule checks, mutation, audit and
 outbox. Atomicity also holds between independent local server processes.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 import json
@@ -166,7 +166,8 @@ class SQLiteMarket:
         return len(rows)
 
     def _execute(self,path,operation):
-        with self.transaction() as db:
+        tracking=self.location_buffer.transaction() if self.location_buffer else nullcontext()
+        with tracking, self.transaction() as db:
             m,old,count=self.load(db)
             status,result=operation(m)
             if self.mode=="pilot" and status<400 and path!="/health":m.reconcile_notices()
