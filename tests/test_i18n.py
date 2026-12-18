@@ -21,7 +21,7 @@ class Spanish(unittest.TestCase):
             self.assertTrue(source.startswith("^") and source.endswith("$"), source)
 
     def test_every_entry_is_translated(self):
-        same = {"Premium", "Hobby", "Bush Intercontinental", "Google Maps", "Apple Maps", "English", "Español"}
+        same = {"Premium", "Hobby", "Bush Intercontinental", "Google Maps", "Apple Maps", "English", "Español", "Total"}
         for english, spanish in ES["text"].items():
             self.assertTrue(spanish.strip(), english)
             if english not in same:

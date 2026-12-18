@@ -1030,6 +1030,67 @@ def public_ledger(browser, log):
         log("public cost page opened from the app: coverage, costs and bounties")
 
 
+def rider_self_serve(browser, log):
+    """Riders move a pickup time themselves (the driver confirms) and open an itemized receipt, in both apps."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        def booked(rider, driver, key, minutes):
+            pickup = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+            rid = demo_post(base, rider, "/itineraries", {"request_id": key + "-1", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                            "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+            invite = demo_get(base, driver, "/invitations")[0]
+            demo_post(base, driver, f"/invitations/{invite['invitation_id']}/bid", {"request_id": key + "-2", "driver_fare_cents": invite["max_fare_cents"]})
+            demo_post(base, rider, f"/requests/{rid}/accept", {"offer_id": demo_get(base, rider, f"/requests/{rid}/offers")[0]["offer_id"]})
+            return rid, pickup
+
+        # A ride that finishes, for the receipt (rider-b, driver-b).
+        done, pickup = booked("rider-b", "driver-b", "self-done", 1)
+        version = lambda: next(r for r in demo_get(base, "rider-b", "/requests") if r["id"] == done)["version"]
+        for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+            demo_post(base, "driver-b", f"/requests/{done}/driver-stage", {"request_id": f"self-done-st{n}", "expected_version": version(), "stage": stage})
+        pin = demo_post(base, "rider-b", f"/requests/{done}/issue-pin", {"request_id": "self-done-pin", "expected_version": version(), "identity_matched": True})["pin"]
+
+        # Web: move an assigned pickup; the driver confirms the new time.
+        rid, _ = booked("rider-a", "driver-a", "self-move", 120)
+        web = Screen(browser, base, "web-self")
+        web.tab("Trips")
+        web.page.click('summary:has-text("Change pickup time")')
+        later = datetime.now() + timedelta(minutes=180)
+        web.page.fill("#move-" + rid, later.strftime("%Y-%m-%dT%H:%M"))
+        web.tap("Save new time")
+        check("Your driver is asked to confirm" in web.toast(), "rider moved the pickup: " + web.toast())
+        ride = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)
+        check(ride["pickup_change_pending"] and abs((datetime.fromisoformat(ride["pickup_at"]) - later.astimezone(timezone.utc)).total_seconds()) < 60,
+              "server has the new pending time")
+        web.as_demo("Driver A")
+        web.tab("Rides")
+        check("pickup moved" in web.text(), "driver told about the move: " + web.text()[:300])
+        web.tap("I can make")
+        check("New pickup time confirmed" in web.toast(), "driver confirmed: " + web.toast())
+        log("web rider moved an assigned pickup; driver confirmed the new time")
+
+        time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+        demo_post(base, "driver-b", f"/requests/{done}/start", {"request_id": "self-done-go", "expected_version": version(), "pin": pin})
+        demo_post(base, "driver-b", f"/requests/{done}/complete", {"request_id": "self-done-end", "expected_version": version()})
+        total = next(r for r in demo_get(base, "rider-b", "/requests") if r["id"] == done)["locked_pricing"]["total_cents"]
+        web.as_demo("Rider B")
+        web.tab("Trips")
+        web.tap("Receipt")
+        receipt = web.page.locator("[data-receipt]")
+        check(receipt.count() == 1 and receipt.locator("[data-total]").get_attribute("data-total") == str(total), "web receipt total")
+        for line in ("Suggested fare", "Driver's raise", "Trip insurance (passed through)", "Card processing (passed through)"):
+            check(line in receipt.inner_text(), "receipt line " + line)
+        log("web receipt lists the suggested fare, raise and pass-through costs")
+
+        phone = Phone(browser, url, "phone-self")
+        phone.be("Rider B")
+        phone.tab("Trips")
+        phone.tap("Receipt", exact=True)
+        shown = phone.page.get_by_test_id("receipt").inner_text()
+        check("Total" in shown and f"${total / 100:,.2f}" in shown, "phone receipt total: " + shown)
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone receipt matches")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1047,6 +1108,7 @@ JOURNEYS = {
     "phone_sign_in": phone_sign_in,
     "trip_contact": trip_contact,
     "public_ledger": public_ledger,
+    "rider_self_serve": rider_self_serve,
 }
 
 

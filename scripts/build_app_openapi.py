@@ -160,6 +160,8 @@ OPS = [
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    ("POST", "/requests/{id}/pickup", R, BOTH, "Move the pickup time (an assigned driver must confirm it)",
+     obj({"request_id": KEY, "expected_version": VERSION, "observed_at": TIME, "ready_at": TIME}), RIDE),
     ("POST", "/requests/{id}/issue-pin", R, BOTH, "Confirm the car matches and show the 6-digit start PIN",
      obj({"request_id": KEY, "expected_version": VERSION, "identity_matched": {"const": True}}), ANY),
 

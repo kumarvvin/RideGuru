@@ -9,6 +9,7 @@ import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
+import { ReceiptButton, RescheduleBox } from "./SelfServe";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -69,6 +70,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
           ))}
         </>
       )}
+      <RescheduleBox r={r} />
       <Button kind="danger" label="Cancel request" onPress={act(() => api.post("/requests/{id}/cancel",
         { expected_version: r.version }, { id: r.id, action: "cancel:" + r.id }), "Request cancelled.")} />
     </Card>
@@ -125,6 +127,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <FlightBox r={r} plan={plan} />
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
+      <RescheduleBox r={r} />
       <HelpButton r={r} />
     </Card>
   );
@@ -169,6 +172,9 @@ export function TripsScreen() {
               {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}
               <HelpButton r={r} compact />
             </Row>
+          ) : null}
+          {r.status === "COMPLETED" ? (
+            <ReceiptButton r={r} />
           ) : null}
         </Card>
       ))}
