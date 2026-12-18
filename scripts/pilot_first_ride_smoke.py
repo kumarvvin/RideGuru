@@ -128,7 +128,44 @@ def main(city=False):
             assert call("rider-test",route+"location")["peer_status"]=="NOT_SHARED"
             time.sleep(max(0,(pickup-datetime.now(timezone.utc)).total_seconds()+.1))
             action("driver-test","start",expected=409,pin="000000" if pin!="000000" else "000001")
-            action("driver-test","start",pin=pin);action("driver-test","complete")
+            action("driver-test","start",pin=pin)
+            for name,role in [("next-rider","passenger"),("backup-driver","driver")]:
+                call(None,"/auth/register",{"username":name,"password":SECRET,"role":role},201)
+                login(name)
+            backup=call("backup-driver","/onboarding",{"request_id":rid(),"fixture":"VALID_TEST_DOCUMENTS","vehicle":"XL","child_seats":1,"wheelchair_accessible":True},201)
+            call("review-test",f"/onboarding/{backup['driver_id']}/decision",{"request_id":rid(),"expected_version":backup["version"],"decision":"APPROVE","reason":"SYNTHETIC_DOCUMENT_CHECKED"})
+            for name in ("driver-test","backup-driver"):
+                availability=call(name,"/availability")
+                call(name,"/availability",{"request_id":rid(),"expected_version":availability["version"],"available":True,
+                    "until":(datetime.now(timezone.utc)+timedelta(hours=5)).isoformat()})
+            departure=datetime.now(timezone.utc)+timedelta(hours=2)
+            onward=call("next-rider","/itineraries",{**command,"request_id":rid(),"origin_id":points[1],
+                "destination_id":points[0],"pickup_at":departure.isoformat()},201)
+            second="/requests/"+onward["ride_ids"][0]+"/"
+            invite=call("driver-test","/invitations")[0]
+            assert invite["connection"]=="RETURN" and "pickup_at" not in invite
+            bid=call("driver-test",f"/invitations/{invite['invitation_id']}/bid",{"request_id":rid(),"driver_fare_cents":8000},201)
+            call("next-rider",second+"checkout",{"request_id":rid(),"offer_id":bid["offer_id"],"scenario":"APPROVE_TEST"})
+            def following():
+                return next(r for r in call("driver-test","/assignments") if r["id"]==onward["ride_ids"][0])
+            assert following()["connection_plan"]["advice"]=="FITS"
+            now=datetime.now(timezone.utc)
+            eta=(departure+timedelta(minutes=15)).isoformat()
+            action("driver-test","delay",observed_at=now.isoformat(),estimated_end_at=eta)
+            upcoming=following()
+            assert upcoming["connection_plan"]["margin_min"]==-35
+            assert "connection_plan" not in call("next-rider","/requests")[0]
+            release={"request_id":rid(),"expected_version":upcoming["version"],"reason":"SCHEDULE_CONFLICT","only_if_conflict":True}
+            pending=call("driver-test",second+"release",release)
+            assert pending["status"]=="RECOVERY_PENDING" and call("driver-test",second+"release",release)==pending
+            offer=call("backup-driver","/invitations")[0]
+            assert offer["replacement_driver_fare_cents"]==8000
+            call("backup-driver",f"/invitations/{offer['invitation_id']}/replacement",{
+                "request_id":rid(),"expected_version":offer["expected_version"],"driver_fare_cents":8000})
+            assert call("next-rider",second+"payment")["state"]=="AUTHORIZED"
+            assert call("driver-test","/assignments")[0]["status"]=="IN_PROGRESS"
+            assert call("backup-driver","/assignments")[0]["locked_pricing"]==upcoming["locked_pricing"]
+            action("driver-test","complete")
             call("driver-test",route+"location",expected=409)
             payment=call("rider-test",route+"payment")
             if city:
@@ -179,6 +216,9 @@ def main(city=False):
             assert next(c for c in call("rider-test","/support-cases") if c["id"]==ordinary["id"])["resolution"]=="REFERRED_TO_FINANCE"
             call("rider-test","/support-cases/"+ordinary["id"]+"/reopen",{"request_id":rid(),"expected_version":resolved["version"]})
             assert call("rider-test",route+"payment")["payout_status"]=="SIMULATED_PAID"
+            assert call("backup-driver","/assignments")[0]["id"]==upcoming["id"]
+            assert call("next-rider",second+"payment")["state"]=="AUTHORIZED"
+            print("PASS: HTTP guarded recovery after delay, locked fare and durable replacement")
             print("PASS: completed-trip private feedback, support review/reopen, consented item response/revocation and restart via HTTP")
             print("PASS: reviewed XL equipment, planned stop, saved driver consent, idempotent repeat ride via HTTP")
             print("PASS: authenticated first ride via HTTP, synthetic eligibility, bid, decline/authorize, route, consented location, restart, PIN, capture, receipt, payout and durable balanced journal")

@@ -1155,6 +1155,10 @@ function liveCard(r, plan) {
     tripTracking(r),
     h("div", { class: "stack" }, h("h2", {}, title), h("span", { class: "muted small" }, routeText(r) + " · pickup " + when(r.pickup_at))),
     progress(r));
+  if (r.status === "ASSIGNED" && r.schedule_conflicts?.some(c => c.role === "NEXT")) {
+    card.append(h("div", { class: "banner warn" },
+      "Your pickup may be delayed. The booking is still active. Check with support if the time is critical."));
+  }
   if (r.driver_stage_stale) card.append(h("div", { class: "banner warn" }, "Driver status hasn't updated in a while. It may be out of date."));
   if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "Support is reviewing a safety report on this ride."));
   card.append(h("div", { class: "inset" },
@@ -1236,6 +1240,9 @@ function invitationCard(i) {
       h("div", { class: "stat" }, h("span", {}, "Riders"), h("b", {}, i.seats)),
       h("div", { class: "stat" }, h("span", {}, "Bags"), h("b", {}, i.bags))),
     needs(i));
+  if (i.connection) card.append(h("div", { class: "banner ok" }, i.connection === "RETURN"
+    ? "Return opportunity · back to your previous pickup area"
+    : "Pickup in your previous drop-off area"));
   if (i.replacement_driver_fare_cents !== undefined) {
     card.append(h("div", { class: "banner info" }, "Another driver had to cancel. Take this ride at the agreed price."),
       btn("Take ride for " + money(i.replacement_driver_fare_cents), "btn", async () => {
@@ -1280,8 +1287,10 @@ function invitationCard(i) {
 async function renderToday() {
   const [avail, invites] = await Promise.all([availabilityCard(), api("/invitations")]);
   const parts = [avail, h("div", { class: "row" }, h("h1", {}, "Ride invitations"), h("span", { class: "muted" }, invites.length + " open"))];
-  if (!invites.length) parts.push(h("div", { class: "empty" }, "No invitations right now. New rides near you appear here automatically."));
-  parts.push(...invites.map(invitationCard));
+  if (!invites.length) parts.push(h("div", { class: "empty" }, "No invitations right now. Eligible rides appear here automatically."));
+  const rank = i => i.replacement_driver_fare_cents !== undefined ? 0 :
+    i.connection === "RETURN" ? 1 : i.connection === "SAME_AREA" ? 2 : 3;
+  parts.push(...invites.sort((a, b) => rank(a) - rank(b)).map(invitationCard));
   return parts;
 }
 
@@ -1353,6 +1362,64 @@ function nextStep(r) {
   return stage("EN_ROUTE", "Start driving to pickup", "The rider can see you're on the way.");
 }
 
+// Schedule advice belongs to the assigned driver. It never changes a booking on its own.
+function connectionPanel(r) {
+  const plan = r.connection_plan;
+  if (!plan) return null;
+  const box = h("div", { class: "banner stack " + (plan.advice === "FITS" ? "ok" : "warn") },
+    h("b", {}, ends(r)[0] + " pickup · " + when(r.pickup_at)));
+  if (plan.advice === "REVIEW") {
+    const explanation = {
+      ETA_STALE: "Update the current trip’s finish estimate while parked.",
+      PICKUP_CHANGE: "Review the changed pickup time.",
+      PICKUP_OVERDUE: "Check the earlier pickup with the rider.",
+      ROUTE_UNKNOWN: "Travel time between these areas is unknown.",
+      SUPPORT: "Check eligibility or contact support before continuing."
+    };
+    box.append(explanation[plan.reason] || "Check this pickup with support.");
+    return box;
+  }
+  box.append(h("strong", {}, plan.advice === "FITS"
+    ? plan.margin_min + " min to spare after transfer"
+    : "Projected delay · " + Math.abs(plan.margin_min) + " min"),
+    h("span", { class: "small" }, "Earliest modeled arrival " + when(plan.earliest_pickup) +
+      " · includes " + plan.transfer_min + " min for travel and turnaround"));
+  if (plan.advice === "RECOVER_NEXT") {
+    box.append(btn("Find a replacement for this pickup", "btn ghost", async () => {
+      if (!confirm("Release " + routeText(r) + " at " + when(r.pickup_at) +
+        "? The agreed fare stays locked. A replacement is not guaranteed.")) return;
+      const result = await api("/requests/" + r.id + "/release", {
+        expected_version: r.version, reason: "SCHEDULE_CONFLICT", only_if_conflict: true
+      }, "recover:" + r.id + ":" + r.version);
+      toast(result.recovery_status === "SUPPORT_REQUIRED" ? "Ride released for support review." :
+        "Ride released. Replacement search started.");
+    }));
+  }
+  return box;
+}
+
+function finishEstimate(r) {
+  const input = h("input", { id: "eta-" + r.id, type: "number", inputmode: "numeric",
+    min: 1, max: 1440, step: 1, placeholder: "Minutes until drop-off" });
+  return h("details", { id: "delay-" + r.id },
+    h("summary", { class: "link" }, "Update drop-off estimate"),
+    h("div", { class: "stack" },
+      h("label", { for: input.id }, "Minutes remaining · update only while parked"),
+      input, btn("Check upcoming pickups", "btn ghost", async () => {
+        const minutes = Number(input.value);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+          throw new Error("Enter a whole number from 1 to 1,440 minutes.");
+        }
+        const now = Date.now();
+        await api("/requests/" + r.id + "/delay", {
+          expected_version: r.version, observed_at: new Date(now).toISOString(),
+          estimated_end_at: new Date(now + minutes * 60000).toISOString()
+        }, "delay:" + r.id + ":" + r.version + ":" + now);
+        input.value = "";
+        toast("Estimate updated. Check your schedule below.");
+      })));
+}
+
 function tripCard(r) {
   const p = r.locked_pricing;
   const stepText = r.status === "IN_PROGRESS" ? "Step 4 of 5 · Drive to " + ends(r)[1]
@@ -1369,6 +1436,7 @@ function tripCard(r) {
     needs(r),
     p ? h("div", { class: "row" }, h("span", { class: "muted" }, "You earn"), h("span", { class: "price" }, money(p.driver_payout_cents))) : null);
   if (r.safety_review_required) card.append(h("div", { class: "banner warn" }, "A safety review is open on this ride. Wait for support before continuing."));
+  if (r.status === "IN_PROGRESS") card.append(finishEstimate(r));
   card.append(nextStep(r), mapsLinks(r),
     h("button", { type: "button", class: "btn ghost", onclick: () => openHelp(r) }, "Get help"));
   if (r.status === "ASSIGNED") card.append(releaseBlock(r));
@@ -1518,13 +1586,20 @@ function returnPanel(anchor) {
 }
 
 async function renderRides() {
-  const rides = (await api("/assignments")).sort((a, b) => a.pickup_at.localeCompare(b.pickup_at));
+  const rides = (await api("/assignments")).sort((a, b) =>
+    Number(b.status === "IN_PROGRESS") - Number(a.status === "IN_PROGRESS") ||
+    Date.parse(a.pickup_at) - Date.parse(b.pickup_at));
   const parts = [h("h1", {}, "Your rides")];
   if (!rides.length) {
     parts.push(h("div", { class: "empty" }, "No booked rides yet. Send offers from Today."));
   }
   const [first, ...rest] = rides;
+  if (first?.connection_plan) parts.push(connectionPanel(first));
   if (first) parts.push(tripCard(first));
+  for (const ride of rest) {
+    if (ride.connection_plan) parts.push(connectionPanel(ride));
+    if (ride.pickup_change_pending) parts.push(pickupChange(ride));
+  }
   const watch = await returnWatchCard();
   if (watch) parts.push(watch);
   for (const anchor of await api("/return-anchors")) parts.push(returnPanel(anchor));

@@ -39,6 +39,80 @@ class RecoveryTests(unittest.TestCase):
     def assert_problem(self,code,fn):
         with self.assertRaises(Problem) as e:fn()
         self.assertEqual(e.exception.status,code)
+    def test_coarse_return_hint_and_private_buffer(self):
+        a=self.assign(self.create("rider-a","TO_AIRPORT",60))
+        b=self.create("rider-b","FROM_AIRPORT",150)
+        invite=self.invite("driver-a")
+        self.assertEqual(invite["connection"],"RETURN")
+        self.assertNotIn("connection",self.invite("driver-b"))
+        self.assertNotIn("pickup_at",invite)
+        self.assign(b,"rider-b")
+        rows=self.call("driver-a","GET","/assignments")
+        plan=next(r for r in rows if r["id"]==b["id"])["connection_plan"]
+        self.assertEqual(plan["advice"],"FITS")
+        self.assertEqual(plan["margin_min"],90-a["duration_min"]-20)
+        self.assertNotIn(a["id"],str(plan))
+        self.assertNotIn("connection_plan",self.current(b,"rider-b"))
+        self.assert_problem(409,lambda:self.change(b,"rider-b","driver-a","release",
+            reason="SCHEDULE_CONFLICT",only_if_conflict=True))
+
+    def test_city_return_and_mixed_transfer(self):
+        from backend.community_recovery import connection_label,driver_guidance
+        first=dict(id="a",status="ASSIGNED",direction="CITY",zone="Katy",destination_zone="Downtown",
+                   pickup_at=self.at(60),duration_min=50)
+        second=dict(first,id="b",zone="Downtown",destination_zone="Katy",pickup_at=self.at(130))
+        self.assertEqual(connection_label([first],second,self.now+timedelta(hours=2)),"RETURN")
+        self.assertEqual(driver_guidance([first,second],self.now)["b"]["margin_min"],0)
+        second.update(direction="TO_AIRPORT",airport="IAH",pickup_at=self.at(129.5))
+        self.assertEqual(connection_label([first],second,self.now+timedelta(hours=2)),"SAME_AREA")
+        plan=driver_guidance([first,second],self.now)["b"]
+        self.assertEqual((plan["advice"],plan["margin_min"]),("RECOVER_NEXT",-1))
+
+    def test_late_start_and_stale_eta_never_suggest_releasing_running_trip(self):
+        from backend.community_recovery import driver_guidance
+        first=dict(id="a",status="IN_PROGRESS",direction="TO_AIRPORT",zone="Katy",airport="IAH",
+                   started_at=self.at(-5),pickup_at=self.at(-90),duration_min=50)
+        second=dict(first,id="b",direction="FROM_AIRPORT",pickup_at=self.at(-10),status="ASSIGNED")
+        second.pop("started_at")
+        advice=driver_guidance([first,second],self.now)
+        self.assertEqual(list(advice),["b"])
+        self.assertEqual(advice["b"]["advice"],"REVIEW")
+        first["started_at"]=self.at(-60)
+        second["pickup_at"]=self.at(10)
+        plan=driver_guidance([first,second],self.now)["b"]
+        self.assertEqual((plan["advice"],plan["reason"],plan["margin_min"]),("REVIEW","ETA_STALE",None))
+
+    def test_guarded_recovery_rechecks_replays_and_preserves_fare(self):
+        a,b=self.pair()
+        self.now+=timedelta(minutes=60)
+        for stage in ("EN_ROUTE","ARRIVED"):
+            self.change(a,"rider-a","driver-a","driver-stage",stage=stage)
+        pin=self.change(a,"rider-a","rider-a","issue-pin",identity_matched=True)["pin"]
+        self.change(a,"rider-a","driver-a","start",pin=pin)
+        def report(minutes):
+            self.now+=timedelta(seconds=1)
+            self.change(a,"rider-a","driver-a","delay",observed_at=self.at(0),estimated_end_at=self.at(minutes))
+        def command():
+            row=next(r for r in self.call("driver-a","GET","/assignments") if r["id"]==b["id"])
+            self.assertEqual(row["connection_plan"]["advice"],"RECOVER_NEXT")
+            return dict(request_id=self.token(),expected_version=row["version"],
+                        reason="SCHEDULE_CONFLICT",only_if_conflict=True)
+        def send(body):
+            return self.call("driver-a","POST",f"/requests/{b['id']}/release",body)
+        report(105)
+        old=command()
+        report(50)
+        self.assert_problem(409,lambda:send(old))
+        self.assertEqual(self.current(b,"rider-b")["status"],"ASSIGNED")
+        report(105)
+        latest=command()
+        out=send(latest)
+        self.assertEqual(out["status"],"RECOVERY_PENDING")
+        self.assertEqual(send(latest),out)
+        self.assertEqual(self.current(a)["status"],"IN_PROGRESS")
+        self.assertEqual(self.current(b,"rider-b")["locked_pricing"],b["locked_pricing"])
+        self.assertEqual(self.invite("driver-b")["replacement_driver_fare_cents"],7500)
+
     def test_45_min_delay_conflict_release_replacement_locked(self):
         a,b=self.pair()
         self.change(a,"rider-a","rider-a","pickup",observed_at=self.at(0),ready_at=self.at(105))

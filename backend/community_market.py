@@ -16,7 +16,7 @@ from .eligibility import evaluate, DRIVER_FLAGS, VEHICLE_FLAGS, CLEAN_FLAGS
 from .pricing import ROUTES, VEHICLES
 from . import itineraries
 from .city_routes import ZONES, estimate
-from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start
+from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start, driver_guidance, connection_label
 from .community_return import plan as return_advisory
 from . import community_journey as journey
 
@@ -319,6 +319,7 @@ class CommunityMarket:
 
     def invitations(self,driver):
         result=[]
+        itinerary=self._itinerary(driver)
         for iid,i in self._invites.items():
             if i["driver"]!=driver:
                 continue
@@ -335,6 +336,9 @@ class CommunityMarket:
                            "vehicle":r["vehicle"],"seats":r["seats"],"bags":r["bags"],
                            "distance_miles10":r["distance_miles10"],"duration_min":r["duration_min"],
                            "expires_at":i["expires_at"].isoformat()}
+            connection=connection_label(itinerary,r,start)
+            if connection:
+                item["connection"]=connection
             for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
                 if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":
@@ -533,16 +537,33 @@ class CommunityMarket:
         self._invite(r)
         self._refresh_recovery(r)
 
+    def _guidance(self,uid):
+        hints=driver_guidance(self._itinerary(uid),self.clock())
+        for ride in self._driver_rides(uid):
+            if (self._safety_block(ride["id"]) or self._flight_hold(ride["id"])
+                    or ride.get("no_show_reported") or not self._eligible(uid,ride)):
+                for hint in hints.values():
+                    hint.update(advice="REVIEW", reason="SUPPORT")
+                break
+        return hints
+
     def release(self,uid,rid,body):
+        guarded=isinstance(body,dict) and "only_if_conflict" in body
         def operation(r):
             if r.get("driver")!=uid:
                 raise Problem(404,"Ride not found")
             if r["status"]!="ASSIGNED":
                 raise Problem(409,"Only unstarted assignments may be released")
             reason=get_enum(body["reason"],("SCHEDULE_CONFLICT","VEHICLE_ISSUE","PERSONAL_EMERGENCY","CANNOT_FULFILL"),"release reason")
+            if guarded:
+                if body["only_if_conflict"] is not True or reason!="SCHEDULE_CONFLICT":
+                    raise Problem(400,"Expected a confirmed schedule conflict")
+                if self._guidance(uid).get(rid,{}).get("advice")!="RECOVER_NEXT":
+                    raise Problem(409,"Schedule changed. Review your rides before releasing")
             self._retire_assignment(r,reason,uid)
             return self._receipt(r)
-        return self._mutate(uid,rid,"release",body,("reason",),operation)
+        required=("reason","only_if_conflict") if guarded else ("reason",)
+        return self._mutate(uid,rid,"release",body,required,operation)
 
     def replacement(self,uid,iid,body):
         # Invitation is scoped to one driver. Replay remains a minimal historical receipt.
@@ -943,8 +964,14 @@ class CommunityMarket:
             if path=="/invitations" and role=="driver" and method=="GET":
                 return 200,self.invitations(uid)
             if path=="/assignments" and role=="driver" and method=="GET":
-                return 200,[itineraries.private_view(self,r) for r in self._requests.values()
-                            if r["status"] in ACTIVE and r.get("driver")==uid]
+                hints=self._guidance(uid)
+                rows=[]
+                for ride in self._driver_rides(uid):
+                    row=itineraries.private_view(self,ride)
+                    if ride["id"] in hints:
+                        row["connection_plan"]=hints[ride["id"]]
+                    rows.append(row)
+                return 200,rows
             if path=="/reviews" and role=="reviewer" and method=="GET":
                 return 200,self.reviews()
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":

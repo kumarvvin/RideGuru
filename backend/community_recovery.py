@@ -49,17 +49,57 @@ def reposition_minutes(a, b):
     minutes = sum(table[z[1]][1] for z in (x,y) if z[0] == "ZONE")
     return TURNAROUND_MIN + minutes
 
-def conflicts(rides, now):
-    ordered = sorted(rides, key=lambda r: (start(r), r["id"]))
-    found = []
+def connections(rides, now):
+    # A late actual start can fall after another scheduled pickup. An active
+    # trip must still finish first. Completed legs constrain the first pickup.
+    order = {"COMPLETED": 0, "IN_PROGRESS": 1, "ASSIGNED": 2}
+    ordered = sorted(rides, key=lambda r: (order.get(r["status"], 2), start(r), r["id"]))
     for a,b in zip(ordered,ordered[1:]):
         reposition = reposition_minutes(a,b)
+        end = travel_end(a, now)
         uncertainty=("ROUTE_UNKNOWN" if reposition is None else
-                     "ETA_STALE" if a["status"]=="IN_PROGRESS" and travel_end(a,now)<=now else
+                     "ETA_STALE" if a["status"]=="IN_PROGRESS" and end<=now else
                      "PICKUP_OVERDUE" if a["status"]=="ASSIGNED" and start(a)<now else None)
-        earliest = None if uncertainty else travel_end(a,now)+timedelta(minutes=reposition)
-        if earliest is None or earliest > start(b):
-            found.append({"earlier_id":a["id"],"later_id":b["id"],
-                          "earliest_next_pickup":earliest.isoformat() if earliest else None,
-                          "reason":uncertainty or "TIME_CONFLICT"})
-    return found
+        earliest = None if uncertainty else end+timedelta(minutes=reposition)
+        yield a,b,earliest,uncertainty,reposition
+
+
+def conflicts(rides, now):
+    return [{"earlier_id":a["id"],"later_id":b["id"],
+             "earliest_next_pickup":earliest.isoformat() if earliest else None,
+             "reason":uncertainty or "TIME_CONFLICT"}
+            for a,b,earliest,uncertainty,_ in connections(rides,now)
+            if earliest is None or earliest > start(b)]
+
+
+def driver_guidance(rides, now):
+    """Private, derived projection. Never include another booking or rider ID."""
+    result = {}
+    for a,b,earliest,uncertainty,reposition in connections(rides,now):
+        if b["status"] != "ASSIGNED":
+            continue
+        margin = int((start(b)-earliest).total_seconds() // 60) if earliest else None
+        if uncertainty or b.get("pickup_change_pending") or a.get("pickup_change_pending"):
+            advice = "REVIEW"
+        elif margin < 0:
+            advice = "RECOVER_NEXT" if start(b)>now else "REVIEW"
+        else:
+            advice = "FITS"
+        result[b["id"]] = {
+            "advice": advice, "margin_min": margin, "transfer_min": reposition,
+            "earliest_pickup": earliest.isoformat() if earliest else None,
+            "reason": uncertainty or ("PICKUP_CHANGE" if advice=="REVIEW" and start(b)>now else None),
+        }
+    return result
+
+
+def connection_label(rides, candidate, window_start):
+    """Coarse invitation hint. Do not expose minute-level pickup or GPS."""
+    previous = [r for r in rides if start(r) < window_start]
+    if not previous or any(start(r) < window_start + timedelta(hours=1) and
+                           start(r) >= window_start for r in rides):
+        return None
+    last = max(previous, key=start)
+    if location(last, True) != location(candidate):
+        return None
+    return "RETURN" if location(last) == location(candidate, True) else "SAME_AREA"

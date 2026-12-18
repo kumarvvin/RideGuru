@@ -87,3 +87,15 @@ Each tap shares one point for up to 30 seconds. **Stop sharing** clears it on th
 Device testing requires the operator's existing GPS switch, browser permission and confirmation for each point. Use only with consenting testers while parked. The app never starts a background location watch. A single point replaces earlier sharing for that trip and account, including a longer test session in the console.
 
 The pilot uses one server process. Location stays in memory and disappears on restart. Only the event, actor, trip and time enter the audit trail. This feature has no external location provider or production tracking infrastructure.
+
+## Driver schedule and replacement
+
+On **Today**, urgent replacement invitations appear first. Eligible return opportunities and pickups in the previous drop-off area follow. The labels compare areas in your itinerary with the invitation's coarse pickup window. They do not rely on GPS, imply current proximity or reserve a booking.
+
+On **Rides**, open **Update drop-off estimate** while parked and enter the minutes remaining. The local model keeps the later of the planned and reported finish, adds travel to the next pickup and allows 20 minutes for turnaround. It rounds spare minutes down. For example, a planned 1 PM drop-off and 1:30 PM pickup in the same area leave ten minutes to spare. A 45-minute delay projects a 2:05 PM arrival.
+
+When a future pickup no longer fits, the driver can confirm a replacement search. The server rechecks the ride version and timing in the write transaction. If the forecast improved, refresh the schedule. If recovery proceeds, the driver gives up that assignment and another eligible driver must accept the locked fare. Coverage is never guaranteed. A running ride stays with its driver. Unknown timing, pending changes and safety holds require review.
+
+## Where the implementation runs
+
+The signed-in pilot uses Python for booking, driver eligibility, scheduling, simulated settlement and recovery. SQLite stores local transactions. The browser app uses JavaScript and SVG. The Python return planner can call a separately running local OSRM service and optionally import H3 for area indexing. The schedule calculation above uses the local model. No Namma Yatri service or Uber ride API is required to run this flow.
