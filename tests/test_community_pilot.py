@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.app import Problem
-from backend.community_store import SQLiteMarket
+from backend.community_store import SCHEMA_VERSION, SQLiteMarket
 
 SECRET="synthetic-test-password-123"
 
@@ -247,7 +247,7 @@ class PilotTests(unittest.TestCase):
             db.execute("PRAGMA user_version=4")
         self.market=self.reopen()
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],SCHEMA_VERSION)
         self.assertEqual(self.get("rider-test","/support-cases"),[c])
         self.assertIn("BOOKING_CONFIRMED",self.notice_kinds("rider-test"))
 
@@ -446,7 +446,7 @@ class PilotTests(unittest.TestCase):
         self.market=self.reopen()
         self.assertEqual(self.get("driver-test","/return-watch")["version"],0)
         self.assertEqual(self.current(a)["status"],"ASSIGNED")
-        with sqlite3.connect(self.path) as db:self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
+        with sqlite3.connect(self.path) as db:self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],SCHEMA_VERSION)
 
 
     def test_authenticated_registration_and_isolation(self):
@@ -1225,7 +1225,7 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
         self.market=self.reopen()
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],SCHEMA_VERSION)
         self.assertEqual(self.current(r)["status"],"ASSIGNED")
         self.assertEqual(self.payinfo(r),payment)
         self.assertEqual(self.get("rider-test","/support-cases"),[])
