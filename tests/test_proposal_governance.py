@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import json
 import unittest
+from unittest.mock import patch
 from governance.proposal import FIELDS, proposal_plan, scope_state, review_comment
-from governance.github_intake import bootstrap_reviewers, publish_intake, verify_pr
+from governance.github_intake import bootstrap_reviewers, publish_intake, self_approval_ids, verify_pr
 from governance.proposal_ai import analyze, validate_result
 
 REPO = "owner/ride"
@@ -111,7 +112,8 @@ class ProposalGovernanceTests(unittest.TestCase):
         self.assertFalse(report["merge_authorized"])
         self.assertEqual(report["scope"], "scope_approved")
         pr["user"]["id"] = 1
-        with self.assertRaises(ValueError):
+        # Without the recorded solo-maintainer decision, the owner can't approve their own PR.
+        with patch("governance.github_intake.self_approval_ids", return_value=set()), self.assertRaises(ValueError):
             verify_pr(g, pr)
         pr["user"]["id"] = 2
         pr["body"] += "\nProposal: #6"
@@ -134,6 +136,35 @@ class ProposalGovernanceTests(unittest.TestCase):
         roster["reviewer_ids"] = [True]
         with self.assertRaises(ValueError):
             bootstrap_reviewers(meta, roster)
+
+    def test_solo_maintainer_override_is_explicit_and_reasoned(self):  # 36
+        meta = {"owner": {"id": 1, "type": "User"}}
+        solo = {"enabled": True, "decided_by": "owner", "decided_on": "2026-12-18",
+                "reason": "Solo-maintained project; assistants act through the owner account."}
+        roster = {"version": 2, "allow_repository_owner": True, "reviewer_ids": [], "solo_maintainer": solo}
+        self.assertEqual(self_approval_ids(meta, roster), {1})
+        own = proposal_plan(REPO, issue(author=1))
+        self.assertEqual(scope_state(own, [decision(own["revision"])], {1}), "awaiting_scope_review")
+        self.assertEqual(scope_state(own, [decision(own["revision"])], {1}, self_approvers={1}), "scope_approved")
+        # Still no approval without the exact revision, a reason, or from someone off the roster.
+        self.assertEqual(scope_state(own, [decision("a" * 64)], {1}, self_approvers={1}), "awaiting_scope_review")
+        no_reason = {**decision(own["revision"]), "body": f"/governance approve-scope {own['revision']}"}
+        self.assertEqual(scope_state(own, [no_reason], {1}, self_approvers={1}), "awaiting_scope_review")
+        self.assertEqual(scope_state(own, [decision(own["revision"], user=9)], {1}, self_approvers={1}), "awaiting_scope_review")
+        # Off by default, and unusable without a written reason or for an organisation owner.
+        self.assertEqual(self_approval_ids(meta, {**roster, "solo_maintainer": {**solo, "enabled": False}}), set())
+        self.assertEqual(self_approval_ids(meta, {"version": 1, "allow_repository_owner": True, "reviewer_ids": []}), set())
+        self.assertEqual(self_approval_ids({"owner": {"id": 1, "type": "Organization"}}, roster), set())
+        with self.assertRaises(ValueError):
+            self_approval_ids(meta, {**roster, "solo_maintainer": {**solo, "reason": "ok"}})
+
+    def test_solo_override_lets_owner_authored_pr_pass_link_check(self):  # 36
+        x = issue(author=1); p = proposal_plan(REPO, x)
+        g = FakeGitHub(x, [decision(p["revision"])])
+        pr = {"body": f"Proposal: #5\nProposal revision: {p['revision']}", "user": {"id": 1}}
+        report = verify_pr(g, pr)  # the repository roster records the solo-maintainer decision
+        self.assertEqual(report["scope"], "scope_approved")
+        self.assertFalse(report["merge_authorized"])
 
     def test_multiple_domains(self):
         p = proposal_plan(REPO, issue(domain="Passenger experience, Pricing and payments"))

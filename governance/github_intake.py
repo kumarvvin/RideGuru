@@ -51,16 +51,27 @@ class GitHub:
                 return result
         raise ValueError("More than 1000 comments; independent manual review required")
 
-def bootstrap_reviewers(metadata, roster=None):
+def load_roster(roster=None):
     if roster is None:
         roster = json.loads(Path(__file__).with_name("scope_reviewers.json").read_text(encoding="utf-8"))
-    if not isinstance(roster, dict) or set(roster) != {
-            "version", "allow_repository_owner", "reviewer_ids"} or roster["version"] != 1:
+    keys = {"version", "allow_repository_owner", "reviewer_ids"}
+    if not isinstance(roster, dict) or not (
+            (roster.get("version") == 1 and set(roster) == keys) or
+            (roster.get("version") == 2 and set(roster) == keys | {"solo_maintainer"})):
         raise ValueError("Invalid trusted reviewer roster")
     if type(roster["allow_repository_owner"]) is not bool or not isinstance(roster["reviewer_ids"], list):
         raise ValueError("Invalid trusted reviewer roster")
     if not all(positive_id(i) for i in roster["reviewer_ids"]):
         raise ValueError("Invalid reviewer identity in trusted roster")
+    solo = roster.get("solo_maintainer")
+    if solo is not None:
+        if not isinstance(solo, dict) or set(solo) != {"enabled", "decided_by", "decided_on", "reason"} \
+                or type(solo["enabled"]) is not bool or not isinstance(solo["reason"], str) or len(solo["reason"]) < 40:
+            raise ValueError("Solo-maintainer override needs enabled, decided_by, decided_on and a written reason")
+    return roster
+
+def bootstrap_reviewers(metadata, roster=None):
+    roster = load_roster(roster)
     ids = set(roster["reviewer_ids"])
     owner = metadata.get("owner") or {}
     if roster["allow_repository_owner"] and owner.get("type") == "User":
@@ -68,6 +79,17 @@ def bootstrap_reviewers(metadata, roster=None):
             raise ValueError("Invalid repository owner identity")
         ids.add(owner["id"])
     return ids
+
+def self_approval_ids(metadata, roster=None):
+    """The owner may approve work authored under their own account only when the
+    roster records an explicit, reasoned solo-maintainer decision (#36)."""
+    roster = load_roster(roster)
+    solo = roster.get("solo_maintainer") or {}
+    owner = metadata.get("owner") or {}
+    if solo.get("enabled") and roster["allow_repository_owner"] and owner.get("type") == "User" \
+            and positive_id(owner.get("id")):
+        return {owner["id"]}
+    return set()
 
 def load_proposal(api, number):
     if not positive_id(number):
@@ -77,12 +99,12 @@ def load_proposal(api, number):
         raise ValueError("Referenced issue is not a feature proposal")
     plan = proposal_plan(api.repo, issue)
     comments = api.comments(number)
-    ids = bootstrap_reviewers(api.request())
-    return plan, comments, ids
+    metadata = api.request()
+    return plan, comments, bootstrap_reviewers(metadata), self_approval_ids(metadata)
 
 def publish_intake(api, number):
-    plan, comments, ids = load_proposal(api, number)
-    state = scope_state(plan, comments, ids)
+    plan, comments, ids, solo = load_proposal(api, number)
+    state = scope_state(plan, comments, ids, self_approvers=solo)
     body = review_comment(plan, state)
     # No untrusted issue text is copied to a bot comment. Update only our own marker.
     existing = [c for c in comments if (c.get("user") or {}).get("login") == "github-actions[bot]"
@@ -101,10 +123,10 @@ def verify_pr(api, pr):
     author = (pr.get("user") or {}).get("id")
     if len(issues) != 1 or len(revisions) != 1 or not positive_id(author):
         raise ValueError("PR needs exactly one Proposal: #NUMBER and Proposal revision: SHA256")
-    plan, comments, ids = load_proposal(api, int(issues[0]))
+    plan, comments, ids, solo = load_proposal(api, int(issues[0]))
     if revisions[0] != plan["revision"]:
         raise ValueError("Proposal revision is stale; update PR and obtain a new decision")
-    state = scope_state(plan, comments, ids, additional_excluded=(author,))
+    state = scope_state(plan, comments, ids, additional_excluded=(author,), self_approvers=solo)
     if state != "scope_approved":
         raise ValueError(f"Independent proposal scope decision missing: {state}")
     return {"issue": plan["issue_number"], "revision": plan["revision"], "scope": state,
