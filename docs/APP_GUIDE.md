@@ -52,6 +52,10 @@ tab.
 After a completed ride, riders and drivers can rate each other privately, and open support
 cases (including lost and found items) from **Help**.
 
+Riders can add a test flight (numbers like `TEST-1234`) to an upcoming ride. A reviewer records
+test flight updates in the operations console. If the flight lands late, the rider is offered a
+later pickup; if a departure is at risk, they're asked to confirm their pickup time.
+
 ## What it can't do yet
 
 - **Phones:** both servers only accept connections from the same computer. Testing on a phone
@@ -59,7 +63,6 @@ cases (including lost and found items) from **Help**.
 - **Maps:** the route is a sketch from the area coordinates, not a street map. Drivers tap
   through to Google Maps or Apple Maps for directions.
 - **Messaging:** there is no in-app chat, and a driver can't withdraw an offer yet.
-- **Flights:** linking a flight number lives in the operations console for now.
 
 ## Resetting test data
 

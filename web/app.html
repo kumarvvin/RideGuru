@@ -709,6 +709,80 @@ function renderBook() {
     h("p", { class: "muted small", style: "text-align:center" }, "Nearby drivers send private offers. You choose one. Nothing is charged in test mode."));
 }
 
+
+// ---------- Rider: linked test flight (signed-in mode) ----------
+
+const FLIGHT_REASONS = {
+  LATER_ARRIVAL: "Your flight is running late.",
+  CHECKIN_TIME_RISK: "Your pickup may not leave enough time before your flight.",
+  FLIGHT_CANCELLED: "Your flight was cancelled.",
+  FLIGHT_DIVERTED: "Your flight was diverted.",
+  FLIGHT_DEPARTED: "Your flight has already departed.",
+  FLIGHT_UNKNOWN: "We can't confirm your flight's status.",
+  CONFIRM_CURRENT_PLAN: "Please confirm your pickup time.",
+};
+
+function flightBlock(r, plan) {
+  if (!PILOT || !["REQUESTED", "RECOVERY_PENDING", "ASSIGNED"].includes(r.status)) return null;
+  const inbound = r.direction === "FROM_AIRPORT";
+  const decide = (decision, label, cls) => btn(label, cls, async () => {
+    await api("/requests/" + r.id + "/flight-decision", { expected_version: r.version, decision }, "flight-decision:" + r.id + ":" + decision + ":" + r.version);
+    toast(decision === "UNLINK" ? "Flight removed."
+      : decision === "APPLY_LATER_PICKUP" ? "Pickup moved to the later time."
+      : "Pickup time confirmed.");
+  });
+  if (!plan) {
+    const pickup = new Date(r.pickup_at).getTime();
+    const ref = h("input", { id: "flight-ref-" + r.id, placeholder: "TEST-1234", autocomplete: "off", maxlength: 11, style: "text-transform:uppercase" });
+    const at = h("input", { id: "flight-at-" + r.id, type: "datetime-local",
+      value: localInput(inbound ? pickup - 30 * 60000 : pickup + (r.duration_min + 120) * 60000) });
+    const buffers = inbound ? [15, 30, 45, 60, 90, 120, 180] : [90, 120, 150, 180, 240];
+    const buffer = h("select", { id: "flight-buffer-" + r.id, class: "choice" },
+      buffers.map(m => h("option", { value: m, selected: m === (inbound ? 45 : 120) },
+        inbound ? m + " min after landing" : m + " min before departure")));
+    return h("details", { id: "flight-box-" + r.id, class: "inset", style: "display:block" },
+      h("summary", { style: "font-weight:600;min-height:28px;cursor:pointer" }, "Add your flight (optional)"),
+      h("div", { class: "stack", style: "gap:8px;padding-top:10px" },
+        h("p", { class: "muted small" }, inbound
+          ? "We'll suggest a later pickup if your flight lands late."
+          : "We'll warn you if your pickup leaves too little time before your flight."),
+        h("div", { class: "field" }, h("label", { for: ref.id }, "Test flight number"), ref),
+        h("div", { class: "field" }, h("label", { for: at.id }, inbound ? "Scheduled landing" : "Scheduled departure"), at),
+        h("label", { for: buffer.id, class: "small muted" }, inbound ? "Pickup after landing" : "Arrive at the airport"),
+        buffer,
+        btn("Save flight", "btn ghost", async () => {
+          const flight = ref.value.trim().toUpperCase();
+          if (!/^TEST-[0-9]{1,6}$/.test(flight)) throw new Error("This test version only takes flight numbers like TEST-1234.");
+          const when = new Date(at.value);
+          if (isNaN(when)) throw new Error("Choose the flight time.");
+          await api("/requests/" + r.id + "/flight-plan", {
+            expected_version: r.version, flight_ref: flight,
+            scheduled_at: when.toISOString(), buffer_minutes: Number(buffer.value),
+          }, "flight:" + r.id + ":" + flight + ":" + at.value + ":" + buffer.value);
+          toast("Flight saved. We'll tell you if it affects your pickup.");
+        })));
+  }
+  const a = r.flight_advisory;
+  const status = !a || a.status === "AWAITING_OBSERVATION" ? "waiting for updates" : friendly(a.status);
+  const box = h("div", { class: "stack", style: "gap:8px" },
+    h("div", { class: a && a.review_required ? "banner warn" : "banner info" },
+      "Flight " + plan.flight_ref + " · " + (inbound ? "lands " : "departs ") + clock(plan.scheduled_at) +
+      " · " + status + (a && a.stale && a.status !== "AWAITING_OBSERVATION" ? " (no recent update)" : "")));
+  if (a && a.review_required) {
+    box.append(h("p", { style: "font-weight:600" }, FLIGHT_REASONS[a.reason] || "Please check your pickup time."));
+    // Only offer a later pickup that is actually later than the current one.
+    if (a.proposed_pickup_at && new Date(a.proposed_pickup_at) > new Date(r.pickup_at)) {
+      box.append(decide("APPLY_LATER_PICKUP", "Move pickup to " + clock(a.proposed_pickup_at), "btn"));
+      if (a.driver_feasibility === "CONFLICT_OR_ELIGIBILITY") {
+        box.append(h("p", { class: "muted small" }, "Your driver may not be able to make the new time. If not, we'll look for another driver."));
+      }
+    }
+    box.append(decide("KEEP_PICKUP", "Keep my pickup at " + clock(r.pickup_at), "btn ghost"));
+  }
+  box.append(decide("UNLINK", "Remove flight", "link"));
+  return box;
+}
+
 // ---------- Rider: trips ----------
 
 const STAGES = ["Booked", "On the way", "Arrived", "In ride", "Done"];
@@ -744,7 +818,7 @@ function cancelButton(r) {
   });
 }
 
-async function offersCard(r) {
+async function offersCard(r, plan) {
   const offers = await api("/requests/" + r.id + "/offers");
   const card = h("section", { class: "card" },
     h("div", { class: "stack" }, h("h2", {}, "Choose your driver"),
@@ -752,6 +826,8 @@ async function offersCard(r) {
   if (r.status === "RECOVERY_PENDING") {
     card.append(h("div", { class: "banner warn" }, "Your driver had to cancel. We're finding a replacement at the same price."));
   }
+  const flight = flightBlock(r, plan);
+  if (flight) card.append(flight);
   if (!offers.length) {
     const waiting = r.dispatch_status === "SUPPORT_REQUIRED"
       ? "No driver has answered yet. Support has been alerted and will keep looking."
@@ -786,6 +862,9 @@ async function offersCard(r) {
 }
 
 function pinBlock(r) {
+  if (r.flight_advisory && r.flight_advisory.review_required) {
+    return h("div", { class: "banner warn" }, "Confirm your pickup time in the flight box above before getting your PIN.");
+  }
   const shown = state.pins[r.id];
   if (shown && r.pin_status === "ACTIVE") {
     return h("div", { class: "pin" },
@@ -807,7 +886,7 @@ function pinBlock(r) {
     }));
 }
 
-function liveCard(r) {
+function liveCard(r, plan) {
   const id = r.pickup_identity || {};
   const p = r.locked_pricing;
   const title = r.status === "IN_PROGRESS" ? "On your way to " + (r.direction === "TO_AIRPORT" ? r.airport : r.zone)
@@ -824,6 +903,8 @@ function liveCard(r) {
     h("div", { class: "who" }, h("div", { class: "face", "aria-hidden": "true" }, initials(r.driver)),
       h("div", { class: "stack" }, h("b", {}, niceName(r.driver) + " · " + (id.vehicle_class || "Sedan").toLowerCase().replace(/^./, c => c.toUpperCase())),
         h("span", { class: "muted small" }, "Plate " + (id.sample_plate || "shown at pickup"))))));
+  const flight = flightBlock(r, plan);
+  if (flight) card.append(flight);
   if (r.status === "ASSIGNED") card.append(pinBlock(r));
   if (p) card.append(h("div", { class: "row" }, h("span", { class: "muted" }, "Total, charged after the ride"), h("b", {}, money(p.total_cents))));
   card.append(h("button", { type: "button", class: "btn ghost", onclick: () => openHelp(r) }, "Get help"));
@@ -854,8 +935,10 @@ async function renderTrips() {
     parts.push(h("div", { class: "empty" }, "No upcoming rides. ",
       h("button", { type: "button", class: "link", onclick: () => { state.tab = "book"; render(); } }, "Book a ride")));
   }
+  const plans = PILOT && active.length ? new Map((await api("/flight-plans")).map(fp => [fp.ride_id, fp])) : new Map();
   for (const r of active) {
-    parts.push(r.status === "REQUESTED" || r.status === "RECOVERY_PENDING" ? await offersCard(r) : liveCard(r));
+    const plan = plans.get(r.id);
+    parts.push(r.status === "REQUESTED" || r.status === "RECOVERY_PENDING" ? await offersCard(r, plan) : liveCard(r, plan));
   }
   if (past.length) {
     const rated = PILOT ? new Set((await api("/feedback")).map(f => f.ride_id)) : new Set();
@@ -956,7 +1039,7 @@ function mapsLinks(r) {
 }
 
 function releaseBlock(r) {
-  const box = h("details", {},
+  const box = h("details", { id: "release-" + r.id },
     h("summary", { class: "link danger", style: "list-style:none;text-align:center;padding:10px" }, "Can't make it? Release ride"));
   const pick = h("select", { id: "reason-" + r.id, style: "min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 10px;width:100%" },
     RELEASE_REASONS.map(([v, t]) => h("option", { value: v }, t)));
@@ -1265,11 +1348,17 @@ async function render() {
     }
     // Drop a slow answer if the person switched tab or account meanwhile.
     if (tab !== state.tab || actor !== me()) return;
+    // Keep what the person typed or opened across the redraw.
     const focused = document.activeElement && document.activeElement.id;
     const typed = {};
-    for (const n of view.querySelectorAll("input[id]")) typed[n.id] = n.value;
+    for (const n of view.querySelectorAll("input[id], select[id]")) typed[n.id] = n.value;
+    const opened = [...view.querySelectorAll("details[open][id]")].map(d => d.id);
     view.replaceChildren(...parts.filter(Boolean));
-    for (const n of view.querySelectorAll("input[id]")) if (typed[n.id]) n.value = typed[n.id];
+    for (const n of view.querySelectorAll("input[id], select[id]")) if (typed[n.id]) n.value = typed[n.id];
+    for (const id of opened) {
+      const d = document.getElementById(id);
+      if (d) d.open = true;
+    }
     if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
   } catch (e) {
     if (PILOT && !state.session) return render();
