@@ -200,7 +200,7 @@ def demo_ride(browser, log):
         check("Your offer: $55.00" in app.text(), "driver sees own offer")
         app.as_demo("Rider A")
         app.tab("Trips")
-        app.tap("Accept for $63.65")
+        app.tap("Accept for $63.14")
         app.as_demo("Driver A")
         app.tab("Rides")
         app.tap("Start driving to pickup")
@@ -218,11 +218,12 @@ def demo_ride(browser, log):
         app.tap("Complete trip")
         app.tab("Earnings")
         check("$55.00" in app.text(), "earnings show the fare")
+        check("Your RideGuru subscription" in app.text() and "Free until" in app.text(), "first trip starts the free month")
         app.as_demo("Rider A")
         app.tab("Trips")
-        check("Completed" in app.text() and "$63.65" in app.text(), "rider past ride")
+        check("Completed" in app.text() and "$63.14" in app.text(), "rider past ride")
         check(not app.errors, app.errors)
-        log("full demo ride completed; rider paid $63.65, driver earned $55.00")
+        log("full demo ride completed; rider paid $63.14, driver earned $55.00")
 
 
 def city_retry(browser, log):
@@ -232,6 +233,7 @@ def city_retry(browser, log):
 
         def fill():
             app.tap("City ride")
+            app.tap("Schedule")
             app.page.select_option("#from-area", "Katy")
             time.sleep(0.5)
             app.page.select_option("#to-area", "Downtown")
@@ -517,7 +519,7 @@ def mobile_demo_ride(browser, log):
         check("Your offer: $55.00" in phone.text(), "own offer survives a reload (#40)")
         phone.be("Rider A")
         phone.tab("Trips")
-        phone.tap("Accept for $63.65")
+        phone.tap("Accept for $63.14")
         check("Ride confirmed" in phone.text(), "rider sees confirmed ride")
         phone.be("Driver A")
         phone.tab("Rides")
@@ -540,11 +542,12 @@ def mobile_demo_ride(browser, log):
         phone.tap("Complete trip")
         phone.tab("Earnings")
         check("$55.00" in phone.text(), "earnings show the fare")
+        check("Free until" in phone.page.get_by_test_id("subscription-today").inner_text(), "first trip starts the free month")
         phone.be("Rider A")
         phone.tab("Trips")
-        check("Completed" in phone.text() and "$63.65" in phone.text(), "rider's past ride")
+        check("Completed" in phone.text() and "$63.14" in phone.text(), "rider's past ride")
         check(not phone.errors, phone.errors)
-        log("full demo ride in the phone app; rider paid $63.65, driver earned $55.00")
+        log("full demo ride in the phone app; rider paid $63.14, driver earned $55.00")
 
 
 def bearer_call(base, token, path, body=None):
@@ -703,8 +706,13 @@ def mobile_ride_back(browser, log):
         time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
         demo_post(base, "driver-a", f"/requests/{ride['id']}/start", {"request_id": "phone-back-go", "expected_version": version(), "pin": pin})
         demo_post(base, "driver-a", f"/requests/{ride['id']}/complete", {"request_id": "phone-back-end", "expected_version": version()})
+        # Drivers see only the pickup hour, and that hour must start after they're ready:
+        # use 20 minutes into the next full hour (the one after, if it's under 10 minutes away).
+        hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        if hour - datetime.now(timezone.utc) < timedelta(minutes=10):
+            hour += timedelta(hours=1)
         demo_post(base, "rider-b", "/itineraries", {"request_id": "phone-back-0003", "origin_id": "v1-iah-0", "destination_id": "v1-katy-0",
-                  "pickup_at": (datetime.now(timezone.utc) + timedelta(minutes=40)).isoformat(), "return_at": None,
+                  "pickup_at": (hour + timedelta(minutes=20)).isoformat(), "return_at": None,
                   "vehicle": "SEDAN", "seats": 1, "bags": 1})
         phone = Phone(browser, url, "phone")
         phone.be("Driver A")
@@ -714,8 +722,8 @@ def mobile_ride_back(browser, log):
         check(check_button.is_disabled(), "check disabled until the driver confirms they're still at the airport")
         sent = []
         phone.page.on("request", lambda r: sent.append(json.loads(r.post_data)) if r.url.endswith("/return-plan") else None)
-        # Drivers see the rider's pickup hour, not the minute, so allow up to two hours of waiting.
-        phone.choose("Longest wait", "120 min")
+        # The pickup hour can end more than two hours from now, so allow the longest wait.
+        phone.choose("Longest wait", "180 min")
         phone.page.get_by_role("radio", name="I'm still at IAH").click()
         time.sleep(0.4)
         phone.tap("Check return rides")
@@ -725,11 +733,644 @@ def mobile_ride_back(browser, log):
         check("Offer sent" in phone.text(), "offer sent")
         offers = demo_get(base, "rider-b", f"/requests/{demo_get(base, 'rider-b', '/requests')[0]['id']}/offers")
         check(len(offers) == 1, f"rider B sees the offer: {offers}")
+        # The same drop-off can also be listed as a flash discount for riders who haven't booked yet.
+        phone.page.get_by_test_id("flash-open").click()
+        time.sleep(0.6)
+        check(phone.page.get_by_test_id("flash-post").is_disabled(), "flash listing needs 'still at the airport' first")
+        phone.page.get_by_role("radiogroup", name="At the airport").get_by_role("radio", name="I'm still at IAH").click()
+        phone.page.get_by_role("radio", name="10% off", exact=True).click()
+        time.sleep(0.4)
+        phone.page.get_by_test_id("flash-post").click()
+        time.sleep(1.2)
+        check("Listed. Riders going to" in phone.toast(), "phone driver listed a flash discount: " + phone.toast())
+        check(phone.page.get_by_test_id("my-flash-OPEN").count() == 1, "phone driver sees the open listing")
+        check([l["discount_percent"] for l in demo_get(base, "rider-a", "/empty-legs")] == [10], "riders see it")
         check(not phone.errors, phone.errors)
-        log("ride back after a completed drop-off: confirmed presence, match, offer")
+        log("ride back after a completed drop-off: confirmed presence, match, offer; then a 10% flash listing")
+
+
+def fair_fare_steps(browser, log):
+    """Web app and phone app: drivers offer with one tap at the suggested fare or a capped raise; riders see the split."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(hours=2)
+        for n, rider in enumerate(("rider-a", "rider-b")):
+            demo_post(base, rider, "/itineraries", {"request_id": f"fair-steps-000{n}", "origin_id": "v1-katy-0",
+                      "destination_id": "v1-iah-0", "pickup_at": pickup.isoformat(), "return_at": None,
+                      "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        web = Screen(browser, base, "web")
+        web.as_demo("Driver A")
+        check("Suggested fare $" in web.text(), "web shows the suggested fare")
+        web.page.get_by_role("button", name=re.compile(r"^\+20% \$")).first.click()
+        time.sleep(1.3)
+        check("Offer sent" in web.toast(), "web quick offer: " + web.toast())
+        phone = Phone(browser, url, "phone")
+        phone.be("Driver B")
+        phone.tab("Today")
+        check("Suggested fare $" in phone.text(), "phone shows the suggested fare")
+        phone.tap("Suggested $")
+        check("Your offer:" in phone.text(), "phone quick offer")
+        invite = demo_get(base, "driver-b", "/invitations")[0]
+        too_high = f"{(invite['max_fare_cents'] + 100) / 100:.2f}"
+        phone.be("Driver B")  # second ride's invitation still open for driver B
+        phone.tab("Today")
+        fields = phone.page.get_by_label(re.compile("^Your price for"))
+        check(fields.count() >= 1, "driver B still has an open invitation to price")
+        fields.first.fill(too_high)
+        phone.tap("Send offer")
+        check("The most you can ask is" in phone.toast(), "cap enforced in the app: " + phone.toast())
+        phone.be("Rider A")
+        phone.tab("Trips")
+        text = phone.text()
+        check("(suggested $" in text and "Driver keeps all $" in text and "trip insurance $3.00" in text, "rider sees the split: " + text[-500:])
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("one-tap fair offers in both apps; cap enforced; rider sees fare, raise and pass-through costs")
+
+
+def ride_now(browser, log):
+    """Web app and phone app: a Local ride now is picked up in about ten minutes and reaches drivers at once."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web")
+        web.tap("City ride")
+        web.page.select_option("#from-area", "Katy")
+        time.sleep(0.4)
+        web.page.select_option("#to-area", "West Houston")
+        time.sleep(0.4)
+        web.tap("Find a driver now")
+        check("Ride requested" in web.toast(), "web ride now: " + web.toast())
+        phone = Phone(browser, url, "phone")
+        phone.be("Rider B")
+        phone.tab("Book")
+        phone.page.get_by_role("radio", name="City ride").click()
+        phone.choose("From area", "Downtown")
+        phone.choose("To area", "Cypress")
+        phone.tap("Find a driver now")
+        check("Ride requested" in phone.toast(), "phone ride now: " + phone.toast())
+        now = datetime.now(timezone.utc)
+        for rider in ("rider-a", "rider-b"):
+            ride = demo_get(base, rider, "/requests")[0]
+            minutes = (datetime.fromisoformat(ride["pickup_at"]) - now).total_seconds() / 60
+            check(ride["direction"] == "CITY" and 8 <= minutes <= 12, f"{rider} pickup in ~10 min, got {minutes:.1f}")
+        check(len(demo_get(base, "driver-a", "/invitations")) == 2, "nearby driver invited to both at once")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("ride now from both apps: pickup in ~10 minutes, drivers invited immediately")
+
+
+def online_driver(base, token, reviewer, key):
+    """Approve a driver who has submitted test documents, then put them online."""
+    queued = next(q for q in api(base, "/onboarding-queue", token=reviewer) if q["status"] == "PENDING")
+    api(base, f"/onboarding/{queued['driver_id']}/decision", {"request_id": key + "-approve", "expected_version": queued["version"],
+        "decision": "APPROVE", "reason": "SYNTHETIC_DOCUMENT_CHECKED"}, reviewer)
+    avail = bearer_call(base, token, "/availability")
+    bearer_call(base, token, "/availability", {"request_id": key + "-online", "expected_version": avail["version"], "available": True,
+                "until": (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat()})
+
+
+def assigned_ride(base, rider_token, driver_token, key, origin, destination):
+    """Book, offer the suggested fare and pay through the API: an assigned ride in 30 minutes."""
+    pickup = datetime.now(timezone.utc) + timedelta(minutes=30)
+    ride = bearer_call(base, rider_token, "/itineraries", {"request_id": key + "-book", "origin_id": origin, "destination_id": destination,
+                       "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+    invite = bearer_call(base, driver_token, "/invitations")[0]  # invitations never name the ride
+    bearer_call(base, driver_token, f"/invitations/{invite['invitation_id']}/bid", {"request_id": key + "-bid", "driver_fare_cents": invite["suggested_fare_cents"]})
+    offer = bearer_call(base, rider_token, f"/requests/{ride}/offers")[0]
+    bearer_call(base, rider_token, f"/requests/{ride}/checkout", {"request_id": key + "-pay", "offer_id": offer["offer_id"], "scenario": "APPROVE_TEST"})
+    return ride
+
+
+def live_tracking(browser, log):
+    """Signed in: a driver shares live location (test route); the rider sees the car move and an arrival estimate. Both apps, both roles."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        reviewer = api(base, "/auth/login", {"username": REVIEWER[0], "password": REVIEWER[1]})["token"]
+        web_driver, phone_rider = Screen(browser, base, "web-driver"), Phone(browser, url, "phone-rider")
+        web_driver.sign_up("live-web-driver", driver=True)
+        web_driver.tap("Submit test documents")
+        web_token = lambda screen: screen.page.evaluate("JSON.parse(sessionStorage.getItem('rg.session')).token")
+        online_driver(base, web_token(web_driver), reviewer, "live-1")
+        phone_sign_up(phone_rider, "live-phone-rider")
+        assigned_ride(base, phone_token(phone_rider), web_token(web_driver), "live-1", "v1-katy-0", "v1-iah-0")
+
+        web_driver.tab("Rides")
+        web_driver.tap("Share live location (test route)")
+        check("Sharing your live location" in web_driver.toast(), "web driver sharing: " + web_driver.toast())
+        web_driver.tap("Start driving to pickup")
+        time.sleep(6)
+        check(web_driver.page.locator("[data-car]").count() == 1, "web driver sees their own car on the map")
+        phone_rider.tab("Trips")
+        time.sleep(6)
+        first = phone_rider.page.get_by_test_id("trip-eta").inner_text()
+        check(re.search(r"About \d+ min to your pickup · [\d.]+ mi", first), "phone rider sees an estimate: " + first)
+        check(phone_rider.page.get_by_test_id("map-car").count() == 1, "phone rider sees the car on the map")
+        time.sleep(12)
+        later = phone_rider.page.get_by_test_id("trip-eta").inner_text()
+        miles_of = lambda t: float(re.search(r"([\d.]+) mi\b", t).group(1))
+        check(miles_of(later) < miles_of(first), f"car got closer: {first!r} -> {later!r}")
+        web_driver.tap("Stop sharing live location")
+        time.sleep(6)
+        check("isn't sharing" in phone_rider.page.get_by_test_id("trip-eta").inner_text(), "rider sees sharing stopped")
+        log("web driver shared live location; phone rider saw the car approach")
+
+        phone_driver, web_rider = Phone(browser, url, "phone-driver"), Screen(browser, base, "web-rider")
+        phone_sign_up(phone_driver, "live-phone-driver", driver=True)
+        phone_driver.tab("Today")
+        phone_driver.tap("Submit test documents")
+        online_driver(base, phone_token(phone_driver), reviewer, "live-2")
+        web_rider.sign_up("live-web-rider")
+        assigned_ride(base, web_token(web_rider), phone_token(phone_driver), "live-2", "v1-downtown-0", "v1-hou-0")
+        phone_driver.tab("Rides")
+        phone_driver.tap("Share live location (test route)")
+        phone_driver.tap("Start driving to pickup")
+        check(phone_driver.page.get_by_test_id("map-car").count() >= 1, "phone driver sees their own car")
+        web_rider.tab("Trips")
+        time.sleep(7)
+        eta = web_rider.page.locator("[data-eta]")
+        check(eta.count() == 1 and re.search(r"About \d+ min to your pickup", eta.inner_text()), "web rider sees an estimate: " + web_rider.text()[:300])
+        check(web_rider.page.locator("[data-car]").count() == 1, "web rider sees the car on the map")
+        check(not (web_driver.errors + phone_rider.errors + phone_driver.errors + web_rider.errors), "page errors")
+        log("phone driver shared live location; web rider saw the car and estimate")
+
+
+ENGLISH_LEFTOVERS = re.compile(r"\b(Book a ride|Request offers|Find a driver|Your trips|Choose your driver|Accept|Send offer|"
+                               r"Suggested|Earnings|Today|Rides|Trips|Account|pickup|driver|rider|offer)\b")
+
+
+def spanish(browser, log):
+    """Both apps in Spanish: book a ride now, offer, accept; no English left on those screens."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web-es")
+        web.page.click("#who")
+        web.page.get_by_role("button", name="Español").click()
+        time.sleep(1.3)
+        check(web.page.evaluate("document.documentElement.lang") == "es", "page language is es")
+        check("Reserva un viaje" in web.text(), "Book screen in Spanish: " + web.text()[:200])
+        web.tap("Viaje en la ciudad")
+        web.tap("Buscar un conductor ahora")
+        check(web.toast().startswith("Viaje pedido para el"), "Spanish booking toast: " + web.toast())
+        web.tab("Viajes")
+        check("Elige a tu conductor" in web.text(), "Trips in Spanish")
+        web.as_demo("Conductor A")
+        check("Invitaciones de viaje" in web.text() and "Tarifa sugerida" in web.text(), "driver Today in Spanish: " + web.text()[:300])
+        web.tap("Sugerido")
+        check(web.toast().startswith("Oferta enviada"), "offer toast: " + web.toast())
+        web.as_demo("Pasajero A")
+        web.tab("Viajes")
+        shown = web.text()
+        check("El conductor se queda con los" in shown and "hasta ahora" in shown, "offer details in Spanish: " + shown[:400])
+        check(not ENGLISH_LEFTOVERS.search(shown), "English left on Trips: " + str(ENGLISH_LEFTOVERS.findall(shown)))
+        web.tap("Aceptar por")
+        check("Viaje confirmado" in web.toast(), "accept toast: " + web.toast())
+
+        phone = Phone(browser, url, "phone-es")
+        phone.tab("Account")
+        phone.page.get_by_role("radio", name="Español").click()
+        time.sleep(1.0)
+        phone.tab("Reservar")
+        check("Reserva un viaje" in phone.text() or "Viaje en la ciudad" in phone.text(), "phone Book in Spanish: " + phone.text()[:200])
+        phone.page.get_by_role("radio", name="Viaje en la ciudad").click()
+        phone.choose("Zona de origen", "Downtown")
+        phone.choose("Zona de destino", "Cypress")
+        phone.tap("Buscar un conductor ahora")
+        check(phone.toast().startswith("Viaje pedido"), "phone booking toast: " + phone.toast())
+        phone.tab("Viajes")
+        shown = phone.text()
+        check(not ENGLISH_LEFTOVERS.search(shown), "English left on phone Trips: " + str(ENGLISH_LEFTOVERS.findall(shown)))
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("web and phone apps in Spanish: booked, offered and accepted")
+
+
+def phone_sign_in(browser, log):
+    """Signed in with a phone code (sandbox) in both apps: new account, then signing back in to the same one."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web-phone")
+        web.page.fill("#phone", "(713) 555-0142")
+        web.tap("Text me a code")
+        code = web.page.locator("[data-sandbox-code]").get_attribute("data-sandbox-code")
+        check(re.fullmatch(r"\d{6}", code or ""), "sandbox code shown")
+        wrong = "000000" if code != "000000" else "111111"
+        web.page.fill("#code", wrong)
+        web.tap("Create account")
+        check("isn't right" in web.toast(), "wrong code refused: " + web.toast())
+        web.page.fill("#code", code)
+        web.tap("I'm a driver")
+        web.tap("Create account")
+        check("Account created. Signed in as phone-0142-" in web.toast(), "account created: " + web.toast())
+        check("Set up your driver account" in web.text(), "new phone account is a driver: " + web.text()[:200])
+        name = web.page.evaluate("JSON.parse(sessionStorage.getItem('rg.session')).account.username")
+        web.page.click("#who")
+        web.tap("Sign out")
+        web.page.fill("#phone", "713-555-0142")
+        web.tap("Text me a code")
+        web.page.fill("#code", web.page.locator("[data-sandbox-code]").get_attribute("data-sandbox-code"))
+        web.page.click("form button[type=submit]")  # the header button also says "Sign in"
+        time.sleep(1.3)
+        check(web.toast() == f"Signed in as {name}.", "signed back in to the same account: " + web.toast())
+        log("web: phone code created a driver account and signed back in to it")
+
+        phone = Phone(browser, url, "phone-phone")
+        phone.tab("Account")
+        phone.page.get_by_role("radio", name="Test accounts").click()
+        time.sleep(0.4)
+        phone.page.get_by_label("Phone number").fill("281 555 0199")
+        phone.tap("Text me a code")
+        found = re.search(r"Your code is (\d{6})", phone.text())
+        check(found, "phone app shows the sandbox code: " + phone.text()[-300:])
+        phone.page.get_by_label("6-digit code").fill(found.group(1))
+        phone.tap("Create account", exact=True)
+        check(phone.page.get_by_role("button", name="Sign out").count() == 1, "phone app signed in")
+        check("phone-0199-" in phone.text(), "phone account name shown")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone app: phone code created a rider account")
+
+
+def trip_contact(browser, log):
+    """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=45)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "contact-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "contact-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+
+        web = Screen(browser, base, "web-rider")
+        web.tab("Trips")
+        web.page.click('summary:has-text("Message or call your driver")')
+        time.sleep(1.0)
+        web.tap("Where are you?")
+        check("Where are you?" in web.text(), "rider message shown")
+
+        phone = Phone(browser, url, "phone-driver")
+        phone.be("Driver A")
+        phone.tab("Rides")
+        phone.tap("Message or call your rider")
+        check("Where are you?" in phone.text(), "driver sees the rider's message: " + phone.text()[-300:])
+        phone.tap("I'm here", exact=True)
+        phone.page.get_by_label("Message", exact=True).fill("Text me at 713-555-0142 if lost")
+        phone.tap("Send", exact=True)
+        check("hidden" in phone.toast(), "driver told the number was hidden: " + phone.toast())
+
+        time.sleep(6)
+        web.page.locator("[data-contact]").evaluate("box => box.refreshContact()")
+        time.sleep(1.0)
+        shown = web.text()
+        check("I'm here" in shown and "Text me at [number hidden] if lost" in shown and "0142" not in shown, "rider sees masked messages: " + shown[-400:])
+        web.tap("Call (test)")
+        proxy = web.page.locator("[data-proxy]")
+        check(proxy.count() == 1 and re.search(r"\(713\) 555-01\d\d", proxy.inner_text()), "proxy number shown")
+        phone.tab("Today")
+        phone.tab("Rides")
+        phone.tap("Message or call your rider")
+        check("Test call from your rider" in phone.text(), "driver sees the test call")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("messages both ways, number hidden, test call with a proxy number")
+
+
+def public_ledger(browser, log):
+    """The public cost page: reachable from the app, shows costs, dues coverage and bounties without signing in."""
+    with server(pilot=False) as base:
+        app = Screen(browser, base, "ledger")
+        app.page.click("#who")
+        app.page.click("[data-costs]")
+        app.page.wait_for_selector("[data-coverage]")
+        shown = app.page.inner_text("main")
+        check(app.page.url.endswith("/costs"), "opened from the app")
+        check("Where the money goes" in shown and "Monthly costs" in shown and "Open bounties" in shown, shown[:300])
+        check(app.page.locator("[data-status]").get_attribute("data-status") in ("FUNDED", "AT_RISK", "UNDERFUNDED"), "status shown")
+        check("example budget" in shown, "example budget is labelled")
+        check(len(app.page.locator("table").nth(1).locator("tbody tr").all()) >= 3, "bounties listed")
+        check(not app.errors, app.errors)
+        log("public cost page opened from the app: coverage, costs and bounties")
+
+
+def rider_self_serve(browser, log):
+    """Riders move a pickup time themselves (the driver confirms) and open an itemized receipt, in both apps."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        def booked(rider, driver, key, minutes):
+            pickup = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+            rid = demo_post(base, rider, "/itineraries", {"request_id": key + "-1", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                            "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+            invite = demo_get(base, driver, "/invitations")[0]
+            demo_post(base, driver, f"/invitations/{invite['invitation_id']}/bid", {"request_id": key + "-2", "driver_fare_cents": invite["max_fare_cents"]})
+            demo_post(base, rider, f"/requests/{rid}/accept", {"offer_id": demo_get(base, rider, f"/requests/{rid}/offers")[0]["offer_id"]})
+            return rid, pickup
+
+        # A ride that finishes, for the receipt (rider-b, driver-b).
+        done, pickup = booked("rider-b", "driver-b", "self-done", 1)
+        version = lambda: next(r for r in demo_get(base, "rider-b", "/requests") if r["id"] == done)["version"]
+        for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+            demo_post(base, "driver-b", f"/requests/{done}/driver-stage", {"request_id": f"self-done-st{n}", "expected_version": version(), "stage": stage})
+        pin = demo_post(base, "rider-b", f"/requests/{done}/issue-pin", {"request_id": "self-done-pin", "expected_version": version(), "identity_matched": True})["pin"]
+
+        # Web: move an assigned pickup; the driver confirms the new time.
+        rid, _ = booked("rider-a", "driver-a", "self-move", 120)
+        web = Screen(browser, base, "web-self")
+        web.tab("Trips")
+        web.page.click('summary:has-text("Change pickup time")')
+        later = datetime.now() + timedelta(minutes=180)
+        web.page.fill("#move-" + rid, later.strftime("%Y-%m-%dT%H:%M"))
+        web.tap("Save new time")
+        check("Your driver is asked to confirm" in web.toast(), "rider moved the pickup: " + web.toast())
+        ride = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)
+        check(ride["pickup_change_pending"] and abs((datetime.fromisoformat(ride["pickup_at"]) - later.astimezone(timezone.utc)).total_seconds()) < 60,
+              "server has the new pending time")
+        web.as_demo("Driver A")
+        web.tab("Rides")
+        check("pickup moved" in web.text(), "driver told about the move: " + web.text()[:300])
+        web.tap("I can make")
+        check("New pickup time confirmed" in web.toast(), "driver confirmed: " + web.toast())
+        log("web rider moved an assigned pickup; driver confirmed the new time")
+
+        time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+        demo_post(base, "driver-b", f"/requests/{done}/start", {"request_id": "self-done-go", "expected_version": version(), "pin": pin})
+        demo_post(base, "driver-b", f"/requests/{done}/complete", {"request_id": "self-done-end", "expected_version": version()})
+        total = next(r for r in demo_get(base, "rider-b", "/requests") if r["id"] == done)["locked_pricing"]["total_cents"]
+        web.as_demo("Rider B")
+        web.tab("Trips")
+        web.tap("Receipt")
+        receipt = web.page.locator("[data-receipt]")
+        check(receipt.count() == 1 and receipt.locator("[data-total]").get_attribute("data-total") == str(total), "web receipt total")
+        for line in ("Suggested fare", "Driver's raise", "Trip insurance (passed through)", "Card processing (passed through)"):
+            check(line in receipt.inner_text(), "receipt line " + line)
+        log("web receipt lists the suggested fare, raise and pass-through costs")
+
+        phone = Phone(browser, url, "phone-self")
+        phone.be("Rider B")
+        phone.tab("Trips")
+        phone.tap("Receipt", exact=True)
+        shown = phone.page.get_by_test_id("receipt").inner_text()
+        check("Total" in shown and f"${total / 100:,.2f}" in shown, "phone receipt total: " + shown)
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone receipt matches")
+
+
+def trip_link(browser, log):
+    """Family trip link from both apps: anyone with it follows the ride; it stops when the rider stops sharing."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        rid = demo_post(base, "rider-a", "/itineraries", {"request_id": "link-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                        "pickup_at": (datetime.now(timezone.utc) + timedelta(minutes=45)).isoformat(), "return_at": None,
+                        "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "link-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        demo_post(base, "rider-a", f"/requests/{rid}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{rid}/offers")[0]["offer_id"]})
+
+        web = Screen(browser, base, "web-link")
+        web.tab("Trips")
+        web.page.click('summary:has-text("Share trip with family")')
+        web.tap("Create trip link")
+        check("Trip link ready" in web.toast(), "link created: " + web.toast())
+        link = web.page.locator("[data-trip-link]").get_attribute("data-trip-link")
+        check(re.fullmatch(re.escape(base) + r"/t/[A-Za-z0-9_-]{22}", link or ""), "web link: " + str(link))
+
+        family = browser.new_context().new_page()
+        family.goto(link)
+        family.wait_for_selector("[data-headline]")
+        check(family.inner_text("[data-headline]") == "Driver booked", "family sees the booking: " + family.inner_text("main")[:200])
+        check("Driver A · sedan · plate DEMO-A" in family.inner_text("[data-driver]"), "driver and plate shown")
+        check("Rider" not in family.inner_text("main") and "$" not in family.inner_text("main"), "no rider or price on the family page")
+        version = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)["version"]
+        demo_post(base, "driver-a", f"/requests/{rid}/driver-stage", {"request_id": "link-0003", "expected_version": version, "stage": "EN_ROUTE"})
+        time.sleep(6)
+        check("on the way to the pickup" in family.inner_text("[data-headline]"), "family page updates by itself")
+        log("web: family link shows the driver, car and progress, and updates")
+
+        phone = Phone(browser, url, "phone-link")
+        phone.tab("Trips")
+        phone.tap("Share trip with family", exact=True)
+        phone.tap("Make a new link", exact=True)
+        phone_link = phone.page.get_by_test_id("trip-link").inner_text()
+        check(re.fullmatch(re.escape(url) + r"/t/[A-Za-z0-9_-]{22}", phone_link), "phone link: " + phone_link)
+        time.sleep(6)
+        check(family.locator("[data-ended]").count() == 1, "the earlier link stopped when a new one was made")
+        family.goto(phone_link)
+        family.wait_for_selector("[data-headline]")
+        check("on the way" in family.inner_text("[data-headline]"), "phone link works through the phone app server")
+        phone.tap("Stop sharing trip", exact=True)
+        time.sleep(6)
+        check(family.locator("[data-ended]").count() == 1, "stopping ends the link")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone: new link replaced the old one; stopping ended it")
+
+
+def driver_net(browser, log):
+    """Drivers see empty miles from their previous drop-off and a net estimate that follows their car-cost setting."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        rid = demo_post(base, "rider-a", "/itineraries", {"request_id": "net-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                        "pickup_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(), "return_at": None,
+                        "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "net-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        demo_post(base, "rider-a", f"/requests/{rid}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{rid}/offers")[0]["offer_id"]})
+        demo_post(base, "rider-b", "/itineraries", {"request_id": "net-0003", "origin_id": "v1-downtown-0", "destination_id": "v1-cypress-0",
+                  "pickup_at": (datetime.now(timezone.utc) + timedelta(hours=4)).isoformat(), "return_at": None,
+                  "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        later = demo_get(base, "driver-a", "/invitations")[0]
+        miles = (later["distance_miles10"] + later["approach"]["miles10"]) / 10
+
+        web = Screen(browser, base, "web-net")
+        web.as_demo("Driver A")
+        shown = web.text()
+        check("Empty drive to pickup: about" in shown and "from IAH (your previous drop-off)" in shown, "empty miles shown: " + shown[:500])
+        net = int(web.page.locator("[data-net]").get_attribute("data-net"))
+        check(net == later["suggested_fare_cents"] - round(miles * 30), f"net at 30¢/mi: {net}")
+        web.tab("Earnings")
+        web.page.fill("#car-cost", "50")
+        web.page.locator("#car-cost").dispatch_event("change")
+        web.tab("Today")
+        net50 = int(web.page.locator("[data-net]").get_attribute("data-net"))
+        check(net50 == later["suggested_fare_cents"] - round(miles * 50), f"net follows the setting: {net50}")
+        log(f"web: {miles:.1f} mi incl. empty drive from IAH; net {net / 100:.2f} at 30¢, {net50 / 100:.2f} at 50¢")
+
+        phone = Phone(browser, url, "phone-net")
+        phone.be("Driver A")
+        phone.tab("Today")
+        box = phone.page.get_by_test_id("net-box").inner_text()
+        check("from IAH" in box and "Estimated net at the suggested fare" in box, "phone net box: " + box)
+        phone.tab("Earnings")
+        check("Your earnings rate" in phone.text(), "phone earnings rate card")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone shows the same empty-miles and net estimate")
+
+
+def public_rates(browser, log):
+    """The public rate card: reachable from booking, and its example matches what drivers are offered."""
+    with server(pilot=False) as base:
+        app = Screen(browser, base, "rates")
+        app.page.click("[data-rates]")
+        app.page.wait_for_selector("[data-example]")
+        check(app.page.url.endswith("/rates"), "opened from booking")
+        shown = app.page.inner_text("main")
+        for words in ("Drivers keep the whole fare", "Sedan", "Busy times", "Costs passed through at cost", "What drivers pay", "houston-sandbox-2026-12-v2"):
+            check(words in shown, "rates page shows " + words)
+        example = int(app.page.locator("[data-example]").get_attribute("data-example"))
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "rates-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": "2026-12-19T19:00:00+00:00" if datetime.now(timezone.utc) < datetime(2026, 12, 19, 18, tzinfo=timezone.utc)
+                  else (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        offered = demo_get(base, "driver-a", "/invitations")[0]["suggested_fare_cents"]
+        check(example == offered or abs(example - offered) <= example * 0.09, f"example {example} matches an invitation {offered}")
+        app.page.click('a[href="/costs"]')
+        app.page.wait_for_selector("[data-coverage]")
+        check(not app.errors, app.errors)
+        log(f"rate card example {example / 100:.2f}; invitation {offered / 100:.2f}")
+
+
+def withdraw_offer(browser, log):
+    """A driver withdraws an offer and sends a lower one; the rider only ever sees the open offer."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        rid = demo_post(base, "rider-a", "/itineraries", {"request_id": "withdraw-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                        "pickup_at": (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat(), "return_at": None,
+                        "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+        web = Screen(browser, base, "web-wd")
+        web.as_demo("Driver A")
+        web.tap("+30%")
+        check("Waiting for rider" in web.text(), "offer sent")
+        web.tap("Withdraw offer")
+        check("Offer withdrawn" in web.toast(), "withdrawn: " + web.toast())
+        check(demo_get(base, "rider-a", f"/requests/{rid}/offers") == [], "rider sees no offer")
+        check("You withdrew your offer" in web.text(), "driver told they can offer again")
+        web.tap("Suggested")
+        offers = demo_get(base, "rider-a", f"/requests/{rid}/offers")
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        check(len(offers) == 1 and offers[0]["pricing"]["driver_fare_cents"] == invite["suggested_fare_cents"], "rider sees only the new offer")
+        log("web driver withdrew a +30% offer and sent the suggested fare")
+
+        phone = Phone(browser, url, "phone-wd")
+        phone.be("Driver A")
+        phone.tab("Today")
+        phone.tap("Withdraw offer", exact=True)
+        time.sleep(1.0)
+        check(demo_get(base, "rider-a", f"/requests/{rid}/offers") == [], "phone withdraw reached the server")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone driver withdrew the offer too")
+
+
+def shared_rides(browser, log):
+    """Two riders near each other going to IAH share a car: both say yes, one driver takes the whole trip."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web-share")
+        web.tap("Up to 1 stop · save 20%")
+        web.tap("Request offers")
+        check("also looking for a rider to share with" in web.toast(), "web booking with sharing: " + web.toast())
+        a = demo_get(base, "rider-a", "/requests")[0]
+        check(a["sharing"]["status"] == "LOOKING", "rider A is looking")
+        b = demo_post(base, "rider-b", "/itineraries", {"request_id": "share-e2e-0001", "origin_id": "v1-katy-0", "destination_id": a["airport"] and "v1-iah-0",
+                      "pickup_at": (datetime.fromisoformat(a["pickup_at"]) + timedelta(minutes=5)).isoformat(), "return_at": None,
+                      "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+
+        phone = Phone(browser, url, "phone-share")
+        phone.be("Rider B")
+        phone.tab("Trips")
+        phone.tap("Up to 1 stop · save 20%", exact=True)
+        time.sleep(1.0)
+        check(phone.page.get_by_test_id("sharing-offer").count() == 1, "phone rider B is offered a shared trip: " + phone.text()[-400:])
+        web.tab("Trips")
+        price = web.page.locator("[data-share-price]")
+        check(price.count() == 1 and "Share and pay" in price.inner_text(), "web rider A is offered the same shared trip")
+        mine = int(price.get_attribute("data-share-price"))
+        check("rider-b" not in web.text() and "Rider B" not in web.text(), "riders don't see each other")
+        web.tap("Share")
+        check("tell you when everyone has said yes" in web.toast(), web.toast())
+        phone.tap("Share", exact=True)
+        time.sleep(1.0)
+        check(phone.page.get_by_test_id("sharing-matched").count() == 1, "phone shows matched")
+        log(f"both riders said yes; rider A pays {mine / 100:.2f}")
+
+        phone.be("Driver B")
+        phone.tab("Today")
+        check("You earn" in phone.page.get_by_test_id("shared-earn").inner_text(), "phone driver sees the shared trip")
+        web.as_demo("Driver A")
+        card = web.page.locator("[data-shared-trip]")
+        check(card.count() == 1 and "Shared trip · Katy → IAH" in card.inner_text() and "2 riders" in card.inner_text(), "web driver sees one shared job")
+        web.tap("Take shared trip")
+        check("Shared trip added" in web.toast(), web.toast())
+        rides = [r for r in demo_get(base, "rider-a", "/requests") + demo_get(base, "rider-b", "/requests") if r["id"] in (a["id"], b)]
+        check(all(r["status"] == "ASSIGNED" and r["driver"] == "driver-a" for r in rides) and len(rides) == 2, "both rides assigned to driver A")
+        check(next(r for r in rides if r["id"] == a["id"])["locked_pricing"]["driver_payout_cents"] == mine, "rider A's locked fare is the shared price")
+        web.tab("Rides")
+        stop = web.page.locator("[data-shared-stop]")
+        check(stop.count() >= 1 and "Shared trip · pick up 1st of 2" in stop.first.inner_text(), "driver sees the stop order")
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        check("Shared ride · you're picked up" in web.text(), "rider A sees the shared ride")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("driver A took the shared trip: two rides, one car, each with its own PIN")
+
+
+def airport_dropoff(base, driver, key):
+    """API: a Katy → IAH ride for rider A that driver finishes now (the ride-back anchor)."""
+    pickup = datetime.now(timezone.utc) + timedelta(seconds=70)
+    demo_post(base, "rider-a", "/itineraries", {"request_id": key + "-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+              "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+    invite = next(i for i in demo_get(base, driver, "/invitations") if i["direction"] == "TO_AIRPORT")
+    demo_post(base, driver, f"/invitations/{invite['invitation_id']}/bid", {"request_id": key + "-0002", "driver_fare_cents": 5500})
+    ride = next(r for r in demo_get(base, "rider-a", "/requests") if r["status"] == "REQUESTED")
+    demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+    version = lambda: next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == ride["id"])["version"]
+    for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+        demo_post(base, driver, f"/requests/{ride['id']}/driver-stage", {"request_id": f"{key}-st{n}", "expected_version": version(), "stage": stage})
+    pin = demo_post(base, "rider-a", f"/requests/{ride['id']}/issue-pin", {"request_id": key + "-pin", "expected_version": version(), "identity_matched": True})["pin"]
+    time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+    demo_post(base, driver, f"/requests/{ride['id']}/start", {"request_id": key + "-go", "expected_version": version(), "pin": pin})
+    demo_post(base, driver, f"/requests/{ride['id']}/complete", {"request_id": key + "-end", "expected_version": version()})
+    return ride["id"]
+
+def flash_discounts(browser, log):
+    """After an airport drop-off a driver lists the empty trip home at 30% off; riders see it and get the offer."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        airport_dropoff(base, "driver-a", "flash-e2e")
+        web = Screen(browser, base, "web-flash")
+        web.as_demo("Driver A")
+        web.tab("Rides")
+        check("Driving home empty? Offer a flash discount" in web.text(), "web driver is offered a flash listing: " + web.text()[-500:])
+        post = web.page.get_by_role("button", name="Offer a flash discount")
+        check(post.is_disabled(), "listing needs 'still at the airport' first")
+        web.page.locator("input[id^=flash-here-]").check()
+        time.sleep(0.8)
+        web.tap("30% off")
+        web.tap("Offer a flash discount")
+        check("Listed. Riders going to Katy" in web.toast(), web.toast())
+        check(web.page.locator('[data-my-flash="OPEN"]').count() == 1, "driver sees the open listing")
+        listing = demo_get(base, "rider-b", "/empty-legs")
+        check(len(listing) == 1 and listing[0]["discount_percent"] == 30 and "driver" not in json.dumps(listing), f"riders see one anonymous listing: {listing}")
+        log(f"driver A listed IAH → Katy at 30% off, about ${listing[0]['flash_total_cents'] / 100:.2f} instead of ${listing[0]['regular_total_cents'] / 100:.2f}")
+
+        phone = Phone(browser, url, "phone-flash")
+        phone.be("Rider A")
+        phone.tab("Book")
+        check(phone.page.get_by_test_id("flash-listing").count() == 1, "phone rider sees the listing: " + phone.text()[:500])
+        phone.page.get_by_test_id("flash-use").click()
+        time.sleep(0.8)
+        phone.page.get_by_test_id("request-offers").click()
+        time.sleep(1.5)
+        phone.tab("Trips")
+        check(phone.page.get_by_test_id("flash-offer").count() == 1, "phone rider gets the flash offer: " + phone.text()[:600])
+
+        web.as_demo("Rider B")
+        web.tab("Book")
+        banner = web.page.locator("[data-flash-listing]")
+        check(banner.count() == 1 and "Empty car leaving IAH for Katy · save 30%" in banner.inner_text(), "web rider sees the listing")
+        web.tap("Use this")
+        web.tap("Request offers")
+        web.tab("Trips")
+        chip = web.page.locator('[data-flash="30"]')
+        check(chip.count() == 1, "web rider gets the flash offer: " + web.text()[-600:])
+        web.tap("Accept for")
+        check("Ride confirmed" in web.toast(), web.toast())
+        mine = [r for r in demo_get(base, "rider-b", "/requests") if r["status"] == "ASSIGNED"]
+        check(len(mine) == 1 and mine[0]["locked_pricing"]["flash_discount_percent"] == 30 and mine[0]["driver"] == "driver-a", "rider B booked at 30% off")
+        log(f"rider B booked the flash ride for ${mine[0]['locked_pricing']['total_cents'] / 100:.2f}")
+
+        phone.tab("Book")
+        phone.tab("Trips")
+        check(phone.page.get_by_test_id("flash-offer").count() == 0, "rider A's flash offer was withdrawn")
+        web.as_demo("Driver A")
+        web.tab("Rides")
+        check(web.page.locator('[data-my-flash="TAKEN"]').count() == 1, "driver sees the listing was taken")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("first rider to accept took it; the other flash offer was withdrawn")
 
 
 JOURNEYS = {
+    "flash_discounts": flash_discounts,
     "city_retry": city_retry,
     "demo_ride": demo_ride,
     "ride_back_confirmation": ride_back_confirmation,
@@ -739,6 +1380,19 @@ JOURNEYS = {
     "mobile_demo_safety": mobile_demo_safety,
     "mobile_signed_in": mobile_signed_in,
     "mobile_ride_back": mobile_ride_back,
+    "fair_fare_steps": fair_fare_steps,
+    "ride_now": ride_now,
+    "live_tracking": live_tracking,
+    "spanish": spanish,
+    "phone_sign_in": phone_sign_in,
+    "trip_contact": trip_contact,
+    "public_ledger": public_ledger,
+    "rider_self_serve": rider_self_serve,
+    "trip_link": trip_link,
+    "driver_net": driver_net,
+    "public_rates": public_rates,
+    "withdraw_offer": withdraw_offer,
+    "shared_rides": shared_rides,
 }
 
 

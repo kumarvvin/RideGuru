@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
 import React, { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
 import type { Availability, Invitation, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { DATA, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, clock, count, ends, miles, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s } from "../ui";
+import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segmented, Stepper, s, Text } from "../ui";
 import { Needs } from "./Trips";
 import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";
+import { FlashDriver } from "./Flash";
+import { TripTracker } from "./Tracking";
+import { ContactBox } from "./Contact";
+import { EarningsRate, NetBox } from "./Economics";
+import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
@@ -75,7 +80,16 @@ function InvitationCard({ i }: { i: Invitation }) {
   const [fare, setFare] = useState("");
   const [sent, setSent] = useState<{ cents: number; status: string } | null>(null);
   const own = i.my_offer;
-  const mine = own ? (own.status === "REJECTED" ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  const send = async (cents: number) => {
+    const o = await api.post<{ status: string }>("/invitations/{id}/bid", { driver_fare_cents: cents },
+      { id: i.invitation_id, action: "bid:" + i.invitation_id + ":" + cents });
+    setSent({ cents, status: o.status });
+  };
+  const mine = own ? (["REJECTED", "WITHDRAWN"].includes(own.status) ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  const withdraw = async () => {
+    await api.post("/invitations/{id}/withdraw", {}, { id: i.invitation_id, action: "withdraw:" + i.invitation_id + ":" + Date.now() });
+    setSent(null);
+  };
   return (
     <Card>
       <Row style={{ justifyContent: "space-between" }}>
@@ -97,11 +111,29 @@ function InvitationCard({ i }: { i: Invitation }) {
             { id: i.invitation_id, action: "replace:" + i.invitation_id }), "Ride added to your schedule.")} />
         </>
       ) : mine ? (
-        <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+        <>
+          <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+          <Button kind="ghost" label="Withdraw offer" onPress={act(withdraw, "Offer withdrawn. You can send a new one while the invitation is open.")} />
+        </>
       ) : (
         <>
+          {own?.status === "WITHDRAWN" ? <Banner>You withdrew your offer of {money(own.driver_fare_cents)}. You can send a new one.</Banner> : null}
           {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
-          <Text style={s.label}>Your price (you keep this; the rider sees it plus fees)</Text>
+          {i.fare_steps_cents && i.suggested_fare_cents !== undefined ? (
+            <>
+              <NetBox i={i} />
+              <Text style={{ fontWeight: "700", color: C.ink }}>Suggested fare {money(i.suggested_fare_cents)}. You keep all of it.</Text>
+              <Row>
+                {i.fare_steps_cents.map((cents, n) => (
+                  <View key={cents} style={{ flexBasis: "47%", flexGrow: 1 }}>
+                    <Button kind={n ? "ghost" : "primary"} label={["Suggested", "+10%", "+20%", "+30%"][n] + " " + money(cents)}
+                      onPress={act(() => send(cents), "Offer sent.")} />
+                  </View>
+                ))}
+              </Row>
+            </>
+          ) : null}
+          <Text style={s.label}>{i.fare_steps_cents ? "Or another amount" : "Your price (you keep all of it)"}</Text>
           <Row>
             <TextInput accessibilityLabel={"Your price for " + routeText(i)} testID={"fare-" + i.invitation_id} value={fare} onChangeText={setFare}
               keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={C.muted} style={[s.input, { flex: 1 }]} />
@@ -109,11 +141,11 @@ function InvitationCard({ i }: { i: Invitation }) {
               const dollars = Number(fare);
               if (!fare || !(dollars > 0) || dollars > 1000) throw new Error("Enter a price between $1 and $1,000.");
               const cents = Math.round(dollars * 100);
-              const o = await api.post<{ status: string; pricing: { total_cents: number } }>("/invitations/{id}/bid",
-                { driver_fare_cents: cents }, { id: i.invitation_id, action: "bid:" + i.invitation_id });
-              setSent({ cents, status: o.status });
+              if (i.max_fare_cents !== undefined && cents > i.max_fare_cents) throw new Error("The most you can ask is " + money(i.max_fare_cents) + ".");
+              await send(cents);
             }, "Offer sent.")} />
           </Row>
+          <Muted small>The rider sees your price plus trip insurance, airport and card costs, passed through at cost.</Muted>
         </>
       )}
     </Card>
@@ -121,9 +153,10 @@ function InvitationCard({ i }: { i: Invitation }) {
 }
 
 export function TodayScreen() {
-  const { api } = useApp();
+  const { api, conn } = useApp();
   const approval = useApproval();
   const { data: invites, error } = useLoad(() => api.get<Invitation[]>("/invitations"));
+  const { data: shared } = useLoad(() => (conn.mode === "pilot" ? Promise.resolve([]) : api.get<components["schemas"]["SharedTrip"][]>("/shared-trips")), [conn.mode]);
   if (approval && approval.status !== "APPROVED") return <View style={{ gap: 16 }}><H1>Today</H1><OnboardingCard status={approval} /></View>;
   const list = [...(invites ?? [])].sort((a, b) => Number(b.replacement_driver_fare_cents !== undefined) - Number(a.replacement_driver_fare_cents !== undefined));
   return (
@@ -132,7 +165,8 @@ export function TodayScreen() {
       <AvailabilityCard />
       {error ? <Banner kind="warn">{error}</Banner> : null}
       <H2>Ride invitations</H2>
-      {invites && !list.length ? <Empty>No invitations right now. Stay online and they'll appear here.</Empty> : null}
+      {(shared ?? []).map((t) => <SharedTripCard key={t.shared_trip_id} t={t} />)}
+      {invites && !list.length && !(shared ?? []).length ? <Empty>No invitations right now. Stay online and they'll appear here.</Empty> : null}
       {list.map((i) => <InvitationCard key={i.invitation_id} i={i} />)}
     </View>
   );
@@ -186,13 +220,17 @@ export function RidesScreen() {
         <Card key={r.id} highlight={idx === 0}>
           <H2>{ends(r)[0]} pickup · {when(r.pickup_at)}</H2>
           <Muted>{routeText(r)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
+          {idx === 0 || r.status === "IN_PROGRESS" ? <TripTracker r={r} driver /> : null}
           <Needs r={r} />
           {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
+          {r.sharing?.pickup_order ? <Banner>{`Shared trip · pick up ${["", "1st", "2nd", "3rd"][r.sharing.pickup_order]} of ${r.sharing.riders} · each rider has their own PIN`}</Banner> : null}
+          {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
           <NextStep r={r} />
           <HelpButton r={r} />
         </Card>
       ))}
       {(anchors ?? []).length ? <H2>Ride back</H2> : null}
+      <FlashDriver anchors={anchors ?? []} />
       {(anchors ?? []).map((a) => <ReturnPanel key={a.id} anchor={a} />)}
     </View>
   );
@@ -203,6 +241,7 @@ export function EarningsScreen() {
   const { data } = useLoad(() => api.get<Ride[]>("/trip-history"));
   const { data: wallet } = useLoad(() => (conn.mode === "pilot" ? api.get<{ available_cents: number; held_cents: number }>("/wallet") : Promise.resolve(null)));
   const { data: rated } = useLoad(() => (conn.mode === "pilot" ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])));
+  const { data: sub } = useLoad(() => api.get<components["schemas"]["Subscription"]>("/subscription"));
   const trips = (data ?? []).filter((t) => t.status === "COMPLETED");
   const payout = (t: Ride) => t.locked_pricing?.driver_payout_cents ?? 0;
   const total = trips.reduce((sum, t) => sum + payout(t), 0);
@@ -214,6 +253,16 @@ export function EarningsScreen() {
         <Text testID="earnings-total" style={{ fontSize: 30, fontWeight: "800", color: C.ink }}>{money(wallet ? wallet.available_cents : total)}</Text>
         <Muted small>{count(trips.length, "trip")}{wallet ? ` · ${money(wallet.held_cents)} on hold` : ""}</Muted>
       </Card>
+      {sub ? (
+        <Card>
+          <H2>Your RideGuru subscription</H2>
+          <Muted>You keep every fare. {money(sub.per_trip_cents)} per trip, never more than {money(sub.daily_cap_cents)} a day, nothing on days you don't drive.</Muted>
+          <Text testID="subscription-today" style={{ color: C.ink }}>{sub.member_since
+            ? `${sub.today.free ? `Free until ${sub.free_until}. ` : ""}Today: ${count(sub.today.trips, "trip")}, ${money(sub.today.dues_cents)}. Last 30 days: ${money(sub.last_30_days.dues_cents)} over ${count(sub.last_30_days.days_driven, "day")}.`
+            : `Your first ${sub.free_days} days are free, starting with your first trip.`}</Text>
+        </Card>
+      ) : null}
+      <EarningsRate trips={trips} />
       {trips.map((t) => (
         <Card key={t.id}>
           <Row style={{ justifyContent: "space-between" }}>

@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from getpass import getpass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import re
 import json
 import logging
 import os
@@ -21,9 +22,13 @@ ROOT=Path(__file__).resolve().parent
 PAGES = {
     "/": ("community.html", "text/html; charset=utf-8"),
     "/app": ("app.html", "text/html; charset=utf-8"),
+    "/costs": ("costs.html", "text/html; charset=utf-8"),
+    "/rates": ("rates.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/app-icon.svg": ("app-icon.svg", "image/svg+xml"),
 }
+# A family trip link: /t/<secret>. The page reads /public/trip/<secret>.
+TRIP_PAGE = ("trip.html", "text/html; charset=utf-8")
 
 class PilotHandler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args):
@@ -33,8 +38,9 @@ class PilotHandler(BaseHTTPRequestHandler):
         host=self.headers.get("Host","")
         return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None,f"http://{host}")
     def do_GET(self):
-        if self.path in PAGES and self._allowed():
-            name, content_type = PAGES[self.path]
+        page = PAGES.get(self.path) or (TRIP_PAGE if re.fullmatch(r"/t/[A-Za-z0-9_-]{22,64}", self.path) else None)
+        if page and self._allowed():
+            name, content_type = page
             data=(ROOT/"web"/name).read_text(encoding="utf-8")
             if name.endswith(".html"):
                 # Pages switch to signed-in mode; demo identities stay disabled.
@@ -42,7 +48,7 @@ class PilotHandler(BaseHTTPRequestHandler):
             data=data.encode()
             self.send_response(200)
             self.send_header("Content-Type",content_type)
-            self.send_header("Content-Security-Policy","default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.end_headers();self.wfile.write(data);return

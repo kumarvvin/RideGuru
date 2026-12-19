@@ -25,7 +25,8 @@ class ReturnTests(unittest.TestCase):
         return self.call(driver,"/invitations/"+inv["invitation_id"]+"/bid",dict(request_id=self.token(),driver_fare_cents=fare))
     def assign(self,r,driver="driver-a",rider="rider-a",fare=10000):
         inv=self.invite(driver,r["zone"],r["direction"])
-        offer=self.bid(driver,inv,fare)
+        # Fair fares (v5): an offer may not exceed the published cap over the suggested fare.
+        offer=self.bid(driver,inv,min(fare,inv["max_fare_cents"]))
         return self.call(rider,"/requests/"+r["id"]+"/accept",dict(offer_id=offer["offer_id"]))
     def anchor(self,zone="Galveston",airport="IAH"):
         return self.assign(self.create("rider-a","TO_AIRPORT",60,zone,airport))
@@ -100,7 +101,7 @@ class ReturnTests(unittest.TestCase):
     def test_invitation_expired_and_no_other_prices_seen(self):
         a=self.anchor();self.create("rider-b","FROM_AIRPORT",190)
         inv=self.invite("driver-b","Galveston","FROM_AIRPORT")
-        self.bid("driver-b",inv,99000)
+        self.bid("driver-b",inv,inv["max_fare_cents"])  # another driver's highest allowed price stays private
         self.assertEqual(self.plan(a)["recommended"]["projected_driver_payout_cents"],8500)
         self.now+=timedelta(minutes=11)
         self.assertEqual(self.plan(a)["decision"],"LEAVE_IF_NO_MATCH")

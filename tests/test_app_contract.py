@@ -31,6 +31,8 @@ DYNAMIC = {
     'path + "-consent"': "/requests/{id}/location-consent",
     'path + "-snapshot"': "/requests/{id}/location-snapshot",
     "path": "/requests/{id}/location",
+    # contactBox() sets msgPath = "/requests/" + r.id + "/messages".
+    "msgPath": "/requests/{id}/messages",
 }
 # In the contract for the native apps but not called by the web app yet.
 NOT_IN_WEB_APP = {("GET", "/auth/me")}
@@ -158,7 +160,14 @@ class ContractFile(unittest.TestCase):
             self.assertIn(name, CONTRACT["components"]["schemas"])
 
     def test_no_personal_data_fields(self):
-        text = json.dumps(CONTRACT).lower()
+        # One exception: phone-code sign-in takes a number, and the server accepts only
+        # fictional 555-0100..0199 test numbers (tests/test_phone_sign_in.py). Nowhere else.
+        contract = json.loads(json.dumps(CONTRACT))
+        start = contract["paths"].pop("/auth/phone/start")["post"]["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(start["properties"], {"phone": {"type": "string"}})
+        challenge = contract["components"]["schemas"].pop("PhoneChallenge")
+        self.assertEqual({k for k in challenge["properties"] if k.startswith("phone")}, {"phone_hint"})
+        text = json.dumps(contract).lower()
         for word in ("phone", "email", "address", "card_number", "ssn", "license_number"):
             self.assertNotIn('"' + word, text)
 

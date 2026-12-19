@@ -2,7 +2,7 @@
 // RideGuru rider and driver app (React Native + Expo). Synthetic test data only.
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Api, DEMO_IDENTITIES, roleOf, type Connection } from "./src/api/client";
 import { AppCtx, type Ctx } from "./src/app-context";
@@ -10,7 +10,8 @@ import { AccountScreen, defaultBaseUrl } from "./src/screens/Account";
 import { BookScreen } from "./src/screens/Book";
 import { EarningsScreen, RidesScreen, TodayScreen } from "./src/screens/Drive";
 import { TripsScreen } from "./src/screens/Trips";
-import { C } from "./src/ui";
+import { C, Text } from "./src/ui";
+import { tr } from "./src/i18n";
 
 const TABS = {
   rider: [["book", "Book"], ["trips", "Trips"], ["account", "Account"]],
@@ -82,7 +83,7 @@ export default function App() {
         <StatusBar style="light" />
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
           <Text accessibilityRole="header" style={{ color: C.white, fontSize: 22, fontWeight: "800" }}>
-            Ride<Text style={{ color: C.accent }}>Guru</Text>
+            {"Ride"}<Text style={{ color: C.accent }}>{"Guru"}</Text>
             {role === "driver" ? <Text style={{ color: "#cad3ea", fontSize: 14, fontWeight: "600" }}>  Driver</Text> : null}
           </Text>
           <Pressable accessibilityRole="button" accessibilityLabel={"Account: " + who} onPress={() => go("account")}
@@ -105,7 +106,7 @@ export default function App() {
         <SafeAreaView edges={["bottom"]} style={{ backgroundColor: C.white }}>
           <View accessibilityRole="tablist" style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: C.line }}>
             {tabs.map(([k, label]) => (
-              <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: current === k }} accessibilityLabel={label}
+              <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: current === k }} accessibilityLabel={tr(label)}
                 onPress={() => go(k)} style={{ flex: 1, minHeight: 56, alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ color: current === k ? C.ink : C.muted, fontWeight: current === k ? "800" : "600", fontSize: 15 }}>{label}</Text>
                 {current === k ? <View style={{ height: 3, width: 28, backgroundColor: C.accent, borderRadius: 2, marginTop: 4 }} /> : null}

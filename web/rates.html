@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RideGuru · How fares work</title>
+<style>
+:root { --ink: #131e38; --muted: #55607a; --line: #dce2ef; --bg: #f5f7fb; --accent: #ffca48; --ok: #1a6b43; --okbg: #e6f4ec;
+  --warn: #5c4a12; --warnbg: #fff6dc; --bad: #a12d2d; --badbg: #fdeaea; --radius: 16px; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+header { background: var(--ink); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+header b { font-size: 22px; } header b span { color: var(--accent); }
+header a { color: #fff; text-decoration: none; font-weight: 600; }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+h1 { margin: 4px 0 0; font-size: 28px; line-height: 1.2; } h2 { margin: 0 0 8px; font-size: 19px; }
+p { margin: 0; } .muted { color: var(--muted); } .small { font-size: 14px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 10px; }
+.big { font-size: 44px; font-weight: 800; line-height: 1; }
+.meter { height: 14px; border-radius: 7px; background: #e4eaf3; overflow: hidden; }
+.meter span { display: block; height: 100%; background: var(--ok); }
+.chip { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; }
+.FUNDED { background: var(--okbg); color: var(--ok); } .AT_RISK { background: var(--warnbg); color: var(--warn); }
+.UNDERFUNDED { background: var(--badbg); color: var(--bad); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.stat b { display: block; font-size: 22px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; } td.num, th.num { text-align: right; white-space: nowrap; }
+tfoot td { font-weight: 800; border-bottom: 0; }
+.note { background: var(--warnbg); color: var(--warn); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.card { overflow-x: auto; } @media (max-width: 480px) { table { font-size: 13px; } th, td { padding: 7px 3px; } }
+</style>
+</head>
+<body>
+<header><b>Ride<span>Guru</span></b><a href="/app">Open the app →</a></header>
+<main id="main" aria-live="polite">
+  <h1>How fares work</h1>
+  <p class="muted">Loading…</p>
+</main>
+<script>
+"use strict";
+const main = document.getElementById("main");
+const money = c => "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const NAMES = { SEDAN: "Sedan", COMFORT: "Comfort", XL: "XL", SUV: "SUV", PREMIUM: "Premium" };
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid instanceof Node ? kid : String(kid));
+  return n;
+}
+function table(head, rows) {
+  return h("table", {},
+    h("thead", {}, h("tr", {}, head.map(([t, num]) => h("th", { class: num ? "num" : null }, t)))),
+    h("tbody", {}, rows.map(r => h("tr", {}, r.map(([t, num]) => h("td", { class: num ? "num" : null }, t))))));
+}
+const day = iso => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+async function load() {
+  let d;
+  try {
+    const res = await fetch("/public/rates");
+    d = await res.json();
+    if (!res.ok) throw new Error(d.error);
+  } catch (e) {
+    main.replaceChildren(h("h1", {}, "How fares work"), h("p", { class: "note" }, "The rate card isn't available right now. Try again shortly."));
+    return;
+  }
+  const c = d.current, p = d.pass_through, s = d.driver_subscription, ex = d.example;
+  main.replaceChildren(
+    h("h1", {}, "How fares work"),
+    h("p", { class: "muted" }, "Every fare starts from this public rate card. Drivers keep the whole fare: RideGuru takes no commission. " +
+      "A driver may offer less, or up to " + c.driver_raise_cap_percent + "% more, and you choose which offer to take."),
+    h("p", { class: "note" }, c.note + " Rate card " + c.version + ", in effect since " + day(c.effective_from) + "."),
+    h("section", { class: "card" },
+      h("h2", {}, "Suggested fare"),
+      h("p", {}, "Base + per mile + per minute, never below the minimum. Each stop adds " + money(c.stop_cents) + "."),
+      table([["Car"], ["Base", true], ["Per mile", true], ["Per minute", true], ["Minimum", true], ["Seats · bags", true]],
+        Object.entries(c.vehicles).map(([k, v]) => [[NAMES[k] || k], [money(v.base_cents), true], [money(v.per_mile_cents), true],
+          [money(v.per_minute_cents), true], [money(v.minimum_cents), true], [v.seats + " · " + v.bags, true]])),
+      h("p", { class: "small muted", "data-example": ex.suggested_fare_cents }, "Example: " + ex.route + ", " + NAMES[ex.vehicle].toLowerCase() + ", " +
+        ex.miles + " mi, " + ex.minutes + " min, " + ex.when + ": " + money(ex.suggested_fare_cents) + ".")),
+    h("section", { class: "card" },
+      h("h2", {}, "Busy times"),
+      table([["When"], ["Hours"], ["Added", true]], c.peak.map(x => [[x.name], [x.when], ["+" + x.percent + "%", true]])),
+      h("p", { class: "small muted" }, "Never more than +" + c.peak_cap_percent + "%. No surge multipliers.")),
+    h("section", { class: "card" },
+      h("h2", {}, "Costs passed through at cost"),
+      h("p", {}, "Shown as their own lines on every offer and receipt, with no markup."),
+      table([["Cost"], ["Amount", true]], [
+        [["Trip insurance (test figure)"], [money(p.trip_insurance_cents), true]],
+        ...Object.entries(p.airport_fee_cents).map(([a, cents]) => [[a + " airport fee (placeholder)"], [money(cents), true]]),
+        [["Card processing"], [p.card_processing, true]]])),
+    h("section", { class: "card" },
+      h("h2", {}, "What drivers pay"),
+      h("p", {}, "A flat subscription instead of a cut: " + money(s.per_trip_cents) + " per completed trip, at most " + money(s.daily_cap_cents) +
+        " a day, nothing on days without trips. The first " + s.free_days + " days are free."),
+      h("a", { href: "/costs" }, "See what the dues pay for →")),
+    h("section", { class: "card" },
+      h("h2", {}, "Changes"),
+      h("p", {}, d.policy + " New rate cards are listed here before they take effect."),
+      d.upcoming.length ? table([["Coming"], ["From", true]], d.upcoming.map(u => [[u.version], [day(u.effective_from), true]])) : h("p", { class: "small muted" }, "No changes scheduled."),
+      table([["Rate card"], ["In effect from", true]], d.history.map(x => [[x.version], [day(x.effective_from), true]]))));
+}
+load();
+</script>
+</body>
+</html>

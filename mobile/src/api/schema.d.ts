@@ -72,6 +72,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/phone/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for a sign-in code for a test phone number (sandbox shows the code) */
+        post: operations["postAuthPhoneStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/phone/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in (or create an account) with the code */
+        post: operations["postAuthPhoneVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/register": {
         parameters: {
             query?: never;
@@ -101,6 +135,58 @@ export interface paths {
         put?: never;
         /** Go online or offline */
         post: operations["postAvailability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empty-legs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Flash discounts: drivers heading home empty from an airport */
+        get: operations["getEmptyLegs"];
+        put?: never;
+        /** List your empty trip home at a discount, right after an airport drop-off */
+        post: operations["postEmptyLegs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empty-legs/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your recent flash listings */
+        get: operations["getEmptyLegsMine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empty-legs/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End your flash listing */
+        post: operations["postEmptyLegsByIdEnd"];
         delete?: never;
         options?: never;
         head?: never;
@@ -209,6 +295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invitations/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take back your open offer before the rider accepts */
+        post: operations["postInvitationsByIdWithdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/itineraries": {
         parameters: {
             query?: never;
@@ -289,6 +392,23 @@ export interface paths {
         put?: never;
         /** Confirm a rider's changed pickup time */
         post: operations["postRequestsByIdAckPickup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get a masked test number to call the other person (sandbox) */
+        post: operations["postRequestsByIdCall"];
         delete?: never;
         options?: never;
         head?: never;
@@ -458,7 +578,8 @@ export interface paths {
         /** The other person's latest shared point, if any */
         get: operations["getRequestsByIdLocation"];
         put?: never;
-        post?: never;
+        /** Send a live position after opting in (at most once a second) */
+        post: operations["postRequestsByIdLocation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -474,7 +595,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop sharing */
+        /** Opt in to live sharing (true) or stop sharing (false) */
         post: operations["postRequestsByIdLocationConsent"];
         delete?: never;
         options?: never;
@@ -499,6 +620,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages and test calls between the rider and driver of a trip */
+        get: operations["getRequestsByIdMessages"];
+        put?: never;
+        /** Send a short message (numbers and emails are hidden) */
+        post: operations["postRequestsByIdMessages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/offers": {
         parameters: {
             query?: never;
@@ -510,6 +649,23 @@ export interface paths {
         get: operations["getRequestsByIdOffers"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/pickup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move the pickup time (an assigned driver must confirm it) */
+        post: operations["postRequestsByIdPickup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -561,6 +717,75 @@ export interface paths {
         put?: never;
         /** Ask drivers again now when no one has offered yet */
         post: operations["postRequestsByIdSearchAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a family trip link is active */
+        get: operations["getRequestsByIdShare"];
+        put?: never;
+        /** Create a trip link for family (replaces any earlier link) */
+        post: operations["postRequestsByIdShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/share-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say yes or no to a proposed shared trip */
+        post: operations["postRequestsByIdShareAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/share-ride": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share this ride: 0 (nonstop), 1 or 2 stops, and what happens with no match */
+        post: operations["postRequestsByIdShareRide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/share-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the trip link */
+        post: operations["postRequestsByIdShareStop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -653,6 +878,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shared-trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shared trips this driver can take (fixed price) */
+        get: operations["getSharedTrips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared-trips/{id}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a shared trip: every ride in it is assigned to you */
+        post: operations["postSharedTripsByIdTake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The driver's subscription: per-trip fee capped daily, first 30 days free */
+        get: operations["getSubscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trip-history": {
         parameters: {
             query?: never;
@@ -702,11 +978,21 @@ export interface components {
             total_cents: number;
             commission_cents?: number;
             operating_fee_cents?: number;
+            insurance_cents?: number;
             external_fee_cents?: number;
             estimated_processing_cents?: number;
             tax_cents?: number;
             policy_version?: string;
             synthetic?: boolean;
+            suggested_fare_cents?: number;
+            driver_raise_cents?: number;
+            shared?: boolean;
+            riders?: number;
+            discount_percent?: number;
+            rate_card_version?: string;
+            fare_policy_version?: string;
+            flash_discount_percent?: number;
+            regular_total_cents?: number;
         } & {
             [key: string]: unknown;
         };
@@ -776,6 +1062,211 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        SubscriptionDay: {
+            date: string;
+            trips: number;
+            free: boolean;
+            dues_cents: number;
+        } & {
+            [key: string]: unknown;
+        };
+        Subscription: {
+            per_trip_cents: number;
+            daily_cap_cents: number;
+            free_days: number;
+            member_since: string | null;
+            free_until: string | null;
+            today: components["schemas"]["SubscriptionDay"];
+            last_30_days: {
+                trips: number;
+                days_driven: number;
+                dues_cents: number;
+            } & {
+                [key: string]: unknown;
+            };
+            recent_days: components["schemas"]["SubscriptionDay"][];
+            total_dues_cents: number;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        Sharing: {
+            max_stops: number;
+            /** @enum {string} */
+            if_no_match: "RIDE_ALONE" | "CANCEL";
+            /** @enum {string} */
+            status: "LOOKING" | "PROPOSED" | "MATCHED" | "ASSIGNED" | "NO_MATCH" | "NO_ANSWER";
+            /** Format: uuid */
+            group_id?: string;
+            riders?: number;
+            your_fare_cents?: number;
+            solo_fare_cents?: number;
+            discount_percent?: number;
+            extra_minutes_max?: number;
+            you_said_yes?: boolean;
+            group_status?: string;
+            /** Format: date-time */
+            answer_by?: string;
+            pickup_order?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        SharedTrip: {
+            /** Format: uuid */
+            shared_trip_id: string;
+            riders: number;
+            direction: string;
+            from_area: string;
+            to_area: string;
+            /** Format: date-time */
+            pickup_window_start: string;
+            /** Format: date-time */
+            pickup_window_end: string;
+            seats: number;
+            bags: number;
+            /** @enum {string} */
+            vehicle: "SEDAN" | "XL" | "SUV";
+            stops: number;
+            extra_minutes: number;
+            driver_total_cents: number;
+            solo_fare_cents: number;
+            airport?: string | null;
+            distance_miles10?: number;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        FlashListing: {
+            /** Format: uuid */
+            listing_id: string;
+            airport: string;
+            zone: string;
+            discount_percent: number;
+            /** Format: date-time */
+            until: string;
+            /** Format: date-time */
+            earliest_pickup_at: string;
+            regular_total_cents: number;
+            flash_total_cents: number;
+            /** @enum {string} */
+            vehicle?: "SEDAN" | "XL" | "SUV";
+            max_seats?: number;
+            max_bags?: number;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        MyFlashListing: {
+            /** Format: uuid */
+            listing_id: string;
+            airport: string;
+            zone: string;
+            discount_percent: number;
+            /** Format: date-time */
+            until: string;
+            /** @enum {string} */
+            status: "OPEN" | "TAKEN" | "ENDED" | "EXPIRED";
+            offers_sent: number;
+            paused?: boolean;
+            /** Format: date-time */
+            earliest_pickup_at?: string;
+            /** Format: uuid */
+            taken_ride_id?: string;
+            driver_fare_cents?: number;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        TripLink: {
+            token: string;
+            path: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @enum {string} */
+            ends: "AT_DROP_OFF";
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        TripLinkStatus: {
+            active: boolean;
+            expires_at: string | null;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        TripMessage: {
+            id: string;
+            /** @enum {string} */
+            from: "RIDER" | "DRIVER";
+            /** @enum {string} */
+            kind: "TEXT" | "CALL";
+            text: string;
+            /** Format: date-time */
+            at: string;
+            mine: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        TripMessages: {
+            messages: components["schemas"]["TripMessage"][];
+            can_send: boolean;
+            masked?: boolean;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        MaskedCall: {
+            proxy_number: string;
+            display_number: string;
+            /** Format: date-time */
+            valid_until: string;
+            /** @enum {string} */
+            delivery: "SANDBOX";
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        PhoneChallenge: {
+            challenge_id: string;
+            phone_hint: string;
+            /** Format: date-time */
+            expires_at: string;
+            new_account: boolean;
+            /** @enum {string} */
+            delivery: "SANDBOX";
+            sandbox_code: string;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        SharedPoint: {
+            lat: number;
+            lon: number;
+            accuracy_m: number;
+            /** Format: date-time */
+            observed_at: string;
+            /** @enum {string} */
+            source: "SIMULATOR" | "DEVICE_TEST";
+        } & {
+            [key: string]: unknown;
+        };
+        LocationView: {
+            sharing: boolean;
+            sharing_remaining_ms: number;
+            fresh_for_ms: number;
+            device_enabled: boolean;
+            /** @enum {string} */
+            peer_status: "FRESH" | "STALE_OR_NOT_YET_SHARED" | "NOT_SHARED";
+            peer_age_seconds: number | null;
+            peer_location: components["schemas"]["SharedPoint"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         Ride: {
             /** Format: uuid */
             id: string;
@@ -818,6 +1309,7 @@ export interface components {
             next_search_at?: string;
             search_again_available?: boolean;
             flight_advisory?: components["schemas"]["FlightAdvisory"];
+            sharing?: components["schemas"]["Sharing"];
             /** Format: date-time */
             completed_at?: string;
             cancellation_fee_status?: string;
@@ -843,6 +1335,12 @@ export interface components {
             destination_zone?: string;
             distance_miles10?: number;
             duration_min?: number;
+            approach?: {
+                from_area: string;
+                miles10: number;
+            } & {
+                [key: string]: unknown;
+            };
             child_seats?: number;
             wheelchair_accessible?: boolean;
             stops?: {
@@ -864,6 +1362,9 @@ export interface components {
             } & {
                 [key: string]: unknown;
             };
+            suggested_fare_cents?: number;
+            max_fare_cents?: number;
+            fare_steps_cents?: number[];
         } & {
             [key: string]: unknown;
         };
@@ -1036,6 +1537,79 @@ export interface operations {
             };
         };
     };
+    postAuthPhoneStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    phone: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneChallenge"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postAuthPhoneVerify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    challenge_id: string;
+                    code: string;
+                    /** @enum {string} */
+                    role: "passenger" | "driver";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postAuthRegister: {
         parameters: {
             query?: never;
@@ -1132,6 +1706,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Availability"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getEmptyLegs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlashListing"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postEmptyLegs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** Format: uuid */
+                    anchor_id: string;
+                    zone: string;
+                    /** @enum {integer} */
+                    discount_percent: 10 | 20 | 30;
+                    /** @enum {integer} */
+                    wait_min: 30 | 45 | 60;
+                    /** @constant */
+                    at_airport: true;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFlashListing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getEmptyLegsMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFlashListing"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postEmptyLegsByIdEnd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFlashListing"];
                 };
             };
             /** @description Error */
@@ -1345,6 +2060,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postInvitationsByIdWithdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
                 };
             };
             /** @description Error */
@@ -1581,6 +2334,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ride"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaskedCall"];
                 };
             };
             /** @description Error */
@@ -2004,6 +2795,51 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["LocationView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lat: number;
+                    lon: number;
+                    accuracy_m: number;
+                    /** Format: date-time */
+                    observed_at: string;
+                    /** @enum {string} */
+                    source: "SIMULATOR" | "DEVICE_TEST";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": Record<string, never>;
                 };
             };
@@ -2030,8 +2866,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @constant */
-                    share: false;
+                    share: boolean;
                 } & {
                     [key: string]: unknown;
                 };
@@ -2106,6 +2941,76 @@ export interface operations {
             };
         };
     };
+    getRequestsByIdMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMessages"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMessages"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getRequestsByIdOffers: {
         parameters: {
             query?: never;
@@ -2124,6 +3029,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Offer"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdPickup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                    /** Format: date-time */
+                    observed_at: string;
+                    /** Format: date-time */
+                    ready_at: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
                 };
             };
             /** @description Error */
@@ -2240,6 +3191,196 @@ export interface operations {
                     expected_version: number;
                 } & {
                     [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getRequestsByIdShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripLinkStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdShareAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** Format: uuid */
+                    group_id: string;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdShareRide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {integer} */
+                    max_stops: 0 | 1 | 2;
+                    /** @enum {string} */
+                    if_no_match: "RIDE_ALONE" | "CANCEL";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdShareStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
                 };
             };
         };
@@ -2484,6 +3625,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSharedTrips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTrip"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postSharedTripsByIdTake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
                 };
             };
             /** @description Error */

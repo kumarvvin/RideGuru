@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "mobile" / "src" / "data" / "app-data.json"
 BLOCKS = {"routes": "routes-data", "capacity": "capacity-data", "help": "help-data",
-          "places": "places-data", "cityRoutes": "city-routes-data", "points": "points-data"}
+          "places": "places-data", "cityRoutes": "city-routes-data", "points": "points-data",
+          "es": "es-data"}
 
 
 def build():

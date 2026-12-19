@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Book an airport or city ride, one way or round trip, in one request (POST /itineraries).
 import React, { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View, Linking } from "react-native";
 import { useApp } from "../app-context";
 import {
   AIRPORT_NAMES, DATA, STOP_NAMES, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, cityAreas, clock, count, estimate,
   maxBags, maxSeats, miles, placesIn, when,
 } from "../format";
-import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper } from "../ui";
+import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper, Text } from "../ui";
+import { locale } from "../i18n";
+import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
+import { FlashBanner } from "./Flash";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -19,7 +22,7 @@ export function TimePicker({ label, value, onChange, days = 7 }: { label: string
   today.setHours(0, 0, 0, 0);
   const options: [string, string][] = Array.from({ length: days }, (_, i) => {
     const d = new Date(today.getTime() + i * DAY_MS);
-    const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString([], { weekday: "short", day: "numeric" });
+    const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString(locale(), { weekday: "short", day: "numeric" });
     return [String(i), name];
   });
   const dayIndex = Math.max(0, Math.round((new Date(value).setHours(0, 0, 0, 0) - today.getTime()) / DAY_MS));
@@ -63,6 +66,7 @@ export function BookScreen() {
   const [fromPoint, setFromPoint] = useState<string | null>(null);
   const [toPoint, setToPoint] = useState<string | null>(null);
   const [pickup, setPickup] = useState(() => roundUp(120));
+  const [now, setNow] = useState(true);
   const [round, setRound] = useState(false);
   const [back, setBack] = useState(() => roundUp(8 * 60));
   const [vehicle, setVehicle] = useState("SEDAN");
@@ -71,6 +75,8 @@ export function BookScreen() {
   const [child, setChild] = useState(0);
   const [wheelchair, setWheelchair] = useState(false);
   const [stops, setStops] = useState<Stop[]>([]);
+  const [share, setShare] = useState<ShareStops>(0);
+  const [fallback, setFallback] = useState<Fallback>("RIDE_ALONE");
   const [extras, setExtras] = useState(false);
 
   const airportAreas = Object.keys(DATA.routes[airport] ?? {});
@@ -83,19 +89,23 @@ export function BookScreen() {
   const destination = toPlaces.find((p) => p.id === toPoint)?.id ?? toPlaces[0]?.id;
   const vehicles = pilot ? Object.keys(DATA.capacity) : ["SEDAN"];
 
+  // Ride now (PAX-11): city rides only; pickup in about ten minutes.
+  const rideNow = service === "city" && now;
+  const pickupAt = () => (rideNow ? new Date(Math.ceil((Date.now() + 10 * 60000) / 60000) * 60000) : pickup);
   const problem = useMemo(() => {
     if (!est) return "That route isn't served yet. Choose another area.";
-    if (pickup.getTime() <= Date.now()) return "Choose a pickup time in the future.";
-    if (round && back.getTime() < pickup.getTime() + est[1] * 60000) return `The return must start after the first ride ends (about ${est[1]} min).`;
+    if (!rideNow && pickup.getTime() <= Date.now()) return "Choose a pickup time in the future.";
+    if (round && back.getTime() < pickupAt().getTime() + est[1] * 60000) return `The return must start after the first ride ends (about ${est[1]} min).`;
     if (round && back.getTime() > Date.now() + 30 * DAY_MS) return "Choose a return within 30 days.";
     if (bags > maxBags(vehicle, seats)) return `A ${VEHICLE_NAMES[vehicle]} fits ${maxBags(vehicle, seats)} bags with ${count(seats, "rider")}.`;
     if (wheelchair && !WHEELCHAIR_VEHICLES.includes(vehicle)) return "Wheelchair-accessible rides need an XL or SUV.";
     return null;
-  }, [est, pickup, round, back, bags, vehicle, seats, wheelchair]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [est, pickup, round, back, bags, vehicle, seats, wheelchair, rideNow]);
 
   async function submit() {
     const command: Record<string, unknown> = {
-      origin_id: origin, destination_id: destination, pickup_at: pickup.toISOString(),
+      origin_id: origin, destination_id: destination, pickup_at: pickupAt().toISOString(),
       return_at: round ? back.toISOString() : null, vehicle, seats, bags,
     };
     if (pilot && (child || wheelchair || stops.length)) {
@@ -104,9 +114,16 @@ export function BookScreen() {
     // Same details, same key: a retry after a lost answer can't book twice.
     const action = "itinerary:" + JSON.stringify(command);
     try {
-      await api.post("/itineraries", { request_id: api.keyFor(action), ...command });
+      const booked = await api.post<{ ride_ids: string[] }>("/itineraries", { request_id: api.keyFor(action), ...command });
       api.forget(action);
-      toast(round ? "Both rides requested. Offers will appear in Trips." : "Ride requested. Offers will appear in Trips.");
+      const sharing = !pilot && share > 0 && !child && !wheelchair && !stops.length;
+      if (sharing) {
+        for (const rid of booked.ride_ids) {
+          await api.post("/requests/{id}/share-ride", { max_stops: share, if_no_match: fallback }, { id: rid, action: `share-ride:${rid}:${share}` });
+        }
+      }
+      toast((round ? "Both rides requested. Offers will appear in Trips." : "Ride requested. Offers will appear in Trips.") +
+        (sharing ? " We're also looking for a rider to share with." : ""));
       setTab("trips");
     } catch (e) {
       const err = e as Error & { status?: number };
@@ -123,6 +140,8 @@ export function BookScreen() {
     <View style={{ gap: 16 }}>
       <H1>Book a ride</H1>
       <Segmented label="Service" value={service} onChange={setService} options={[["airport", "Airport"], ["city", "City ride"]]} />
+      {service === "airport" ? <FlashBanner chosen={(l) => toAirport === "from" && airport === l.airport && area === l.zone}
+        onUse={(l) => { setToAirport("from"); setAirport(l.airport); setArea(l.zone); setRound(false); setFromPoint(null); setToPoint(null); setPickup(new Date(l.earliest_pickup_at)); }} /> : null}
       <Card>
         {service === "airport" ? (
           <>
@@ -150,7 +169,12 @@ export function BookScreen() {
       </Card>
 
       <Card>
-        <TimePicker label="Pickup" value={pickup} onChange={setPickup} />
+        {service === "city" ? (
+          <Segmented label="When" value={now ? "now" : "later"} onChange={(v) => setNow(v === "now")}
+            options={[["now", "Now"], ["later", "Schedule"]]} />
+        ) : null}
+        {rideNow ? <Muted>Pickup in about 10 minutes. Nearby drivers are invited right away.</Muted>
+          : <TimePicker label="Pickup" value={pickup} onChange={setPickup} />}
         <Segmented label="Trip type" value={round ? "round" : "one"} onChange={(v) => setRound(v === "round")}
           options={[["one", "One way"], ["round", "Round trip"]]} />
         {round ? <TimePicker label="Return pickup" value={back} onChange={setBack} days={30} /> : null}
@@ -194,9 +218,11 @@ export function BookScreen() {
         ) : null}
       </Card>
 
+      {pilot ? null : <Card><ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={!!(child || wheelchair || stops.length)} /></Card>}
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
-      <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : "Request offers"} onPress={submit} disabled={!!problem} />
+      <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
+      <Button kind="ghost" label="How fares work" onPress={() => Linking.openURL((conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "") + "/rates")} />
     </View>
   );
 }

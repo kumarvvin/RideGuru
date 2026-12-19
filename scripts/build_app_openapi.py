@@ -62,8 +62,10 @@ STOP = obj({"kind": enum("FOOD", "GROCERY", "RESTROOM"), "minutes": {"type": "in
 COMPONENTS = {
     "Error": obj({"error": S}),
     "Pricing": obj({"driver_fare_cents": CENTS, "driver_payout_cents": CENTS, "total_cents": CENTS},
-                   {"commission_cents": CENTS, "operating_fee_cents": CENTS, "external_fee_cents": CENTS,
-                    "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL}),
+                   {"commission_cents": CENTS, "operating_fee_cents": CENTS, "insurance_cents": CENTS, "external_fee_cents": CENTS,
+                    "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL,
+                    "suggested_fare_cents": CENTS, "driver_raise_cents": INT, "shared": BOOL, "riders": INT, "discount_percent": INT, "rate_card_version": S, "fare_policy_version": S,
+                    "flash_discount_percent": INT, "regular_total_cents": CENTS}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
     "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
     "Experience": obj(optional={
@@ -79,6 +81,40 @@ COMPONENTS = {
                       {"airport": S, "direction": S, "generation": INT, "review_required": BOOL, "reason": nullable(S),
                        "summary": nullable(ref("FlightAdvisory"))}),
     "Feedback": obj({"ride_id": UUID, "rating": INT, "tags": array(S)}, {"id": UUID, "author_role": S, "created_at": TIME}),
+    "SubscriptionDay": obj({"date": S, "trips": INT, "free": BOOL, "dues_cents": CENTS}),
+    "Subscription": obj({"per_trip_cents": CENTS, "daily_cap_cents": CENTS, "free_days": INT,
+                         "member_since": nullable(S), "free_until": nullable(S), "today": ref("SubscriptionDay"),
+                         "last_30_days": obj({"trips": INT, "days_driven": INT, "dues_cents": CENTS}),
+                         "recent_days": array(ref("SubscriptionDay")), "total_dues_cents": CENTS},
+                        {"policy_version": S, "synthetic": BOOL}),
+    "Sharing": obj({"max_stops": INT, "if_no_match": enum("RIDE_ALONE", "CANCEL"),
+                    "status": enum("LOOKING", "PROPOSED", "MATCHED", "ASSIGNED", "NO_MATCH", "NO_ANSWER")},
+                   {"group_id": UUID, "riders": INT, "your_fare_cents": CENTS, "solo_fare_cents": CENTS, "discount_percent": INT,
+                    "extra_minutes_max": INT, "you_said_yes": BOOL, "group_status": S, "answer_by": TIME, "pickup_order": INT}),
+    "SharedTrip": obj({"shared_trip_id": UUID, "riders": INT, "direction": S, "from_area": S, "to_area": S,
+                       "pickup_window_start": TIME, "pickup_window_end": TIME, "seats": INT, "bags": INT, "vehicle": VEHICLE,
+                       "stops": INT, "extra_minutes": INT, "driver_total_cents": CENTS, "solo_fare_cents": CENTS},
+                      {"airport": nullable(S), "distance_miles10": INT, "policy_version": S}),
+    "FlashListing": obj({"listing_id": UUID, "airport": S, "zone": S, "discount_percent": INT, "until": TIME,
+                         "earliest_pickup_at": TIME, "regular_total_cents": CENTS, "flash_total_cents": CENTS},
+                        {"vehicle": VEHICLE, "max_seats": INT, "max_bags": INT, "policy_version": S}),
+    "MyFlashListing": obj({"listing_id": UUID, "airport": S, "zone": S, "discount_percent": INT, "until": TIME,
+                           "status": enum("OPEN", "TAKEN", "ENDED", "EXPIRED"), "offers_sent": INT},
+                          {"paused": BOOL, "earliest_pickup_at": TIME, "taken_ride_id": UUID, "driver_fare_cents": CENTS,
+                           "policy_version": S}),
+    "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
+    "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
+    "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),
+    "TripMessages": obj({"messages": array(ref("TripMessage")), "can_send": BOOL}, {"masked": BOOL, "policy_version": S, "synthetic": BOOL}),
+    "MaskedCall": obj({"proxy_number": S, "display_number": S, "valid_until": TIME, "delivery": enum("SANDBOX")},
+                      {"policy_version": S, "synthetic": BOOL}),
+    "PhoneChallenge": obj({"challenge_id": S, "phone_hint": S, "expires_at": TIME, "new_account": BOOL,
+                           "delivery": enum("SANDBOX"), "sandbox_code": S}, {"policy_version": S, "synthetic": BOOL}),
+    "SharedPoint": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "accuracy_m": {"type": "number"},
+                        "observed_at": TIME, "source": enum("SIMULATOR", "DEVICE_TEST")}),
+    "LocationView": obj({"sharing": BOOL, "sharing_remaining_ms": INT, "fresh_for_ms": INT, "device_enabled": BOOL,
+                         "peer_status": enum("FRESH", "STALE_OR_NOT_YET_SHARED", "NOT_SHARED"),
+                         "peer_age_seconds": nullable(INT), "peer_location": nullable(ref("SharedPoint"))}),
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
@@ -89,14 +125,16 @@ COMPONENTS = {
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "schedule_conflicts": array({"type": "object"}), "connection_plan": {"type": "object"},
          "trip_points": {"type": "object"}, "next_search_at": TIME, "search_again_available": BOOL,
-         "flight_advisory": ref("FlightAdvisory"), "completed_at": TIME, "cancellation_fee_status": S}),
+         "flight_advisory": ref("FlightAdvisory"), "sharing": ref("Sharing"), "completed_at": TIME, "cancellation_fee_status": S}),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
         {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+         "approach": obj({"from_area": S, "miles10": INT}),
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
-         "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME})}),
+         "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
+         "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS)}),
     "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
@@ -119,6 +157,10 @@ OPS = [
      obj({"username": S, "password": S, "role": enum("passenger", "driver")}, extra=False), ref("Account")),
     ("POST", "/auth/login", RD, PILOT, "Sign in and get a bearer token",
      obj({"username": S, "password": S}, extra=False), ref("Session")),
+    ("POST", "/auth/phone/start", RD, PILOT, "Ask for a sign-in code for a test phone number (sandbox shows the code)",
+     obj({"phone": S}, extra=False), ref("PhoneChallenge")),
+    ("POST", "/auth/phone/verify", RD, PILOT, "Sign in (or create an account) with the code",
+     obj({"challenge_id": S, "code": S, "role": enum("passenger", "driver")}, extra=False), ref("Session")),
     ("GET", "/auth/me", RD, PILOT, "The signed-in account", None, ref("Account")),
     ("POST", "/auth/logout", RD, PILOT, "End this session", obj(), ANY),
 
@@ -137,6 +179,27 @@ OPS = [
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    # Shared rides (quick demo; signed-in mode refuses opting in until per-rider payment holds exist)
+    ("POST", "/requests/{id}/share-ride", R, BOTH, "Share this ride: 0 (nonstop), 1 or 2 stops, and what happens with no match",
+     obj({"request_id": KEY, "max_stops": {"type": "integer", "enum": [0, 1, 2]}, "if_no_match": enum("RIDE_ALONE", "CANCEL")}, extra=False), RIDE),
+    ("POST", "/requests/{id}/share-answer", R, BOTH, "Say yes or no to a proposed shared trip",
+     obj({"request_id": KEY, "group_id": UUID, "accept": BOOL}, extra=False), RIDE),
+    # Flash discounts on empty trips home from the airport (MATCH-05)
+    ("GET", "/empty-legs", RD, BOTH, "Flash discounts: drivers heading home empty from an airport", None, array(ref("FlashListing"))),
+    ("POST", "/empty-legs", D, BOTH, "List your empty trip home at a discount, right after an airport drop-off",
+     obj({"request_id": KEY, "anchor_id": UUID, "zone": S, "discount_percent": {"type": "integer", "enum": [10, 20, 30]},
+          "wait_min": {"type": "integer", "enum": [30, 45, 60]}, "at_airport": {"const": True}}, extra=False), ref("MyFlashListing")),
+    ("GET", "/empty-legs/mine", D, BOTH, "Your recent flash listings", None, array(ref("MyFlashListing"))),
+    ("POST", "/empty-legs/{id}/end", D, BOTH, "End your flash listing", obj({"request_id": KEY}, extra=False), ref("MyFlashListing")),
+    ("GET", "/shared-trips", D, BOTH, "Shared trips this driver can take (fixed price)", None, array(ref("SharedTrip"))),
+    ("POST", "/shared-trips/{id}/take", D, BOTH, "Take a shared trip: every ride in it is assigned to you",
+     obj({"request_id": KEY}, extra=False), ANY),
+    ("GET", "/requests/{id}/share", R, BOTH, "Whether a family trip link is active", None, ref("TripLinkStatus")),
+    ("POST", "/requests/{id}/share", R, BOTH, "Create a trip link for family (replaces any earlier link)",
+     obj({"request_id": KEY}, extra=False), ref("TripLink")),
+    ("POST", "/requests/{id}/share-stop", R, BOTH, "Stop the trip link", obj({"request_id": KEY}, extra=False), ANY),
+    ("POST", "/requests/{id}/pickup", R, BOTH, "Move the pickup time (an assigned driver must confirm it)",
+     obj({"request_id": KEY, "expected_version": VERSION, "observed_at": TIME, "ready_at": TIME}), RIDE),
     ("POST", "/requests/{id}/issue-pin", R, BOTH, "Confirm the car matches and show the 6-digit start PIN",
      obj({"request_id": KEY, "expected_version": VERSION, "identity_matched": {"const": True}}), ANY),
 
@@ -158,12 +221,24 @@ OPS = [
     ("POST", "/requests/{id}/safety-report", RD, BOTH, "Report a safety concern",
      obj({"request_id": KEY, "category": S}), ANY),
 
-    # Shared: consented one-shot location during a trip (signed-in mode)
-    ("GET", "/requests/{id}/location", RD, PILOT, "The other person's latest shared point, if any", None, ANY),
+    # Shared: masked contact during a trip (sandbox: no SMS or calls are placed)
+    ("GET", "/requests/{id}/messages", RD, BOTH, "Messages and test calls between the rider and driver of a trip", None, ref("TripMessages")),
+    ("POST", "/requests/{id}/messages", RD, BOTH, "Send a short message (numbers and emails are hidden)",
+     obj({"request_id": KEY, "text": S}, extra=False), ref("TripMessages")),
+    ("POST", "/requests/{id}/call", RD, BOTH, "Get a masked test number to call the other person (sandbox)",
+     obj({"request_id": KEY}, extra=False), ref("MaskedCall")),
+
+    # Shared: consented location during a trip (signed-in mode). Riders share single
+    # points; drivers can opt in to live updates while the app is open.
+    ("GET", "/requests/{id}/location", RD, PILOT, "The other person's latest shared point, if any", None, ref("LocationView")),
     ("POST", "/requests/{id}/location-snapshot", RD, PILOT, "Share one point for up to 30 seconds",
      obj({"expected_version": VERSION, "share": {"const": True}, "lat": {"type": "number"}, "lon": {"type": "number"},
           "accuracy_m": {"type": "number"}, "observed_at": TIME, "source": S}), ANY),
-    ("POST", "/requests/{id}/location-consent", RD, PILOT, "Stop sharing", obj({"share": {"const": False}}), ANY),
+    ("POST", "/requests/{id}/location-consent", RD, PILOT, "Opt in to live sharing (true) or stop sharing (false)",
+     obj({"share": BOOL}), ANY),
+    ("POST", "/requests/{id}/location", RD, PILOT, "Send a live position after opting in (at most once a second)",
+     obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "accuracy_m": {"type": "number"},
+          "observed_at": TIME, "source": enum("SIMULATOR", "DEVICE_TEST")}), ANY),
 
     # Driver: going online, invitations and offers
     ("GET", "/availability", D, BOTH, "Whether the driver is taking rides", None, ref("Availability")),
@@ -173,6 +248,8 @@ OPS = [
     ("GET", "/invitations", D, BOTH, "Rides the driver may offer on", None, array(ref("Invitation"))),
     ("POST", "/invitations/{id}/bid", D, BOTH, "Send a private fare offer",
      obj({"request_id": KEY, "driver_fare_cents": CENTS}), ref("Offer")),
+    ("POST", "/invitations/{id}/withdraw", D, BOTH, "Take back your open offer before the rider accepts",
+     obj({"request_id": KEY}, extra=False), ref("Offer")),
     ("POST", "/invitations/{id}/replacement", D, BOTH, "Take over a released ride at the posted fare",
      obj({"request_id": KEY, "expected_version": VERSION, "driver_fare_cents": CENTS}), ANY),
 
@@ -205,6 +282,7 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
 
     # Driver: onboarding and money (signed-in mode)
+    ("GET", "/subscription", D, BOTH, "The driver's subscription: per-trip fee capped daily, first 30 days free", None, ref("Subscription")),
     ("GET", "/onboarding", D, PILOT, "The driver's application", None, ANY),
     ("POST", "/onboarding", D, PILOT, "Submit test documents and vehicle details",
      obj({"request_id": KEY, "fixture": enum("VALID_TEST_DOCUMENTS"), "vehicle": VEHICLE,
@@ -219,10 +297,10 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/auth/register"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
+CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
            ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
-           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/onboarding")}
-PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login")}
+           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
+PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
 
 def build():

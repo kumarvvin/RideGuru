@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
-import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row } from "../ui";
+import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, money, niceName, routeText, when } from "../format";
+import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
+import { TripTracker } from "./Tracking";
+import { ContactBox } from "./Contact";
+import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
+import { FlashChips } from "./Flash";
+import { SharingBlock } from "./Sharing";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -37,7 +42,8 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
       <Needs r={r} />
       {r.status === "RECOVERY_PENDING" ? <Banner kind="warn">Your driver had to cancel. We're finding a replacement at the same price.</Banner> : null}
       <FlightBox r={r} plan={plan} />
-      {offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
+      <SharingBlock r={r} />
+      {r.sharing?.status === "MATCHED" ? null : offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
         <>
           <Empty>{r.dispatch_status === "SUPPORT_REQUIRED" ? "No driver has answered yet. Support has been alerted and will keep looking."
             : r.search_again_available ? `No offers yet. We'll ask drivers again${r.next_search_at ? " around " + clock(r.next_search_at) : " soon"}.`
@@ -60,12 +66,15 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
                 <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
               </Row>
               {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <FlashChips pricing={o.pricing} />
+              <Muted small>{feeLine(o.pricing)}</Muted>
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
             </Card>
           ))}
         </>
       )}
+      <RescheduleBox r={r} />
       <Button kind="danger" label="Cancel request" onPress={act(() => api.post("/requests/{id}/cancel",
         { expected_version: r.version }, { id: r.id, action: "cancel:" + r.id }), "Request cancelled.")} />
     </Card>
@@ -117,9 +126,14 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
         {ident ? <Chip>{VEHICLE_NAMES[ident.vehicle_class] ?? ident.vehicle_class} · plate {ident.sample_plate}</Chip> : null}
         {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
       </Row>
+      <TripTracker r={r} driver={false} />
+      {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
       <Needs r={r} />
       <FlightBox r={r} plan={plan} />
+      {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
+      <RescheduleBox r={r} />
+      <ShareTripBox r={r} />
       <HelpButton r={r} />
     </Card>
   );
@@ -164,6 +178,9 @@ export function TripsScreen() {
               {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}
               <HelpButton r={r} compact />
             </Row>
+          ) : null}
+          {r.status === "COMPLETED" ? (
+            <ReceiptButton r={r} />
           ) : null}
         </Card>
       ))}

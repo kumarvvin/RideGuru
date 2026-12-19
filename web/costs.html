@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RideGuru · Where the money goes</title>
+<style>
+:root { --ink: #131e38; --muted: #55607a; --line: #dce2ef; --bg: #f5f7fb; --accent: #ffca48; --ok: #1a6b43; --okbg: #e6f4ec;
+  --warn: #5c4a12; --warnbg: #fff6dc; --bad: #a12d2d; --badbg: #fdeaea; --radius: 16px; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+header { background: var(--ink); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+header b { font-size: 22px; } header b span { color: var(--accent); }
+header a { color: #fff; text-decoration: none; font-weight: 600; }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+h1 { margin: 4px 0 0; font-size: 28px; line-height: 1.2; } h2 { margin: 0 0 8px; font-size: 19px; }
+p { margin: 0; } .muted { color: var(--muted); } .small { font-size: 14px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 10px; }
+.big { font-size: 44px; font-weight: 800; line-height: 1; }
+.meter { height: 14px; border-radius: 7px; background: #e4eaf3; overflow: hidden; }
+.meter span { display: block; height: 100%; background: var(--ok); }
+.chip { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; }
+.FUNDED { background: var(--okbg); color: var(--ok); } .AT_RISK { background: var(--warnbg); color: var(--warn); }
+.UNDERFUNDED { background: var(--badbg); color: var(--bad); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.stat b { display: block; font-size: 22px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; } td.num, th.num { text-align: right; white-space: nowrap; }
+tfoot td { font-weight: 800; border-bottom: 0; }
+.note { background: var(--warnbg); color: var(--warn); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header><b>Ride<span>Guru</span></b><a href="/app">Open the app →</a></header>
+<main id="main" aria-live="polite">
+  <h1>Where the money goes</h1>
+  <p class="muted">Loading…</p>
+</main>
+<script>
+"use strict";
+const main = document.getElementById("main");
+const money = c => "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const STATUS = {
+  FUNDED: "Fully funded",
+  AT_RISK: "Partly funded",
+  UNDERFUNDED: "Underfunded",
+};
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined) n.append(kid instanceof Node ? kid : String(kid));
+  return n;
+}
+function table(head, rows, foot) {
+  return h("table", {},
+    h("thead", {}, h("tr", {}, head.map(([t, num]) => h("th", { class: num ? "num" : null }, t)))),
+    h("tbody", {}, rows.map(r => h("tr", {}, r.map(([t, num]) => h("td", { class: num ? "num" : null }, t))))),
+    foot ? h("tfoot", {}, h("tr", {}, foot.map(([t, num]) => h("td", { class: num ? "num" : null }, t)))) : null);
+}
+async function load() {
+  let d;
+  try {
+    const res = await fetch("/public/ledger");
+    d = await res.json();
+    if (!res.ok) throw new Error(d.error || "Unavailable");
+  } catch (e) {
+    main.replaceChildren(h("h1", {}, "Where the money goes"), h("p", { class: "note" }, "The ledger isn't available right now. Try again shortly."));
+    return;
+  }
+  const l = d.last_30_days;
+  main.replaceChildren(
+    h("h1", {}, "Where the money goes"),
+    h("p", { class: "muted" }, "RideGuru takes no commission. Drivers keep every fare and fund the service with a small subscription: " +
+      money(d.dues.per_trip_cents) + " per trip, at most " + money(d.dues.daily_cap_cents) + " a day. This page shows the costs and the dues as they happen."),
+    d.example_budget ? h("p", { class: "note" }, "Test version: the costs below are an example budget, not real quotes or invoices. Income comes from test rides.") : null,
+    h("section", { class: "card", "data-status": d.status },
+      h("div", {}, h("span", { class: "chip " + d.status }, STATUS[d.status])),
+      h("div", { class: "big", "data-coverage": d.coverage_percent }, d.coverage_percent + "%"),
+      h("p", {}, "of this month's costs are covered by drivers' dues from the last 30 days."),
+      h("div", { class: "meter", role: "img", "aria-label": d.coverage_percent + "% covered" },
+        h("span", { style: "width:" + Math.min(100, d.coverage_percent) + "%" })),
+      h("div", { class: "stats" },
+        h("div", { class: "stat" }, h("span", { class: "small muted" }, "Monthly costs"), h("b", {}, money(d.monthly_costs_cents))),
+        h("div", { class: "stat" }, h("span", { class: "small muted" }, "Dues, last 30 days"), h("b", { "data-income": d.last_30_days.income_cents }, money(l.income_cents))),
+        h("div", { class: "stat" }, h("span", { class: "small muted" }, "Trips, last 30 days"), h("b", {}, l.trips),
+          h("span", { class: "small muted" }, l.free_trips ? l.free_trips + " in drivers' free first month" : "")),
+        h("div", { class: "stat" }, h("span", { class: "small muted" }, "Drivers who drove"), h("b", {}, l.drivers)))),
+    h("section", { class: "card" },
+      h("h2", {}, "Monthly costs"),
+      table([["Area"], ["What"], ["Per month", true]],
+        d.budget.map(b => [[b.area], [b.item + (b.kind === "BOUNTY" ? " · paid as bounties" : "")], [money(b.cents), true]]),
+        [[""], ["Total"], [money(d.monthly_costs_cents), true]]),
+      h("p", { class: "small muted" }, "About " + d.trips_needed_per_month.toLocaleString("en-US") + " trips a month at " +
+        money(d.dues.per_trip_cents) + " each cover these costs."),
+      h("a", { href: "/rates" }, "See how fares are set →")),
+    h("section", { class: "card" },
+      h("h2", {}, "Open bounties"),
+      h("p", { class: "small muted" }, "Work anyone can pick up and get paid for when it's done. No managers: the community reviews the work."),
+      table([["Task"], ["Skill"], ["Pays", true]],
+        d.bounties.map(b => [[b.id + " · " + b.title], [b.skill], [money(b.cents), true]]))),
+    h("section", { class: "card" },
+      h("h2", {}, "If dues don't cover the costs"),
+      h("p", {}, "Proposed rule, for drivers and the community to decide: at " + d.rule.healthy_percent + "% or more the service is fully funded. Under " +
+        d.rule.warning_percent + "%, this page warns everyone. If dues stay under " + d.rule.warning_percent +
+        "% for three months in a row, RideGuru stops taking new bookings until it's funded again."),
+      h("p", { class: "small muted" }, "Updated " + new Date(d.as_of).toLocaleString("en-US") + " · " + d.policy_version)));
+}
+load();
+setInterval(() => { if (!document.hidden) load(); }, 30000);
+</script>
+</body>
+</html>

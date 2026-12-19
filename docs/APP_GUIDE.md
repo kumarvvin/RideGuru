@@ -10,6 +10,17 @@ You need Python 3.12. From the repository folder:
 python -m pip install -r requirements-dev.txt
 ```
 
+## Language
+
+Both apps speak English and Spanish. Choose **Language → Español** in Account (in the quick demo,
+tap the name at the top right). Phones and browsers set to Spanish start in Spanish.
+
+To change or add Spanish text, edit `web/i18n/es.json` (English text → Spanish, plus patterns for
+text with times, prices or names in it), then run `python scripts/embed_i18n.py` to copy it into
+`web/app.html` and the phone app. `tests/test_i18n.py` checks the copies, and the `spanish` journey
+in `scripts/app_e2e.py` books a ride in Spanish in both apps. Text without a translation shows in
+English.
+
 ## Quick demo: no accounts
 
 ```
@@ -22,14 +33,29 @@ Driver A and Driver B. The demo drivers are already approved and available.
 A full ride:
 
 1. **Rider A**: Book → choose **Airport** or **City ride**, the areas, the pickup and drop-off points
-   and the time → **Request offers**. **Round trip** books both legs in one request.
-2. **Driver A**: Today → type a price → **Send offer**.
+   and the time → **Request offers**. **Round trip** books both legs in one request. A city ride
+   starts on **Now** (pickup in about 10 minutes, **Find a driver now**); choose **Schedule** to
+   pick a time.
+2. **Driver A**: Today → tap the suggested fare or a +10/+20/+30% step (or type another amount, up to
+   30% above the suggestion) → **Send offer**. Until the rider accepts, **Withdraw offer** takes it
+   back, and a new offer can follow while the invitation is open.
 3. **Rider A**: Trips → **Accept**.
 4. **Driver A**: Rides → **Start driving to pickup** → **I've arrived**.
 5. **Rider A**: Trips → **The car matches. Show my PIN**.
 6. **Driver A**: type the PIN → **Start trip** (allowed from the pickup time) → **Complete trip**.
 
-To finish a ride quickly, book a pickup a few minutes from now.
+To finish a ride quickly, book a city ride **Now**.
+
+### Fair fares and the driver subscription (test policy `rideguru-fair-fares-v1`)
+
+- The app suggests a fare from the vehicle's rate card (sedan: $5 + $1.15 a mile + $0.35 a minute,
+  $24 minimum, a small peak-hour rise, $2 a stop). Drivers may ask for less, or up to 30% more.
+- There's no commission and no platform fee: the driver keeps the whole fare. The rider also pays
+  pass-through costs shown line by line: trip insurance ($3.00, sandbox), any airport fee and card
+  processing (2.9% + 30¢).
+- Drivers pay a flat subscription instead: $1.50 a completed trip, at most $10 a Houston day, nothing
+  on days without trips, and the first 30 days from the first completed trip are free. Earnings shows
+  today, the last 30 days and recent days. Nothing is charged in test mode.
 
 ## Real test accounts: signed-in mode
 
@@ -39,6 +65,12 @@ python pilot_local.py
 ```
 
 Open http://127.0.0.1:8082/app.
+
+**Sign in with a phone code (sandbox):** enter a test number (any area code with 555-0100 to
+555-0199, for example `(713) 555-0142`) → **Text me a code**. No text message is sent: the app shows
+the 6-digit code. A new number creates an account (choose rider or driver); the same number signs
+back in to it later. Codes last 5 minutes and allow 5 tries; each number can ask for 5 codes per
+15 minutes. Only a digest of the number is stored. Usernames and passwords still work (**Username**).
 
 - **Rider:** Create a test account → I'm a rider. Book (optionally a larger vehicle, child seats,
   wheelchair access with an XL or SUV, and up to two short stops under **Extras**), then accept an
@@ -68,9 +100,11 @@ affects an assigned ride, the driver confirms the new time (or releases the ride
 
 - **Phones:** both servers only accept connections from the same computer. Testing on a phone
   needs a test server the owner chooses (see issue #50).
-- **Maps:** the route is a sketch from the area coordinates, not a street map. Drivers tap
-  through to Google Maps or Apple Maps for directions.
-- **Messaging:** there is no in-app chat, and a driver can't withdraw an offer yet.
+- **Maps:** the route line is modeled from area centers, not road geometry, and the arrival
+  estimate isn't live traffic. Drivers tap through to Google Maps or Apple Maps for directions.
+  Live location works in signed-in mode only, while the app is open (no background tracking).
+- **Calls:** test calls show a masked number but don't ring anyone; real calls need a telephony
+  provider the owner chooses.
 
 ## Resetting test data
 
@@ -78,15 +112,128 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 (signed-in mode).
 
 
-## Trip location in the signed-in local pilot
+## Empty miles, net and earnings rate (drivers)
 
-Open the same confirmed trip on the rider and driver screens in separate browser profiles. Tap **Share sample pickup point** on either screen. The other participant sees a green marker on the route sketch, its age and reported accuracy. Samples use the pickup area's center. The sketch is schematic and cannot guide street navigation.
+- Each invitation shows the **empty drive to the pickup**: from the drop-off area of the driver's
+  previous booked ride (straight line between area centers × 1.3). With no earlier ride the start
+  point is unknown, since the app doesn't use GPS for this, so it says so.
+- **Estimated net at the suggested fare** subtracts car costs for the trip and empty miles at the
+  driver's own **Car cost per mile** (Earnings; 30¢ until changed, stored on the device).
+- Earnings shows **per hour of trip time** over the last 30 days. Waiting and empty driving aren't
+  counted yet, so the real hourly rate is lower; the screen says so.
 
-Each tap shares one point for up to 30 seconds. **Stop sharing** clears it on the server. The other screen removes the point on its next refresh, normally within five seconds, or when its freshness timer expires. A serious safety report or driver restriction clears sharing. An assignment change requires fresh consent. Reviewers cannot read points.
+## Flash discounts on empty trips home (drivers)
 
-Device testing requires the operator's existing GPS switch, browser permission and confirmation for each point. Use only with consenting testers while parked. The app never starts a background location watch. A single point replaces earlier sharing for that trip and account, including a longer test session in the console.
+After a drop-off at the airport a driver usually drives home empty. On **Rides**, within 30 minutes
+of finishing a trip to the airport, a driver can tap **Offer a flash discount** instead:
 
-The pilot uses one server process. Location stays in memory and disappears on restart. Only the event, actor, trip and time enter the audit trail. This feature has no external location provider or production tracking infrastructure.
+1. Choose the area you're heading to, **10%**, **20%** or **30% off**, and how long to wait (30, 45
+   or 60 minutes). Tick "I'm still at IAH" first. One listing at a time; you need to be available.
+2. Riders booking from that airport see "Empty car leaving IAH for Katy · save 20%" with the price
+   and the time it ends. No driver name, car or location is shown. **Use this** fills in the booking.
+3. Every waiting request from that airport to that area with a pickup before the listing ends gets
+   your offer at the discounted rate-card fare, marked **Flash discount**. That includes requests
+   already waiting when you list and new ones as they're booked. All the usual checks still apply.
+4. The first rider to accept takes it. Your other flash offers are withdrawn and the listing ends.
+   You can also tap **End listing** at any time. You keep the whole discounted fare.
+
+If you can't take a ride right now (offline, or another booking in the way), the listing is paused
+and riders don't see it.
+
+## Shared rides (quick demo)
+
+Like flights: **Nonstop**, **Up to 1 stop · save 20%** or **Up to 2 stops · save up to 30%**, chosen
+when booking (or later on a waiting request), plus what happens if no one matches: ride alone at the
+regular fare, or cancel.
+
+1. Riders match when they start in the same pickup area, go to the same place (same airport, or the
+   same destination area for a city ride such as a restaurant or theater), have pickups within
+   15 minutes, fit one car (seats and bags) and every rider's stop limit allows the group size.
+   Test places have no map coordinates, so "nearby" means the same area here; production would use
+   ~1-mile map cells (MATCH-08).
+2. Each rider sees "Another rider near you is going to IAH around the same time. Share and pay $62.20
+   instead of $77.75?" and taps **Share** or **No thanks** within 10 minutes. No names or addresses
+   are shared. "No thanks" keeps that ride nonstop; no answer stops looking for that rider.
+3. When everyone says yes, their private offers close and eligible drivers see one **Shared trip**
+   with a fixed price: the sum of the riders' discounted fares (no commission, the airport fee once
+   per car). The first driver to tap **Take shared trip** gets every ride.
+4. Each rider keeps their own PIN, live status, messages and receipt. The driver sees "pick up 1st of
+   2" on each ride and can carry the riders of one shared trip at the same time.
+
+Wheelchair rides and rides with child seats or planned stops stay private. Stop looking: 45 minutes
+before pickup, or 5 minutes after booking for a ride within the hour. Signed-in mode refuses sharing
+for now: a shared trip has no per-rider payment hold yet (payments lane).
+
+## Change a pickup time, and receipts
+
+- **Change pickup time** (Trips): riders can move the pickup of a request that is waiting for
+  offers, or of a booked ride before the driver starts driving. Drivers see the new time on open
+  requests. An assigned driver must confirm it ("I can make …"); if they can't, they release the
+  ride and it gets a replacement at the same price.
+- **Receipt** (Trips → Past rides): every line of a completed ride, from the suggested fare and the
+  driver's raise to each pass-through cost and the total. **Print or save as PDF** prints just the
+  receipt.
+
+## Trip link for family
+
+On a booked or current ride, the rider opens **Share trip with family** → **Create trip link** and
+sends the link (`/t/…`). Anyone with it sees the trip's progress, the pickup and drop-off areas, the
+pickup time, the driver, car and plate, and the car on a small map while the driver shares live
+location (signed-in mode). It never shows the rider's name, exact addresses, the PIN or prices. The
+link stops working at drop-off or cancellation, when the rider stops sharing or makes a new link,
+or after 12 hours. Only a digest of the link's secret is stored.
+
+## How fares work (public rate card)
+
+Open http://127.0.0.1:8081/rates (or **How fares work** on the Book screen). It shows the rate card
+every suggested fare comes from: base, per mile, per minute and minimum per car type, the stop
+charge, busy-time additions (+8%, never more than +20%), the driver's raise cap, each pass-through
+cost, the driver subscription, and a worked example. Rate cards are versioned in
+`backend/rate_cards.py` with an effective date: each ride records the card in effect when it was
+booked and keeps it, offers record it too, and a new card is listed as coming before it applies.
+
+## Where the money goes (public cost page)
+
+Open http://127.0.0.1:8081/costs (or **Where the money goes** in Account). No sign-in needed. It
+shows the monthly costs, the drivers' dues from the last 30 days (computed live from completed
+trips with the subscription rule), how much of the costs they cover, and open bounties anyone can
+pick up. Only totals are shown: no names, trips or per-driver amounts. In this test version the
+budget and bounties are examples in `backend/ledger.py`, to be replaced with real quotes; the
+"stop new bookings if underfunded" rule is a proposal and isn't enforced.
+
+## Messages and test calls during a trip
+
+On an assigned or in-progress trip, the rider (Trips) and the driver (Rides) can open **Message or
+call your driver / rider**. Quick replies ("I'm here", "Where are you?") and short messages stay in
+the app; phone numbers and emails typed into a message are hidden. **Call (test)** shows a masked
+number from the fictional 555-01xx range and tells the other person a test call happened: no call
+is placed in this version, and no one's real number is used. Sending closes when the trip ends;
+messages stay readable for an hour. Works in the quick demo and in signed-in mode.
+
+## Trip map and live location (signed-in mode)
+
+Every assigned trip shows a map of the route. Open the same confirmed trip as the rider and the
+driver in separate browser profiles (or one in `/app` and one in the phone app).
+
+- **Driver:** Rides → **Share live location (test route)**. While the app is open, it sends a
+  position every 3 seconds. In test mode the position comes from a simulator: the car starts about
+  2.5 miles from the pickup, drives to it over about 4 minutes after **Start driving to pickup**,
+  waits there after **I've arrived**, then follows the route during the trip. **Stop sharing live
+  location** ends it at once. With the operator's device GPS switch on, **Share this phone's
+  location** uses the phone's GPS instead, only while the screen is open.
+- **Rider:** Trips shows the car on the map with a rough estimate, for example "About 6 min to your
+  pickup · 2.9 mi". The estimate uses straight-line distance × 1.3 at 28 mph; it isn't live
+  traffic. Riders can share one pickup point for up to 30 seconds with **Share sample pickup point**.
+
+Sharing needs the person's consent each trip and expires after 30 minutes. A point older than 30
+seconds disappears. A serious safety report, driver restriction or pickup change clears sharing.
+Reviewers cannot read points. Location stays in the server's memory only and disappears on restart;
+only the event, actor, trip and time enter the audit trail.
+
+**Street map:** maps show a plain background by default. Turn on **Street map** in Account to load
+OpenStreetMap streets underneath. It's off by default because each map picture request tells
+OpenStreetMap the area of your trip. The route line is a modeled curve between area centers, not
+turn-by-turn directions.
 
 ## Driver schedule and replacement
 

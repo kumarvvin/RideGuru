@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import appData from "./data/app-data.json";
+import { locale } from "./i18n";
 
 export type Place = { id: string; area: string; label: string };
 
@@ -37,11 +38,11 @@ export function count(n: number, word: string) {
 }
 
 export function when(iso: string) {
-  return new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleString(locale(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 }
 
 export function niceName(label?: string | null) {
@@ -111,3 +112,27 @@ export type HelpData = {
   feedback: { passenger: string[]; driver: string[] };
 };
 export const HELP = DATA.help as unknown as HelpData;
+
+type Pricing = {
+  driver_payout_cents: number; total_cents: number; operating_fee_cents?: number; insurance_cents?: number;
+  external_fee_cents?: number; estimated_processing_cents?: number; tax_cents?: number;
+  suggested_fare_cents?: number; driver_raise_cents?: number;
+};
+
+/** One line explaining an offer: what the driver keeps and each pass-through cost (PRICE-04). */
+export function feeLine(p: Pricing) {
+  const parts: string[] = [];
+  if (p.operating_fee_cents) parts.push("platform " + money(p.operating_fee_cents));
+  if (p.insurance_cents) parts.push("trip insurance " + money(p.insurance_cents));
+  if (p.external_fee_cents) parts.push("airport " + money(p.external_fee_cents));
+  parts.push("card " + money(p.estimated_processing_cents ?? 0));
+  if (p.tax_cents) parts.push("tax " + money(p.tax_cents));
+  const fees = (p.operating_fee_cents ?? 0) + (p.insurance_cents ?? 0) + (p.external_fee_cents ?? 0) +
+    (p.estimated_processing_cents ?? 0) + (p.tax_cents ?? 0);
+  let fare = "Driver keeps all " + money(p.driver_payout_cents);
+  if (p.suggested_fare_cents !== undefined && p.driver_raise_cents !== undefined) {
+    fare += p.driver_raise_cents > 0 ? ` (suggested ${money(p.suggested_fare_cents)} + ${money(p.driver_raise_cents)})`
+      : p.driver_raise_cents < 0 ? ` (${money(-p.driver_raise_cents)} under the suggested fare)` : " (the suggested fare)";
+  }
+  return `${fare}. Costs at cost ${money(fees)}: ${parts.join(", ")}.`;
+}
