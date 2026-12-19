@@ -458,7 +458,8 @@ export interface paths {
         /** The other person's latest shared point, if any */
         get: operations["getRequestsByIdLocation"];
         put?: never;
-        post?: never;
+        /** Send a live position after opting in (at most once a second) */
+        post: operations["postRequestsByIdLocation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -474,7 +475,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop sharing */
+        /** Opt in to live sharing (true) or stop sharing (false) */
         post: operations["postRequestsByIdLocationConsent"];
         delete?: never;
         options?: never;
@@ -823,6 +824,29 @@ export interface components {
             total_dues_cents: number;
             policy_version?: string;
             synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        SharedPoint: {
+            lat: number;
+            lon: number;
+            accuracy_m: number;
+            /** Format: date-time */
+            observed_at: string;
+            /** @enum {string} */
+            source: "SIMULATOR" | "DEVICE_TEST";
+        } & {
+            [key: string]: unknown;
+        };
+        LocationView: {
+            sharing: boolean;
+            sharing_remaining_ms: number;
+            fresh_for_ms: number;
+            device_enabled: boolean;
+            /** @enum {string} */
+            peer_status: "FRESH" | "STALE_OR_NOT_YET_SHARED" | "NOT_SHARED";
+            peer_age_seconds: number | null;
+            peer_location: components["schemas"]["SharedPoint"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -2057,6 +2081,51 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["LocationView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lat: number;
+                    lon: number;
+                    accuracy_m: number;
+                    /** Format: date-time */
+                    observed_at: string;
+                    /** @enum {string} */
+                    source: "SIMULATOR" | "DEVICE_TEST";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": Record<string, never>;
                 };
             };
@@ -2083,8 +2152,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @constant */
-                    share: false;
+                    share: boolean;
                 } & {
                     [key: string]: unknown;
                 };

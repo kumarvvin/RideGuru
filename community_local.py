@@ -33,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type",content_type)
             self.send_header("Cache-Control","no-store")
-            self.send_header("Content-Security-Policy","default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
             return

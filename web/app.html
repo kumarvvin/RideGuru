@@ -483,28 +483,55 @@ function btn(label, cls, fn, attrs) {
   return b;
 }
 
-// ---------- Route sketch (no outside map service) ----------
+// ---------- Trip map ----------
+// OpenStreetMap tiles under a drawn route. Tiles are decoration only: without them
+// (offline, blocked, or an automated test browser) the same route shows on a plain
+// background. The route is a modeled curve between area centers, not turn-by-turn.
+// Off by default: tile requests tell OpenStreetMap which part of the city a trip
+// is in, so each person turns the street map on in Account. Automated test
+// browsers never fetch tiles.
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const tilesOn = () => !navigator.webdriver && store("rg.map") === "on";
+const APPROACH_MS = 4 * 60000;   // simulated drive to pickup in test mode
+const MPH = 28;                  // planning speed for rough arrival estimates
+const ROAD_FACTOR = 1.3;         // road miles per straight-line mile
 
-function sketch(from, to, point = null) {
+function mercator(p, z) {
+  const size = 256 * 2 ** z;
+  const lat = p[0] * Math.PI / 180;
+  return [(p[1] + 180) / 360 * size, (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * size];
+}
+// A point a fraction f along the trip's curve from a to b ([lat, lon] pairs).
+function routeAt(a, b, f) {
+  const c = [(a[0] + b[0]) / 2 + (b[1] - a[1]) * 0.16, (a[1] + b[1]) / 2 - (b[0] - a[0]) * 0.16];
+  const u = 1 - f;
+  return [u * u * a[0] + 2 * u * f * c[0] + f * f * b[0], u * u * a[1] + 2 * u * f * c[1] + f * f * b[1]];
+}
+function milesBetween(p, q) {
+  const r = Math.PI / 180;
+  const x = Math.sin((q[0] - p[0]) * r / 2) ** 2 + Math.cos(p[0] * r) * Math.cos(q[0] * r) * Math.sin((q[1] - p[1]) * r / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(x));
+}
+// Where a simulated driver starts: about 2.5 miles from the pickup.
+function approachStart(a) { return [a[0] + 0.022, a[1] + 0.03]; }
+// Rough arrival estimate from a shared point to where the car is heading.
+function estimateTo(point, target) {
+  const mi = milesBetween(point, target) * ROAD_FACTOR;
+  return { miles: mi, minutes: Math.max(1, Math.round(mi / MPH * 60)) };
+}
+
+// marks: { car: [lat, lon], person: [lat, lon], carTo: [lat, lon] }
+function sketch(from, to, marks = {}) {
   const W = 360;
   const H = 190;
-  const pad = 26;
-  const all = Object.values(POINTS);
-  if (point) all.push([point.lat, point.lon]);
-  const lats = all.map(p => p[0]);
-  const lngs = all.map(p => p[1]);
-  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-  const xy = p => [
-    pad + (p[1] - minLng) / (maxLng - minLng) * (W - 2 * pad),
-    pad + (maxLat - p[0]) / (maxLat - minLat) * (H - 2 * pad),
-  ];
+  const pad = 30;
+  const A = POINTS[from], B = POINTS[to];
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("class", "sketch");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Route sketch from ${from} to ${to}`);
+  svg.setAttribute("aria-label", `Map from ${from} to ${to}`);
   const el = (tag, attrs, text) => {
     const n = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -512,18 +539,39 @@ function sketch(from, to, point = null) {
     svg.append(n);
     return n;
   };
-  for (let i = 1; i < 6; i++) el("line", { x1: 0, x2: W, y1: i * H / 6, y2: i * H / 6, stroke: "#fff", "stroke-width": 1.5 });
-  for (let i = 1; i < 9; i++) el("line", { y1: 0, y2: H, x1: i * W / 9, x2: i * W / 9, stroke: "#fff", "stroke-width": 1.5 });
-  for (const p of Object.values(POINTS)) {
-    const [x, y] = xy(p);
-    el("circle", { cx: x, cy: y, r: 3, fill: "#9aa6bf" });
+  if (!A || !B) return svg;
+  const pts = [A, B, marks.car, marks.person].filter(Boolean);
+  let z = 13, box;
+  for (; z > 7; z--) {
+    const xy = pts.map(p => mercator(p, z));
+    const xs = xy.map(p => p[0]), ys = xy.map(p => p[1]);
+    box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    if (box[2] - box[0] <= W - 2 * pad && box[3] - box[1] <= H - 2 * pad) break;
   }
-  if (!POINTS[from] || !POINTS[to]) return svg;
-  const a = xy(POINTS[from]);
-  const b = xy(POINTS[to]);
-  const mx = (a[0] + b[0]) / 2;
-  const my = Math.min(a[1], b[1]) - 26;
-  el("path", { d: `M${a[0]} ${a[1]} Q ${mx} ${my} ${b[0]} ${b[1]}`, fill: "none", stroke: "#2457c5", "stroke-width": 4, "stroke-linecap": "round" });
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  const xy = p => { const m = mercator(p, z); return [m[0] - cx + W / 2, m[1] - cy + H / 2]; };
+  const tiles = tilesOn();
+  if (tiles) {
+    const n = 2 ** z;
+    for (let tx = Math.floor((cx - W / 2) / 256); tx <= Math.floor((cx + W / 2) / 256); tx++) {
+      for (let ty = Math.floor((cy - H / 2) / 256); ty <= Math.floor((cy + H / 2) / 256); ty++) {
+        if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+        const img = el("image", { href: TILE_URL.replace("{z}", z).replace("{x}", tx).replace("{y}", ty),
+          x: tx * 256 - cx + W / 2, y: ty * 256 - cy + H / 2, width: 256, height: 256, opacity: 0.85 });
+        img.addEventListener("error", () => img.remove());
+      }
+    }
+  } else {
+    for (let i = 1; i < 6; i++) el("line", { x1: 0, x2: W, y1: i * H / 6, y2: i * H / 6, stroke: "#fff", "stroke-width": 1.5 });
+    for (let i = 1; i < 9; i++) el("line", { y1: 0, y2: H, x1: i * W / 9, x2: i * W / 9, stroke: "#fff", "stroke-width": 1.5 });
+  }
+  const line = Array.from({ length: 25 }, (_, i) => xy(routeAt(A, B, i / 24)).map(v => v.toFixed(1)).join(" "));
+  el("polyline", { points: line.join(" "), fill: "none", stroke: "#fff", "stroke-width": 8, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  el("polyline", { points: line.join(" "), fill: "none", stroke: "#2457c5", "stroke-width": 4.5, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  if (marks.car && marks.carTo) {
+    const [x1, y1] = xy(marks.car), [x2, y2] = xy(marks.carTo);
+    el("line", { x1, y1, x2, y2, stroke: "#007761", "stroke-width": 3, "stroke-dasharray": "5 5", "stroke-linecap": "round" });
+  }
   const mark = (p, area, start) => {
     if (isAirport(area)) {
       el("rect", { x: p[0] - 9, y: p[1] - 9, width: 18, height: 18, rx: 4, fill: "#ffca48", stroke: "#131e38", "stroke-width": 2.5 });
@@ -531,38 +579,150 @@ function sketch(from, to, point = null) {
       el("circle", { cx: p[0], cy: p[1], r: 9, fill: start ? "#131e38" : "#fff", stroke: start ? "#fff" : "#131e38", "stroke-width": 3 });
     }
   };
+  const a = xy(A), b = xy(B);
   mark(a, from, true);
   mark(b, to, false);
   const label = (p, text) => {
-    const x = Math.min(Math.max(p[0], 40), W - 40);
+    const x = Math.min(Math.max(p[0], 44), W - 44);
     const y = p[1] > H - 34 ? p[1] - 16 : p[1] + 24;
-    el("text", { x, y, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#131e38" }, text);
+    el("text", { x, y, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#131e38",
+      stroke: "#fff", "stroke-width": 3, "paint-order": "stroke" }, text);
   };
-  if (point) {
-    const [cx, cy] = xy([point.lat, point.lon]);
-    el("circle", { cx, cy, r: 16, fill: "#007761", opacity: 0.2 });
-    el("circle", { cx, cy, r: 7, fill: "#007761", stroke: "#fff", "stroke-width": 2 });
-  }
   label(a, from);
   label(b, to);
+  if (marks.person) {
+    const [px, py] = xy(marks.person);
+    el("circle", { cx: px, cy: py, r: 14, fill: "#7a3cc3", opacity: 0.2 });
+    el("circle", { cx: px, cy: py, r: 6, fill: "#7a3cc3", stroke: "#fff", "stroke-width": 2 });
+  }
+  if (marks.car) {
+    const [qx, qy] = xy(marks.car);
+    el("circle", { cx: qx, cy: qy, r: 16, fill: "#007761", opacity: 0.22, class: "car-halo" });
+    el("circle", { cx: qx, cy: qy, r: 8, fill: "#007761", stroke: "#fff", "stroke-width": 2.5, "data-car": "1" });
+  }
+  if (tiles) el("text", { x: W - 4, y: H - 4, "text-anchor": "end", "font-size": 8, fill: "#131e38",
+    stroke: "#fff", "stroke-width": 2.5, "paint-order": "stroke" }, "© OpenStreetMap contributors");
   return svg;
 }
 
-// A snapshot shares one observation. No background location watcher.
+// ---------- Live location during a trip (signed-in mode) ----------
+// Drivers can share their position continuously while a trip is assigned or in
+// progress, only while the app is open and visible. In test mode the position
+// comes from a simulator that follows the trip; with the operator's device switch
+// on, from this phone's GPS. Riders share single points only.
+const liveShares = new Map(); // ride id -> { mode, since, ride, session, pos, fix, watch, busy, error }
+
+function simulatedPosition(s) {
+  const r = s.ride;
+  const [from, to] = ends(r);
+  const a = POINTS[from], b = POINTS[to];
+  const now = Date.now();
+  const clamp = f => Math.min(1, Math.max(0, f));
+  if (r.status === "IN_PROGRESS") {
+    const t0 = Date.parse(r.started_at || "") || s.since;
+    return routeAt(a, b, clamp((now - t0) / (Math.max(5, r.duration_min || 30) * 60000)));
+  }
+  if (r.driver_stage === "ARRIVED") return a;
+  const start = approachStart(a);
+  if (r.driver_stage === "EN_ROUTE") {
+    const f = clamp((now - (Date.parse(r.driver_stage_at || "") || s.since)) / APPROACH_MS);
+    return [start[0] + (a[0] - start[0]) * f, start[1] + (a[1] - start[1]) * f];
+  }
+  return start;
+}
+
+function stopShare(id) {
+  const s = liveShares.get(id);
+  if (s && s.watch != null && navigator.geolocation) navigator.geolocation.clearWatch(s.watch);
+  liveShares.delete(id);
+}
+
+async function pushShares() {
+  if (document.hidden || !PILOT) return;
+  for (const [id, s] of liveShares) {
+    if (s.busy) continue;
+    if (s.session !== state.session || !["ASSIGNED", "IN_PROGRESS"].includes(s.ride.status)) {
+      stopShare(id);
+      continue;
+    }
+    let p, accuracy = 15, observed = Date.now();
+    if (s.mode === "DEVICE_TEST") {
+      if (!s.fix || s.fix.time <= (s.lastObserved || 0)) continue;
+      p = [s.fix.lat, s.fix.lon];
+      accuracy = s.fix.accuracy;
+      observed = s.fix.time;
+    } else {
+      p = simulatedPosition(s);
+    }
+    s.busy = true;
+    try {
+      await api("/requests/" + id + "/location", { lat: p[0], lon: p[1], accuracy_m: accuracy,
+        observed_at: new Date(observed).toISOString(), source: s.mode });
+      s.pos = p;
+      s.lastObserved = observed;
+      s.error = null;
+    } catch (err) {
+      s.error = err.message;
+      if (/confirmed assignment/.test(err.message)) stopShare(id); // the trip ended or changed
+      else if (/Opt in|safety review|Device GPS disabled/.test(err.message)) {
+        stopShare(id);
+        toast("Live location stopped: " + err.message, true);
+      }
+    } finally {
+      s.busy = false;
+    }
+  }
+}
+setInterval(pushShares, 3000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pushShares(); });
+
+async function startShare(r, mode) {
+  if (mode === "DEVICE_TEST" && !window.confirm("Share this phone's position with your rider while this screen is open? Only test while it is safe.")) return;
+  await api("/requests/" + r.id + "/location-consent", { share: true });
+  const s = { mode, since: Date.now(), ride: r, session: state.session };
+  if (mode === "DEVICE_TEST") {
+    s.watch = navigator.geolocation.watchPosition(pos => {
+      s.fix = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, time: pos.timestamp };
+    }, () => toast("Couldn't read this phone's location", true), { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  }
+  liveShares.set(r.id, s);
+  await pushShares();
+  toast("Sharing your live location with your rider");
+}
+
+async function endShare(r) {
+  stopShare(r.id);
+  await api("/requests/" + r.id + "/location-consent", { share: false });
+  toast("Live location stopped");
+}
+
+// Riders share single points (a snapshot lasts up to 30 seconds). Drivers can also
+// share live location while this screen is open (see liveShares above).
 const pendingPoints = new Set();
 function tripTracking(r) {
   const route = ends(r);
   if (!PILOT || !["ASSIGNED", "IN_PROGRESS"].includes(r.status) ||
       r.pickup_change_pending || r.safety_review_required) return sketch(...route);
   const session = state.session;
-  const peer = role() === "driver" ? "Rider" : "Driver";
+  const driver = role() === "driver";
+  const peer = driver ? "Rider" : "Driver";
+  const [A, B] = [POINTS[route[0]], POINTS[route[1]]];
+  // The driver's own live position, the rider's view of the car, and where the car is heading.
+  const heading = () => r.status === "IN_PROGRESS" ? B : A;
+  const marksFor = point => {
+    const share = driver ? liveShares.get(r.id) : null;
+    if (share) share.ride = r;
+    const car = driver ? (share && share.pos) : point && [point.lat, point.lon];
+    const person = driver && point ? [point.lat, point.lon] : null;
+    return { car, person, carTo: car && r.status !== "IN_PROGRESS" && r.driver_stage !== "ARRIVED" ? A : null };
+  };
   const path = "/requests/" + r.id + "/location";
-  const panel = h("div", { class: "stack", "data-tracking": r.id }, sketch(...route));
+  const panel = h("div", { class: "stack", "data-tracking": r.id }, sketch(...route, marksFor(null)));
   const current = () => panel.isConnected && session === state.session && !document.hidden;
   let generation = 0;
   function reset(label) {
     generation++;
-    panel.replaceChildren(sketch(...route), h("span", { class: "muted small" }, label));
+    panel.replaceChildren(sketch(...route, marksFor(null)), h("span", { class: "muted small" }, label));
   }
   panel.clearPoint = () => reset("Location hidden");
   async function send(mode) {
@@ -615,21 +775,40 @@ function tripTracking(r) {
     const elapsed = performance.now() - start;
     const point = data.fresh_for_ms > elapsed ? data.peer_location : null;
     const sharing = data.sharing_remaining_ms > elapsed;
-    const status = point ? peer + (point.source === "SIMULATOR" ? " · Sample point" : " · Device point") +
-      " · " + Math.floor(data.peer_age_seconds + elapsed / 1000) + "s ago · ±" + Math.ceil(point.accuracy_m) + " m"
-      : peer + (data.peer_status === "NOT_SHARED" ? " isn’t sharing" : " · No recent point");
-    panel.replaceChildren(sketch(...route, point), h("strong", { class: point ? "fresh" : "" }, status),
-      h("span", { class: "muted small" }, sharing ?
-        "Your sharing expires in " + Math.ceil((data.sharing_remaining_ms - elapsed) / 1000) + "s" :
-        "Your location is private. Share one point for up to 30 seconds."));
-    if (sharing) panel.append(button("Stop sharing", "stop"));
+    const age = point ? Math.floor(data.peer_age_seconds + elapsed / 1000) : 0;
+    let status;
+    if (point && !driver) {
+      const est = estimateTo([point.lat, point.lon], heading());
+      const where = r.status === "IN_PROGRESS" ? route[1] : "your pickup";
+      status = est.miles < 0.3 ? (r.status === "IN_PROGRESS" ? "Almost at " + route[1] : "Your driver is at the pickup")
+        : "About " + est.minutes + " min to " + where + " · " + est.miles.toFixed(1) + " mi";
+      status += " · updated " + age + "s ago" + (point.source === "SIMULATOR" ? " · test route" : "");
+    } else {
+      status = point ? peer + (point.source === "SIMULATOR" ? " · Sample point" : " · Device point") +
+        " · " + age + "s ago · ±" + Math.ceil(point.accuracy_m) + " m"
+        : peer + (data.peer_status === "NOT_SHARED" ? " isn’t sharing" : " · No recent point");
+    }
+    const live = driver && liveShares.get(r.id);
+    panel.replaceChildren(sketch(...route, marksFor(point)), h("strong", { class: point ? "fresh" : "", "data-eta": point && !driver ? "1" : null }, status),
+      h("span", { class: "muted small" }, live ? "Your rider sees your " + (live.mode === "SIMULATOR" ? "test route position" : "phone's position") +
+        " while this screen is open." + (live.error ? " Last update failed: " + live.error : "")
+        : sharing ? "Your sharing expires in " + Math.ceil((data.sharing_remaining_ms - elapsed) / 1000) + "s"
+        : driver ? "Your location is private until you share it." : "Your location is private. Share one point for up to 30 seconds."));
+    if (driver) {
+      if (live) panel.append(h("button", { type: "button", class: "btn ghost", onclick: () => endShare(r).catch(e => toast(e.message, true)).finally(render) }, "Stop sharing live location"));
+      else {
+        panel.append(h("button", { type: "button", class: "btn", onclick: () => startShare(r, "SIMULATOR").catch(e => toast(e.message, true)).finally(render) }, "Share live location (test route)"));
+        if (data.device_enabled && navigator.geolocation) panel.append(h("button", { type: "button", class: "btn ghost", onclick: () => startShare(r, "DEVICE_TEST").catch(e => toast(e.message, true)).finally(render) }, "Share this phone's location"));
+        if (sharing) panel.append(button("Stop sharing", "stop"));
+      }
+    } else if (sharing) panel.append(button("Stop sharing", "stop"));
     else {
       panel.append(button("Share sample pickup point", "SIMULATOR"));
       if (data.device_enabled && navigator.geolocation) panel.append(button("Share device position once", "DEVICE_TEST"));
     }
     // Drop even offline, and even if a newer poll is still in flight.
     const svg = panel.firstChild;
-    const delay = Math.min(point ? data.fresh_for_ms : Infinity, sharing ? data.sharing_remaining_ms : Infinity);
+    const delay = Math.min(point ? data.fresh_for_ms : Infinity, sharing && !live ? data.sharing_remaining_ms : Infinity);
     if (isFinite(delay)) setTimeout(() => {
       if (panel.isConnected && panel.firstChild === svg) {
         reset("Refreshing location…");
@@ -1809,6 +1988,22 @@ const TABS = {
   driver: [["today", "Today"], ["rides", "Rides"], ["earnings", "Earnings"]],
 };
 
+// Account setting: show OpenStreetMap streets under trip maps.
+function mapSetting() {
+  const on = store("rg.map") === "on";
+  const toggle = h("button", { type: "button", class: "toggle", role: "switch", "aria-checked": String(on), "aria-label": "Street map" }, h("span", {}));
+  toggle.addEventListener("click", () => {
+    store("rg.map", on ? "off" : "on");
+    toast(on ? "Street map off" : "Street map on");
+    document.querySelectorAll(".sheet-bg").forEach(b => b.remove());
+    render();
+  });
+  return h("div", { class: "row" },
+    h("div", { class: "stack", style: "gap:2px" }, h("b", {}, "Street map"),
+      h("span", { class: "muted small" }, "Loads map pictures from OpenStreetMap, which then sees the area of your trips.")),
+    toggle);
+}
+
 function openAccount() {
   if (PILOT) {
     if (!state.session) return;
@@ -1821,6 +2016,7 @@ function openAccount() {
     ? h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "acct-title" },
       h("h2", { id: "acct-title" }, myName()),
       h("p", { class: "muted small" }, "Signed in as a test driver."),
+      mapSetting(),
       h("button", { type: "button", class: "btn ghost", onclick: () => { close(); signOut(); } }, "Sign out"),
       h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"))
     : h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "acct-title" },
@@ -1837,6 +2033,7 @@ function openAccount() {
           render();
         },
       }, name + (kind === "driver" ? " (driver app)" : " (rider app)"))),
+      mapSetting(),
       h("a", { href: "/", class: "link", style: "text-align:center;text-decoration:none;padding:12px" }, "Open the operations console"),
       h("button", { type: "button", class: "btn ghost", onclick: close }, "Close"));
   bg.append(sheet);
@@ -1853,6 +2050,7 @@ function renderAccount() {
       PILOT
         ? h("button", { type: "button", class: "btn ghost", onclick: signOut }, "Sign out")
         : h("button", { type: "button", class: "btn ghost", onclick: openAccount }, "Switch test account")),
+    h("div", { class: "card" }, mapSetting()),
     h("p", { class: "muted small" }, "RideGuru test version. Rides, drivers and payments are simulated."));
 }
 

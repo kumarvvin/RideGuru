@@ -86,6 +86,11 @@ COMPONENTS = {
                          "last_30_days": obj({"trips": INT, "days_driven": INT, "dues_cents": CENTS}),
                          "recent_days": array(ref("SubscriptionDay")), "total_dues_cents": CENTS},
                         {"policy_version": S, "synthetic": BOOL}),
+    "SharedPoint": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "accuracy_m": {"type": "number"},
+                        "observed_at": TIME, "source": enum("SIMULATOR", "DEVICE_TEST")}),
+    "LocationView": obj({"sharing": BOOL, "sharing_remaining_ms": INT, "fresh_for_ms": INT, "device_enabled": BOOL,
+                         "peer_status": enum("FRESH", "STALE_OR_NOT_YET_SHARED", "NOT_SHARED"),
+                         "peer_age_seconds": nullable(INT), "peer_location": nullable(ref("SharedPoint"))}),
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
@@ -166,12 +171,17 @@ OPS = [
     ("POST", "/requests/{id}/safety-report", RD, BOTH, "Report a safety concern",
      obj({"request_id": KEY, "category": S}), ANY),
 
-    # Shared: consented one-shot location during a trip (signed-in mode)
-    ("GET", "/requests/{id}/location", RD, PILOT, "The other person's latest shared point, if any", None, ANY),
+    # Shared: consented location during a trip (signed-in mode). Riders share single
+    # points; drivers can opt in to live updates while the app is open.
+    ("GET", "/requests/{id}/location", RD, PILOT, "The other person's latest shared point, if any", None, ref("LocationView")),
     ("POST", "/requests/{id}/location-snapshot", RD, PILOT, "Share one point for up to 30 seconds",
      obj({"expected_version": VERSION, "share": {"const": True}, "lat": {"type": "number"}, "lon": {"type": "number"},
           "accuracy_m": {"type": "number"}, "observed_at": TIME, "source": S}), ANY),
-    ("POST", "/requests/{id}/location-consent", RD, PILOT, "Stop sharing", obj({"share": {"const": False}}), ANY),
+    ("POST", "/requests/{id}/location-consent", RD, PILOT, "Opt in to live sharing (true) or stop sharing (false)",
+     obj({"share": BOOL}), ANY),
+    ("POST", "/requests/{id}/location", RD, PILOT, "Send a live position after opting in (at most once a second)",
+     obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "accuracy_m": {"type": "number"},
+          "observed_at": TIME, "source": enum("SIMULATOR", "DEVICE_TEST")}), ANY),
 
     # Driver: going online, invitations and offers
     ("GET", "/availability", D, BOTH, "Whether the driver is taking rides", None, ref("Availability")),

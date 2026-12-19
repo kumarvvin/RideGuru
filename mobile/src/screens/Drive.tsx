@@ -9,6 +9,7 @@ import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segm
 import { Needs } from "./Trips";
 import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";
+import { TripTracker } from "./Tracking";
 import type { components } from "../api/schema";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
@@ -204,6 +205,7 @@ export function RidesScreen() {
         <Card key={r.id} highlight={idx === 0}>
           <H2>{ends(r)[0]} pickup · {when(r.pickup_at)}</H2>
           <Muted>{routeText(r)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
+          {idx === 0 || r.status === "IN_PROGRESS" ? <TripTracker r={r} driver /> : null}
           <Needs r={r} />
           {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
           <NextStep r={r} />

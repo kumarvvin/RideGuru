@@ -2038,6 +2038,95 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/LocationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postRequestsByIdLocation",
+        "summary": "Send a live position after opting in (at most once a second)",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "pilot"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lon": {
+                    "type": "number"
+                  },
+                  "accuracy_m": {
+                    "type": "number"
+                  },
+                  "observed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "SIMULATOR",
+                      "DEVICE_TEST"
+                    ]
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "lat",
+                  "lon",
+                  "accuracy_m",
+                  "observed_at",
+                  "source"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
                   "type": "object"
                 }
               }
@@ -2059,7 +2148,7 @@
     "/requests/{id}/location-consent": {
       "post": {
         "operationId": "postRequestsByIdLocationConsent",
-        "summary": "Stop sharing",
+        "summary": "Opt in to live sharing (true) or stop sharing (false)",
         "x-roles": [
           "rider",
           "driver"
@@ -2091,7 +2180,7 @@
                 "type": "object",
                 "properties": {
                   "share": {
-                    "const": false
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": true,
@@ -3536,6 +3625,94 @@
           "last_30_days",
           "recent_days",
           "total_dues_cents"
+        ]
+      },
+      "SharedPoint": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "accuracy_m": {
+            "type": "number"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "SIMULATOR",
+              "DEVICE_TEST"
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "lat",
+          "lon",
+          "accuracy_m",
+          "observed_at",
+          "source"
+        ]
+      },
+      "LocationView": {
+        "type": "object",
+        "properties": {
+          "sharing": {
+            "type": "boolean"
+          },
+          "sharing_remaining_ms": {
+            "type": "integer"
+          },
+          "fresh_for_ms": {
+            "type": "integer"
+          },
+          "device_enabled": {
+            "type": "boolean"
+          },
+          "peer_status": {
+            "type": "string",
+            "enum": [
+              "FRESH",
+              "STALE_OR_NOT_YET_SHARED",
+              "NOT_SHARED"
+            ]
+          },
+          "peer_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peer_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "sharing",
+          "sharing_remaining_ms",
+          "fresh_for_ms",
+          "device_enabled",
+          "peer_status",
+          "peer_age_seconds",
+          "peer_location"
         ]
       },
       "Ride": {
