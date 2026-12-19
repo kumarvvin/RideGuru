@@ -432,7 +432,23 @@
     "bags": "maletas",
     "child seats": "asientos para niños",
     "rider": "pasajero",
-    "bag": "maleta"
+    "bag": "maleta",
+    "Text me a code": "Envíame un código",
+    "Phone number": "Número de teléfono",
+    "Test mode: use any area code with 555-0100 to 555-0199. No text is sent.": "Modo de prueba: usa cualquier código de área con 555-0100 a 555-0199. No se envía ningún mensaje.",
+    "6-digit code": "Código de 6 dígitos",
+    "Use a different number": "Usar otro número",
+    "Sign in with": "Iniciar sesión con",
+    "Phone code": "Código por teléfono",
+    "Enter the 6-digit code.": "Escribe el código de 6 dígitos.",
+    "Enter the 6-digit code": "Escribe el código de 6 dígitos",
+    "Account created.": "Cuenta creada.",
+    "That code isn't right. Check it and try again.": "Ese código no es correcto. Revísalo e inténtalo de nuevo.",
+    "That code expired. Ask for a new one.": "Ese código venció. Pide uno nuevo.",
+    "Too many wrong codes. Ask for a new one.": "Demasiados códigos incorrectos. Pide uno nuevo.",
+    "Too many codes for this number. Try again in 15 minutes.": "Demasiados códigos para este número. Inténtalo de nuevo en 15 minutos.",
+    "Use a test number: any area code with 555-0100 to 555-0199": "Usa un número de prueba: cualquier código de área con 555-0100 a 555-0199",
+    "Enter a US phone number": "Escribe un número de teléfono de EE. UU."
   },
   "patterns": [
     [
@@ -974,6 +990,14 @@
     [
       "^Rating: (\\d) ★$",
       "Calificación: {1} ★"
+    ],
+    [
+      "^We sent a code to (.+)\\.$",
+      "Enviamos un código a {1}."
+    ],
+    [
+      "^Test mode: no text is sent\\. Your code is (\\d{6})\\.$",
+      "Modo de prueba: no se envía ningún mensaje. Tu código es {1}."
     ]
   ]
 }

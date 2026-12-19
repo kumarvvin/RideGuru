@@ -14,10 +14,11 @@ from .pilot_safety import SafetyContinuity
 from .pilot_support import SupportDesk
 from .pilot_flight import FlightContinuity
 from .pilot_return_watch import ReturnWatch
+from .phone_sign_in import PhoneSignIn
 
-PILOT_MAPS=("_accounts","_sessions","_login_guard","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches")
+PILOT_MAPS=("_accounts","_sessions","_login_guard","_phone_codes","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches")
 
-class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
+class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
     DEMO_FIXTURE_DRIVERS = ()  # signed-in drivers keep their real renewal path
     def __init__(self,clock):
         super().__init__(clock)
@@ -52,13 +53,16 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
             accounts.failed_login(self._login_guard,name,now)
             return 401,{"error":"Invalid username or password"}
         self._login_guard.pop(name,None)
+        return self._issue_session(a,now,"LOCAL_LOGIN")
+
+    def _issue_session(self,a,now,event):
         accounts.prune_sessions(self._sessions,now)
         # Bound active sessions per user. New login revokes oldest.
         active=sorted((s["created_at"],key) for key,s in self._sessions.items() if s["uid"]==a["id"])
         while len(active)>=3:del self._sessions[active.pop(0)[1]]
         token=accounts.new_session()
         self._sessions[accounts.token_digest(token)]={"uid":a["id"],"created_at":now.isoformat(),"expires_at":(now+accounts.SESSION_TTL).isoformat()}
-        self._event("LOCAL_LOGIN",a["id"],a["id"])
+        self._event(event,a["id"],a["id"])
         return 200,{"token":token,"account":accounts.account_view(a),"expires_in_seconds":int(accounts.SESSION_TTL.total_seconds())}
 
     def session(self,token):
@@ -396,6 +400,8 @@ class PilotMarket(ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, 
             role=get_enum(body["role"],("passenger","driver"),"role")
             return 201,self.create_account(body["username"],body["password"],role)
         if path=="/auth/login" and method=="POST":return self.login(body)
+        if path=="/auth/phone/start" and method=="POST":return self.phone_start(body)
+        if path=="/auth/phone/verify" and method=="POST":return self.phone_verify(body)
         actor,digest=self.session(token);uid,role=actor["id"],actor["role"]
         if path=="/auth/me" and method=="GET":return 200,accounts.account_view(actor)
         if path=="/auth/logout" and method=="POST":

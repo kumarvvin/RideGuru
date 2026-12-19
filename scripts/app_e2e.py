@@ -925,6 +925,50 @@ def spanish(browser, log):
         log("web and phone apps in Spanish: booked, offered and accepted")
 
 
+def phone_sign_in(browser, log):
+    """Signed in with a phone code (sandbox) in both apps: new account, then signing back in to the same one."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web-phone")
+        web.page.fill("#phone", "(713) 555-0142")
+        web.tap("Text me a code")
+        code = web.page.locator("[data-sandbox-code]").get_attribute("data-sandbox-code")
+        check(re.fullmatch(r"\d{6}", code or ""), "sandbox code shown")
+        wrong = "000000" if code != "000000" else "111111"
+        web.page.fill("#code", wrong)
+        web.tap("Create account")
+        check("isn't right" in web.toast(), "wrong code refused: " + web.toast())
+        web.page.fill("#code", code)
+        web.tap("I'm a driver")
+        web.tap("Create account")
+        check("Account created. Signed in as phone-0142-" in web.toast(), "account created: " + web.toast())
+        check("Set up your driver account" in web.text(), "new phone account is a driver: " + web.text()[:200])
+        name = web.page.evaluate("JSON.parse(sessionStorage.getItem('rg.session')).account.username")
+        web.page.click("#who")
+        web.tap("Sign out")
+        web.page.fill("#phone", "713-555-0142")
+        web.tap("Text me a code")
+        web.page.fill("#code", web.page.locator("[data-sandbox-code]").get_attribute("data-sandbox-code"))
+        web.page.click("form button[type=submit]")  # the header button also says "Sign in"
+        time.sleep(1.3)
+        check(web.toast() == f"Signed in as {name}.", "signed back in to the same account: " + web.toast())
+        log("web: phone code created a driver account and signed back in to it")
+
+        phone = Phone(browser, url, "phone-phone")
+        phone.tab("Account")
+        phone.page.get_by_role("radio", name="Test accounts").click()
+        time.sleep(0.4)
+        phone.page.get_by_label("Phone number").fill("281 555 0199")
+        phone.tap("Text me a code")
+        found = re.search(r"Your code is (\d{6})", phone.text())
+        check(found, "phone app shows the sandbox code: " + phone.text()[-300:])
+        phone.page.get_by_label("6-digit code").fill(found.group(1))
+        phone.tap("Create account", exact=True)
+        check(phone.page.get_by_role("button", name="Sign out").count() == 1, "phone app signed in")
+        check("phone-0199-" in phone.text(), "phone account name shown")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("phone app: phone code created a rider account")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -939,6 +983,7 @@ JOURNEYS = {
     "ride_now": ride_now,
     "live_tracking": live_tracking,
     "spanish": spanish,
+    "phone_sign_in": phone_sign_in,
 }
 
 
