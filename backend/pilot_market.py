@@ -175,8 +175,11 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             if not points:
                 return 201,self.create(uid,fresh)
             command = {k:fresh[k] for k in ("vehicle","seats","bags","experience","pickup_at")}
-            command.update(request_id=new_id(),origin_id=points["origin_id"],
-                           destination_id=points["destination_id"],return_at=None)
+            command.update(request_id=new_id(),return_at=None)
+            if r.get("pickup_point"):
+                command.update(origin=dict(r["pickup_point"]),destination=dict(r["dropoff_point"]))
+            else:
+                command.update(origin_id=points["origin_id"],destination_id=points["destination_id"])
             _, receipt = itineraries.submit(self,uid,command)
             return 201,itineraries.private_view(self,self._requests[receipt["ride_ids"][0]])
         return self._once(uid,rid,"repeat",body,create_repeat)
@@ -292,6 +295,11 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         result=super().release(uid,rid,body)
         if current and self.location_buffer:self.location_buffer.clear(rid)
         return result
+
+    # Book now assigns the first accepting driver without the rider's checkout step,
+    # so it stays in the quick demo until payment holds exist (payments lane).
+    BOOK_NOW_ALLOWED = False
+    QUOTE_VEHICLES = ("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 
     def opt_in_sharing(self,uid,rid,body):
         # Shared trips skip per-rider checkout, so they stay in the quick demo until

@@ -122,6 +122,31 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 - Earnings shows **per hour of trip time** over the last 30 days. Waiting and empty driving aren't
   counted yet, so the real hourly rate is lower; the screen says so.
 
+## Where to? Book from any address or your current location
+
+The **Book** tab opens on **Where to?**, like other ride apps:
+
+1. **Pickup:** tap **Use my current location**, or type an address or place. Phone browsers share
+   their location only with secure (https) pages; on a phone, start the relay with `--https`
+   (see `scripts/mobile_web.py`), or type the pickup.
+2. **Where to?:** type any address or place. Airports and your recent places come first and work
+   offline; other results come from Photon (OpenStreetMap data, free, no key; fair use).
+3. **The map** shows pickup and drop-off, the distance and minutes. Distance is the straight line
+   plus 25% (an estimate before booking, not road routing).
+4. **Each car type** shows two prices: **Book now** (the public rate-card fare, fixed; the first
+   driver to accept gets the ride) and **Offers up to** (the most a driver may ask if you choose
+   **Get offers**). Book now is in the quick demo only until per-rider payment holds exist.
+5. Drivers see only the area until the ride is theirs. The assigned driver sees the exact pickup and
+   drop-off, and Google/Apple Maps open at that point. A driver's past trips keep the areas, not your
+   address. Your own rides (and recent places) stay in your history.
+
+Points are matched to RideGuru's areas: within 3 miles of IAH or 2 miles of Hobby counts as the
+airport; anything else goes to the nearest area within 20 miles, so shared rides, flash discounts
+and invitations keep working. **Pick a test place instead** opens the earlier form.
+
+This is the first feature that stores real places. Before anyone other than you tests it, RideGuru
+needs a written rule on who can see addresses and how long they're kept.
+
 ## Flash discounts on empty trips home (drivers)
 
 After a drop-off at the airport a driver usually drives home empty. On **Rides**, within 30 minutes
