@@ -118,12 +118,17 @@ def breakdown(fare, airport, suggested=None):
         out.update(suggested_fare_cents=suggested, driver_raise_cents=fare-suggested)
     return out
 
-class CommunityMarket(DriverSubscriptions):
+# Imported here: trip_contact uses fields() and new_id() defined above.
+from .trip_contact import TripContact  # noqa: E402
+
+
+class CommunityMarket(TripContact, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
         self._requests={}
         self._itineraries={}
+        self._messages={}
         self._trip_points={}
         self._invites={}
         self._offers={}
@@ -1099,11 +1104,16 @@ class CommunityMarket(DriverSubscriptions):
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
                     return 201,self.safety_report(uid,role,rid,body)
+                if area=="requests" and action=="messages" and role in ("passenger","driver"):
+                    if method=="GET":return 200,self.trip_messages(uid,role,rid)
+                    if method=="POST":return self.send_message(uid,role,rid,body)
+                if area=="requests" and action=="call" and role in ("passenger","driver") and method=="POST":
+                    return self.masked_call(uid,role,rid,body)
                 if area=="requests" and role=="passenger":
                     if action=="offers" and method=="GET":return 200,self.passenger_offers(rid,uid)
                     if action=="accept" and method=="POST":return 200,self.accept(rid,uid,body)

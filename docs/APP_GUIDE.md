@@ -102,13 +102,23 @@ affects an assigned ride, the driver confirms the new time (or releases the ride
 - **Maps:** the route line is modeled from area centers, not road geometry, and the arrival
   estimate isn't live traffic. Drivers tap through to Google Maps or Apple Maps for directions.
   Live location works in signed-in mode only, while the app is open (no background tracking).
-- **Messaging:** there is no in-app chat, and a driver can't withdraw an offer yet.
+- **Calls:** test calls show a masked number but don't ring anyone; real calls need a telephony
+  provider the owner chooses. A driver can't withdraw an offer yet.
 
 ## Resetting test data
 
 Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/pilot.sqlite3`
 (signed-in mode).
 
+
+## Messages and test calls during a trip
+
+On an assigned or in-progress trip, the rider (Trips) and the driver (Rides) can open **Message or
+call your driver / rider**. Quick replies ("I'm here", "Where are you?") and short messages stay in
+the app; phone numbers and emails typed into a message are hidden. **Call (test)** shows a masked
+number from the fictional 555-01xx range and tells the other person a test call happened: no call
+is placed in this version, and no one's real number is used. Sending closes when the trip ends;
+messages stay readable for an hour. Works in the quick demo and in signed-in mode.
 
 ## Trip map and live location (signed-in mode)
 

@@ -329,6 +329,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get a masked test number to call the other person (sandbox) */
+        post: operations["postRequestsByIdCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/cancel": {
         parameters: {
             query?: never;
@@ -528,6 +545,24 @@ export interface paths {
         put?: never;
         /** Share one point for up to 30 seconds */
         post: operations["postRequestsByIdLocationSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages and test calls between the rider and driver of a trip */
+        get: operations["getRequestsByIdMessages"];
+        put?: never;
+        /** Send a short message (numbers and emails are hidden) */
+        post: operations["postRequestsByIdMessages"];
         delete?: never;
         options?: never;
         head?: never;
@@ -856,6 +891,40 @@ export interface components {
             };
             recent_days: components["schemas"]["SubscriptionDay"][];
             total_dues_cents: number;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        TripMessage: {
+            id: string;
+            /** @enum {string} */
+            from: "RIDER" | "DRIVER";
+            /** @enum {string} */
+            kind: "TEXT" | "CALL";
+            text: string;
+            /** Format: date-time */
+            at: string;
+            mine: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        TripMessages: {
+            messages: components["schemas"]["TripMessage"][];
+            can_send: boolean;
+            masked?: boolean;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        MaskedCall: {
+            proxy_number: string;
+            display_number: string;
+            /** Format: date-time */
+            valid_until: string;
+            /** @enum {string} */
+            delivery: "SANDBOX";
             policy_version?: string;
             synthetic?: boolean;
         } & {
@@ -1792,6 +1861,44 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaskedCall"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postRequestsByIdCancel: {
         parameters: {
             query?: never;
@@ -2335,6 +2442,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getRequestsByIdMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMessages"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMessages"];
                 };
             };
             /** @description Error */
