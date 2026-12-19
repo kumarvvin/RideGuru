@@ -1231,6 +1231,58 @@ def withdraw_offer(browser, log):
         log("phone driver withdrew the offer too")
 
 
+def shared_rides(browser, log):
+    """Two riders near each other going to IAH share a car: both say yes, one driver takes the whole trip."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        web = Screen(browser, base, "web-share")
+        web.tap("Up to 1 stop · save 20%")
+        web.tap("Request offers")
+        check("also looking for a rider to share with" in web.toast(), "web booking with sharing: " + web.toast())
+        a = demo_get(base, "rider-a", "/requests")[0]
+        check(a["sharing"]["status"] == "LOOKING", "rider A is looking")
+        b = demo_post(base, "rider-b", "/itineraries", {"request_id": "share-e2e-0001", "origin_id": "v1-katy-0", "destination_id": a["airport"] and "v1-iah-0",
+                      "pickup_at": (datetime.fromisoformat(a["pickup_at"]) + timedelta(minutes=5)).isoformat(), "return_at": None,
+                      "vehicle": "SEDAN", "seats": 1, "bags": 1})["ride_ids"][0]
+
+        phone = Phone(browser, url, "phone-share")
+        phone.be("Rider B")
+        phone.tab("Trips")
+        phone.tap("Up to 1 stop · save 20%", exact=True)
+        time.sleep(1.0)
+        check(phone.page.get_by_test_id("sharing-offer").count() == 1, "phone rider B is offered a shared trip: " + phone.text()[-400:])
+        web.tab("Trips")
+        price = web.page.locator("[data-share-price]")
+        check(price.count() == 1 and "Share and pay" in price.inner_text(), "web rider A is offered the same shared trip")
+        mine = int(price.get_attribute("data-share-price"))
+        check("rider-b" not in web.text() and "Rider B" not in web.text(), "riders don't see each other")
+        web.tap("Share")
+        check("tell you when everyone has said yes" in web.toast(), web.toast())
+        phone.tap("Share", exact=True)
+        time.sleep(1.0)
+        check(phone.page.get_by_test_id("sharing-matched").count() == 1, "phone shows matched")
+        log(f"both riders said yes; rider A pays {mine / 100:.2f}")
+
+        phone.be("Driver B")
+        phone.tab("Today")
+        check("You earn" in phone.page.get_by_test_id("shared-earn").inner_text(), "phone driver sees the shared trip")
+        web.as_demo("Driver A")
+        card = web.page.locator("[data-shared-trip]")
+        check(card.count() == 1 and "Shared trip · Katy → IAH" in card.inner_text() and "2 riders" in card.inner_text(), "web driver sees one shared job")
+        web.tap("Take shared trip")
+        check("Shared trip added" in web.toast(), web.toast())
+        rides = [r for r in demo_get(base, "rider-a", "/requests") + demo_get(base, "rider-b", "/requests") if r["id"] in (a["id"], b)]
+        check(all(r["status"] == "ASSIGNED" and r["driver"] == "driver-a" for r in rides) and len(rides) == 2, "both rides assigned to driver A")
+        check(next(r for r in rides if r["id"] == a["id"])["locked_pricing"]["driver_payout_cents"] == mine, "rider A's locked fare is the shared price")
+        web.tab("Rides")
+        stop = web.page.locator("[data-shared-stop]")
+        check(stop.count() >= 1 and "Shared trip · pick up 1st of 2" in stop.first.inner_text(), "driver sees the stop order")
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        check("Shared ride · you're picked up" in web.text(), "rider A sees the shared ride")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("driver A took the shared trip: two rides, one car, each with its own PIN")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1253,6 +1305,7 @@ JOURNEYS = {
     "driver_net": driver_net,
     "public_rates": public_rates,
     "withdraw_offer": withdraw_offer,
+    "shared_rides": shared_rides,
 }
 
 

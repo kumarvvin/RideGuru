@@ -1144,7 +1144,40 @@
    "The rider already accepted this offer. Release the ride instead.": "El pasajero ya aceptó esta oferta. Mejor libera el viaje.",
    "This offer is no longer open": "Esta oferta ya no está abierta",
    "sedan": "sedán",
-   "comfort": "confort"
+   "comfort": "confort",
+   "Share your ride": "Comparte tu viaje",
+   "Nonstop": "Sin paradas",
+   "Up to 1 stop · save 20%": "Hasta 1 parada · ahorra 20%",
+   "Up to 2 stops · save up to 30%": "Hasta 2 paradas · ahorra hasta 30%",
+   "If no one matches": "Si nadie coincide",
+   "Ride alone at the regular fare": "Viajar solo con la tarifa normal",
+   "Cancel my request": "Cancelar mi solicitud",
+   "We match riders starting near you and going to the same place within 15 minutes. You'll see the shared price and say yes before anything is booked. Each stop adds up to about 10 minutes.": "Juntamos pasajeros que salen cerca de ti y van al mismo lugar con 15 minutos de diferencia. Verás el precio compartido y dirás que sí antes de reservar nada. Cada parada suma unos 10 minutos como máximo.",
+   "Wheelchair rides and rides with child seats or stops stay private.": "Los viajes con silla de ruedas, asientos para niños o paradas son privados.",
+   "Share this ride to save 20–30%": "Comparte este viaje y ahorra 20–30%",
+   "Looking for a rider to share with.": "Buscando un pasajero para compartir.",
+   "Sharing off. Your ride is nonstop.": "Ya no compartes. Tu viaje es sin paradas.",
+   "Share": "Compartir",
+   "No thanks": "No, gracias",
+   "Thanks. We'll tell you when everyone has said yes.": "Gracias. Te avisaremos cuando todos digan que sí.",
+   "Your ride stays nonstop.": "Tu viaje sigue sin paradas.",
+   "No names or addresses are shared.": "No se comparten nombres ni direcciones.",
+   "No one to share with this time. Your request continues as a private ride at the regular fare.": "Esta vez no hubo con quién compartir. Tu solicitud sigue como viaje privado con la tarifa normal.",
+   "You didn't answer in time, so we stopped looking.": "No respondiste a tiempo, así que dejamos de buscar.",
+   "Look again": "Buscar de nuevo",
+   "A driver will take the shared trip soon.": "Pronto un conductor tomará el viaje compartido.",
+   "Take shared trip": "Tomar viaje compartido",
+   "Shared trip added to your rides.": "Viaje compartido agregado a tus viajes.",
+   "Shared rides are in the quick demo for now": "Por ahora los viajes compartidos están solo en la demo rápida",
+   " We're also looking for a rider to share with.": " También buscamos un pasajero para compartir.",
+   "We're also looking for a rider to share with.": "También buscamos un pasajero para compartir.",
+   "each rider has their own PIN": "cada pasajero tiene su propio PIN",
+   "Stops": "Paradas",
+   "other rider": "otro pasajero",
+   "1st": "1.º",
+   "2nd": "2.º",
+   "3rd": "3.º",
+   "Shared trip": "Viaje compartido"
   },
   "patterns": [
    [
@@ -1726,6 +1759,82 @@
    [
     "^You withdrew your offer of (\\$[\\d,.]+)\\. You can send a new one\\.$",
     "Retiraste tu oferta de {1}. Puedes enviar otra."
+   ],
+   [
+    "^Looking for a rider to share with \\(up to (.+)\\)\\.$",
+    "Buscando un pasajero para compartir (hasta {1})."
+   ],
+   [
+    "^1 stop$",
+    "1 parada"
+   ],
+   [
+    "^(\\d+) stops$",
+    "{1} paradas"
+   ],
+   [
+    "^Private offers still come in; accept one any time\\.$",
+    "Siguen llegando ofertas privadas; acepta una cuando quieras."
+   ],
+   [
+    "^Another rider near you is going to (.+) around the same time\\.$",
+    "Otro pasajero cerca de ti va a {1} más o menos a la misma hora."
+   ],
+   [
+    "^(\\d) riders near you are going to (.+) around the same time\\.$",
+    "{1} pasajeros cerca de ti van a {2} más o menos a la misma hora."
+   ],
+   [
+    "^Share and pay (\\$[\\d,.]+) instead of (\\$[\\d,.]+) \\(save (\\d+)%, adds up to (\\d+) min\\)\\.$",
+    "Comparte y paga {1} en vez de {2} (ahorra {3}%, suma hasta {4} min)."
+   ],
+   [
+    "^Answer by (.+)\\.$",
+    "Responde antes de las {1}."
+   ],
+   [
+    "^You said yes\\. Waiting for the other (rider|riders) to answer\\.$",
+    "Dijiste que sí. Esperando la respuesta de los demás pasajeros."
+   ],
+   [
+    "^Matched! You're sharing with (.+) for (\\$[\\d,.]+)\\.$",
+    "¡Listo! Compartes con {1} por {2}."
+   ],
+   [
+    "^1 other rider$",
+    "otro pasajero"
+   ],
+   [
+    "^(\\d+) other riders$",
+    "{1} otros pasajeros"
+   ],
+   [
+    "^You pick up (1st|2nd|3rd)\\.$",
+    "Te recogen en {1} lugar."
+   ],
+   [
+    "^Shared ride · you're picked up (1st|2nd|3rd) of (\\d) · you pay (\\$[\\d,.]+) \\(save (\\d+)%\\)$",
+    "Viaje compartido · te recogen {1} de {2} · pagas {3} (ahorras {4}%)"
+   ],
+   [
+    "^Shared trip · pick up (1st|2nd|3rd) of (\\d)$",
+    "Viaje compartido · recoge al {1} de {2}"
+   ],
+   [
+    "^Shared trip · (.+) → (.+)$",
+    "Viaje compartido · {1} → {2}"
+   ],
+   [
+    "^(.+) in (.+) going to (.+)\\. Pickups in the same area, up to (\\d+) extra minutes\\.$",
+    "{1} en {2} con destino a {3}. Recogidas en la misma zona, hasta {4} minutos extra."
+   ],
+   [
+    "^You earn (\\$[\\d,.]+) \\(vs (\\$[\\d,.]+) for one rider\\)$",
+    "Ganas {1} (frente a {2} con un solo pasajero)"
+   ],
+   [
+    "^pick up (1st|2nd|3rd) of (\\d)$",
+    "recoge al {1} de {2}"
    ]
   ]
  }

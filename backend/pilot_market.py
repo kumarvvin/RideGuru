@@ -293,6 +293,13 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         if current and self.location_buffer:self.location_buffer.clear(rid)
         return result
 
+    def opt_in_sharing(self,uid,rid,body):
+        # Shared trips skip per-rider checkout, so they stay in the quick demo until
+        # payment holds for each rider of a shared trip exist (payments lane).
+        if body.get("max_stops"):
+            raise Problem(409,"Shared rides are in the quick demo for now")
+        return super().opt_in_sharing(uid,rid,body)
+
     def _shared_point(self,r):
         # The driver's live point, only while they share it during the trip.
         if not self.location_buffer or not r.get("driver") or self._safety_block(r["id"]):return None

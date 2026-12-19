@@ -122,9 +122,10 @@ def breakdown(fare, airport, suggested=None):
 # Imported here: trip_contact uses fields() and new_id() defined above.
 from .trip_contact import TripContact  # noqa: E402
 from .trip_share import TripShare  # noqa: E402
+from .shared_rides import SharedRides  # noqa: E402
 
 
-class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -132,6 +133,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
         self._itineraries={}
         self._messages={}
         self._share_links={}
+        self._share_groups={}
         self._trip_points={}
         self._invites={}
         self._offers={}
@@ -172,7 +174,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
                 and r["status"] in ACTIVE and r["id"]!=exclude]
 
     def _itinerary(self,driver,exclude=None):
-        rides=self._driver_rides(driver,exclude)
+        rides=self._collapse_shared(self._driver_rides(driver,exclude))
         completed=[r for r in self._requests.values() if r.get("driver")==driver
                    and r["status"]=="COMPLETED" and self.clock()-dt(r["completed_at"])<timedelta(hours=24)]
         if completed:
@@ -274,6 +276,9 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
                 result["search_again_available"]=True
                 if self._search_can_reopen(ride,state,self._next_window_at(state)):
                     result["next_search_at"]=self._next_window_at(state).isoformat()
+        sharing=self._sharing_view(ride)
+        if sharing:
+            result["sharing"]=sharing
         if ride["status"] in ("ASSIGNED","IN_PROGRESS"):
             # Explicitly fabricated pickup identity, never a claim of real verification.
             driver=ride.get("driver")
@@ -391,6 +396,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
         if len(self._requests)>=MAX_REQUESTS:
             raise Problem(409,"Synthetic demo capacity reached; reset synthetic database after stopping server")
         ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True,
+              "created_at":self.clock().isoformat(),
               "rate_card_version":rate_cards.current(self.clock())["version"]}
         self._requests[ride["id"]]=ride
         self._original_requests[ride["id"]]=deepcopy(requested)
@@ -647,6 +653,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             self._recheck(driver)
         for r in self._requests.values():
             self._refresh_recovery(r)
+        self._refresh_sharing()
 
     def _receipt(self,r):
         return {k:r[k] for k in ("id","status","version","pickup_at","recovery_status","schedule_status","cancellation_fee_status") if k in r}
@@ -813,7 +820,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             if self._safety_block(rid):raise Problem(409,"Safety review required before approach")
             now=self.clock();j=self._journey(r)
             stage=get_enum(body["stage"],("EN_ROUTE","ARRIVED"),"driver stage")
-            if any(x["status"]=="IN_PROGRESS" for x in self._driver_rides(uid,rid)):
+            if any(x["status"]=="IN_PROGRESS" and not self._same_shared_trip(x,r) for x in self._driver_rides(uid,rid)):
                 raise Problem(409,"Another ride is still in progress")
             journey.assert_can_arrive(r,now,j,stage)
             if stage=="ARRIVED" and not j.get("arrived_at"):j["arrived_at"]=now.isoformat()
@@ -855,7 +862,8 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             now=self.clock()
             if r["status"]!="ASSIGNED" or r.get("pickup_change_pending") or r.get("no_show_reported") or self._safety_block(rid) or self._flight_hold(rid) or not self._eligible(uid,r):
                 raise Problem(409,"Ride cannot start; resolve assignment or safety review first")
-            if now<dt(r["pickup_at"]) or any(x["status"]=="IN_PROGRESS" or dt(x["pickup_at"])<dt(r["pickup_at"]) for x in self._driver_rides(uid,rid)):
+            others=[x for x in self._driver_rides(uid,rid) if not self._same_shared_trip(x,r)]
+            if now<dt(r["pickup_at"]) or any(x["status"]=="IN_PROGRESS" or dt(x["pickup_at"])<dt(r["pickup_at"]) for x in others):
                 raise Problem(409,"Pickup not due or another ride is in progress")
             j=self._journey(r)
             if not journey.verify(j,now,code):
@@ -1125,6 +1133,11 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
                 return 200,self.return_anchors(uid)
             if path=="/return-plan" and role=="driver" and method=="POST":
                 return 200,self.return_plan(uid,body)
+            if path=="/shared-trips" and role=="driver" and method=="GET":
+                return 200,self.shared_trips(uid)
+            shared=re.fullmatch(r"/shared-trips/([a-f0-9-]{36})/take",path)
+            if shared and role=="driver" and method=="POST":
+                return 200,self.take_shared_trip(uid,shared.group(1),body)
             if path=="/invitations" and role=="driver" and method=="GET":
                 return 200,self.invitations(uid)
             if path=="/assignments" and role=="driver" and method=="GET":
@@ -1141,7 +1154,7 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -1156,6 +1169,10 @@ class CommunityMarket(TripContact, TripShare, PublicLedger, DriverSubscriptions)
                     if method=="POST":return self.share_trip(uid,role,rid,body)
                 if area=="requests" and action=="share-stop" and role=="passenger" and method=="POST":
                     return self.stop_sharing_trip(uid,role,rid,body)
+                if area=="requests" and action=="share-ride" and role=="passenger" and method=="POST":
+                    return 200,self.opt_in_sharing(uid,rid,body)
+                if area=="requests" and action=="share-answer" and role=="passenger" and method=="POST":
+                    return 200,self.answer_sharing(uid,rid,body)
                 if area=="requests" and role=="passenger":
                     if action=="offers" and method=="GET":return 200,self.passenger_offers(rid,uid)
                     if action=="accept" and method=="POST":return 200,self.accept(rid,uid,body)

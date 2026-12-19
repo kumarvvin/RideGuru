@@ -9,6 +9,7 @@ import {
 } from "../format";
 import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper, Text } from "../ui";
 import { locale } from "../i18n";
+import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -73,6 +74,8 @@ export function BookScreen() {
   const [child, setChild] = useState(0);
   const [wheelchair, setWheelchair] = useState(false);
   const [stops, setStops] = useState<Stop[]>([]);
+  const [share, setShare] = useState<ShareStops>(0);
+  const [fallback, setFallback] = useState<Fallback>("RIDE_ALONE");
   const [extras, setExtras] = useState(false);
 
   const airportAreas = Object.keys(DATA.routes[airport] ?? {});
@@ -110,9 +113,16 @@ export function BookScreen() {
     // Same details, same key: a retry after a lost answer can't book twice.
     const action = "itinerary:" + JSON.stringify(command);
     try {
-      await api.post("/itineraries", { request_id: api.keyFor(action), ...command });
+      const booked = await api.post<{ ride_ids: string[] }>("/itineraries", { request_id: api.keyFor(action), ...command });
       api.forget(action);
-      toast(round ? "Both rides requested. Offers will appear in Trips." : "Ride requested. Offers will appear in Trips.");
+      const sharing = !pilot && share > 0 && !child && !wheelchair && !stops.length;
+      if (sharing) {
+        for (const rid of booked.ride_ids) {
+          await api.post("/requests/{id}/share-ride", { max_stops: share, if_no_match: fallback }, { id: rid, action: `share-ride:${rid}:${share}` });
+        }
+      }
+      toast((round ? "Both rides requested. Offers will appear in Trips." : "Ride requested. Offers will appear in Trips.") +
+        (sharing ? " We're also looking for a rider to share with." : ""));
       setTab("trips");
     } catch (e) {
       const err = e as Error & { status?: number };
@@ -205,6 +215,7 @@ export function BookScreen() {
         ) : null}
       </Card>
 
+      {pilot ? null : <Card><ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={!!(child || wheelchair || stops.length)} /></Card>}
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
       <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
