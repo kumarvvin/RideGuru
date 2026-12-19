@@ -86,7 +86,7 @@ export function ReceiptButton({ r }: { r: R }) {
         <View testID="receipt" style={{ gap: 4 }}>
           <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(r)}</Text>
           <Muted small>{"Pickup " + when(r.pickup_at) + (r.completed_at ? " · completed " + when(r.completed_at) : "")}</Muted>
-          <Muted small>{"Driver " + niceName(r.driver) + (r.distance_miles10 ? " · " + (r.distance_miles10 / 10).toFixed(1) + " mi" : "")}</Muted>
+          <Muted small>{"Driver: " + niceName(r.driver) + (r.distance_miles10 ? " · " + (r.distance_miles10 / 10).toFixed(1) + " mi" : "")}</Muted>
           {receiptLines(p).map(([label, cents]) => line(label, cents))}
           {line("Total", p.total_cents, true)}
           <Muted small>The driver keeps the whole fare. RideGuru takes no commission. Test mode: no real card was charged.</Muted>
