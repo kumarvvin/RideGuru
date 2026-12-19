@@ -56,7 +56,10 @@ def obj(required=None, optional=None, extra=True):
     return out
 
 
-VEHICLE = enum("SEDAN", "XL", "SUV")
+VEHICLE = enum("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
+NUM = {"type": "number"}
+POINT = obj({"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}},
+            {"label": {"type": "string", "maxLength": 160}}, extra=False)
 STOP = obj({"kind": enum("FOOD", "GROCERY", "RESTROOM"), "minutes": {"type": "integer", "minimum": 5, "maximum": 30}}, extra=False)
 
 COMPONENTS = {
@@ -102,6 +105,11 @@ COMPONENTS = {
                            "status": enum("OPEN", "TAKEN", "ENDED", "EXPIRED"), "offers_sent": INT},
                           {"paused": BOOL, "earliest_pickup_at": TIME, "taken_ride_id": UUID, "driver_fare_cents": CENTS,
                            "policy_version": S}),
+    "QuoteOption": obj({"vehicle": VEHICLE, "seats": INT, "bags": INT, "suggested_fare_cents": CENTS,
+                        "suggested_total_cents": CENTS, "max_total_cents": CENTS}, {"book_now_total_cents": CENTS}),
+    "Quote": obj({"pickup": POINT, "dropoff": POINT, "from_area": S, "to_area": S, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
+                  "distance_miles10": INT, "duration_min": INT, "book_now_available": BOOL, "options": array(ref("QuoteOption"))},
+                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S}),
     "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
     "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
     "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),
@@ -125,7 +133,8 @@ COMPONENTS = {
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "schedule_conflicts": array({"type": "object"}), "connection_plan": {"type": "object"},
          "trip_points": {"type": "object"}, "next_search_at": TIME, "search_again_available": BOOL,
-         "flight_advisory": ref("FlightAdvisory"), "sharing": ref("Sharing"), "completed_at": TIME, "cancellation_fee_status": S}),
+         "flight_advisory": ref("FlightAdvisory"), "sharing": ref("Sharing"), "completed_at": TIME, "cancellation_fee_status": S,
+         "pickup_point": POINT, "dropoff_point": POINT, "price_mode": enum("BOOK_NOW"), "book_now_fare_cents": CENTS}),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
@@ -134,7 +143,8 @@ COMPONENTS = {
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
-         "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS)}),
+         "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS),
+         "book_now_fare_cents": CENTS}),
     "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
@@ -165,10 +175,13 @@ OPS = [
     ("POST", "/auth/logout", RD, PILOT, "End this session", obj(), ANY),
 
     # Rider: booking and offers
-    ("POST", "/itineraries", R, BOTH, "Book a one-way or round trip in one step (airport or city)",
-     obj({"request_id": KEY, "origin_id": S, "destination_id": S, "pickup_at": TIME, "return_at": nullable(TIME),
+    ("POST", "/quotes", R, BOTH, "Prices for each car type between any two points, before booking",
+     obj({"pickup": POINT, "dropoff": POINT, "pickup_at": nullable(TIME)}, extra=False), ref("Quote")),
+    ("POST", "/itineraries", R, BOTH, "Book a one-way or round trip in one step: send origin_id and destination_id (test places) or origin and destination (any two points)",
+     obj({"request_id": KEY, "pickup_at": TIME, "return_at": nullable(TIME),
           "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
-         {"experience": ref("Experience")}, extra=False),
+         {"origin_id": S, "destination_id": S, "origin": POINT, "destination": POINT,
+          "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW")}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),

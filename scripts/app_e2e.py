@@ -121,10 +121,13 @@ def api(base, path, body=None, token=None):
 class Screen:
     """One person's phone: a browser context plus small helpers."""
 
-    def __init__(self, browser, base, name):
+    def __init__(self, browser, base, name, where_to=False):
         self.name = name
         self.errors = []
         context = browser.new_context(viewport={"width": 390, "height": 844})
+        if not where_to:
+            # Older journeys book with the test-place form; "Where to?" has its own journey.
+            context.add_init_script("try { localStorage.setItem('rg.book', 'places') } catch (e) {}")
         self.page = context.new_page()
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("dialog", lambda d: d.accept())
@@ -1369,7 +1372,72 @@ def flash_discounts(browser, log):
         log("first rider to accept took it; the other flash offer was withdrawn")
 
 
+
+PHOTON_SAMPLE = {"features": [
+    {"geometry": {"coordinates": [-95.8113, 29.7714]},
+     "properties": {"name": "Katy Mills", "street": "Katy Mills Circle", "housenumber": "5000", "city": "Katy", "state": "Texas"}},
+    {"geometry": {"coordinates": [-95.8240, 29.7905]}, "properties": {"name": "Katy City Park", "city": "Katy", "state": "Texas"}}]}
+PHOTON_REVERSE = {"features": [
+    {"geometry": {"coordinates": [-95.3698, 29.7604]},
+     "properties": {"name": "Discovery Green", "street": "McKinney Street", "city": "Houston", "state": "Texas"}}]}
+
+def where_to(browser, log):
+    """Uber-style booking: current location, address search, map, price up front, Book now; the driver accepts."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "where-to", where_to=True)
+        # Address search is answered locally (public places only); the browser shares a test position.
+        web.page.route("https://photon.komoot.io/api/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        web.page.route("https://photon.komoot.io/reverse**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
+        web.page.context.grant_permissions(["geolocation"], origin=base)
+        web.page.context.set_geolocation({"latitude": 29.7604, "longitude": -95.3698})
+        check("Where to?" in web.text(), "the booking screen opens on Where to?")
+        web.page.click('[data-here]')
+        try:
+            web.page.wait_for_function("() => (document.querySelector('#where-pickup') || {}).value?.startsWith('Discovery Green')", timeout=8000)
+        except Exception:
+            raise JourneyFailed("current location becomes the pickup: " + web.page.input_value("#where-pickup"))
+        web.page.fill("#where-pickup", "Katy Mi")
+        time.sleep(1.2)
+        web.page.click('[data-suggest^="Katy Mills"]')
+        time.sleep(0.6)
+        web.page.fill("#where-dropoff", "bush")
+        time.sleep(0.6)
+        web.page.click('[data-suggest^="Bush Intercontinental"]')
+        time.sleep(1.5)
+        price = web.page.locator("[data-book-now-price]").first.get_attribute("data-book-now-price")
+        check(price and int(price) > 0, "a fixed price shows before booking")
+        check("Katy → IAH" in web.text() and web.page.locator("svg.sketch").count() == 1, "map and areas show")
+        web.page.click("[data-where-book]")
+        time.sleep(1.5)
+        check("Booked at a fixed price" in web.toast(), web.toast())
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["price_mode"] == "BOOK_NOW" and ride["pickup_point"]["label"].startswith("Katy Mills") and ride["airport"] == "IAH",
+              f"the ride keeps the exact points: {ride.get('pickup_point')}")
+        log(f"rider booked Katy Mills → IAH at a fixed ${int(price) / 100:.2f}")
+
+        web.as_demo("Driver A")
+        card = web.page.locator("[data-book-now]")
+        check(card.count() == 1, "the driver sees a fixed-price ride: " + web.text()[:600])
+        check("Katy Mills" not in web.text(), "drivers don't see the address before the ride is theirs")
+        web.tap("Accept for")
+        check("Ride added" in web.toast(), web.toast())
+        web.tab("Rides")
+        exact = web.page.locator("[data-exact-points]")
+        check(exact.count() >= 1 and "Katy Mills" in exact.first.inner_text(), "the assigned driver sees the exact pickup")
+        check("destination=29.7714%2C-95.8113" in web.page.content() or "29.7714" in web.page.content(), "navigation links go to the exact pickup")
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        check("Katy Mills → IAH airport" in web.text(), "rider sees the trip by place: " + web.text()[:500])
+        web.tab("Book")
+        check("Katy Mills" in web.text(), "recent places show as quick picks")
+        web.tap("Pick a test place instead")
+        check(web.page.locator("#pickup").count() == 1, "the test-place form is one tap away")
+        check(not web.errors, web.errors)
+        log("first driver to accept got it; exact pickup only after assignment; recent places kept")
+
+
 JOURNEYS = {
+    "where_to": where_to,
     "flash_discounts": flash_discounts,
     "city_retry": city_retry,
     "demo_ride": demo_ride,

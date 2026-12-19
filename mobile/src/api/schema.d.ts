@@ -321,7 +321,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Book a one-way or round trip in one step (airport or city) */
+        /** Book a one-way or round trip in one step: send origin_id and destination_id (test places) or origin and destination (any two points) */
         post: operations["postItineraries"];
         delete?: never;
         options?: never;
@@ -341,6 +341,23 @@ export interface paths {
         put?: never;
         /** Submit test documents and vehicle details */
         post: operations["postOnboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prices for each car type between any two points, before booking */
+        post: operations["postQuotes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1126,7 +1143,7 @@ export interface components {
             seats: number;
             bags: number;
             /** @enum {string} */
-            vehicle: "SEDAN" | "XL" | "SUV";
+            vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
             stops: number;
             extra_minutes: number;
             driver_total_cents: number;
@@ -1150,7 +1167,7 @@ export interface components {
             regular_total_cents: number;
             flash_total_cents: number;
             /** @enum {string} */
-            vehicle?: "SEDAN" | "XL" | "SUV";
+            vehicle?: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
             max_seats?: number;
             max_bags?: number;
             policy_version?: string;
@@ -1175,6 +1192,44 @@ export interface components {
             taken_ride_id?: string;
             driver_fare_cents?: number;
             policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        QuoteOption: {
+            /** @enum {string} */
+            vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
+            seats: number;
+            bags: number;
+            suggested_fare_cents: number;
+            suggested_total_cents: number;
+            max_total_cents: number;
+            book_now_total_cents?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        Quote: {
+            pickup: {
+                lat: number;
+                lon: number;
+                label?: string;
+            };
+            dropoff: {
+                lat: number;
+                lon: number;
+                label?: string;
+            };
+            from_area: string;
+            to_area: string;
+            /** @enum {string} */
+            direction: "TO_AIRPORT" | "FROM_AIRPORT" | "CITY";
+            distance_miles10: number;
+            duration_min: number;
+            book_now_available: boolean;
+            options: components["schemas"]["QuoteOption"][];
+            airport?: string | null;
+            rate_card_version?: string;
+            policy_version?: string;
+            notice?: string;
         } & {
             [key: string]: unknown;
         };
@@ -1277,7 +1332,7 @@ export interface components {
             /** Format: date-time */
             pickup_at: string;
             /** @enum {string} */
-            vehicle: "SEDAN" | "XL" | "SUV";
+            vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
             seats: number;
             bags: number;
             zone: string;
@@ -1313,6 +1368,19 @@ export interface components {
             /** Format: date-time */
             completed_at?: string;
             cancellation_fee_status?: string;
+            pickup_point?: {
+                lat: number;
+                lon: number;
+                label?: string;
+            };
+            dropoff_point?: {
+                lat: number;
+                lon: number;
+                label?: string;
+            };
+            /** @enum {string} */
+            price_mode?: "BOOK_NOW";
+            book_now_fare_cents?: number;
         } & {
             [key: string]: unknown;
         };
@@ -1322,7 +1390,7 @@ export interface components {
             direction: string;
             zone: string;
             /** @enum {string} */
-            vehicle: "SEDAN" | "XL" | "SUV";
+            vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
             seats: number;
             bags: number;
             /** Format: date-time */
@@ -1365,6 +1433,7 @@ export interface components {
             suggested_fare_cents?: number;
             max_fare_cents?: number;
             fare_steps_cents?: number[];
+            book_now_fare_cents?: number;
         } & {
             [key: string]: unknown;
         };
@@ -2123,16 +2192,28 @@ export interface operations {
                 "application/json": {
                     /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
                     request_id: string;
-                    origin_id: string;
-                    destination_id: string;
                     /** Format: date-time */
                     pickup_at: string;
                     return_at: string | null;
                     /** @enum {string} */
-                    vehicle: "SEDAN" | "XL" | "SUV";
+                    vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
                     seats: number;
                     bags: number;
+                    origin_id?: string;
+                    destination_id?: string;
+                    origin?: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    };
+                    destination?: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    };
                     experience?: components["schemas"]["Experience"];
+                    /** @enum {string} */
+                    price_mode?: "OFFERS" | "BOOK_NOW";
                 };
             };
         };
@@ -2207,7 +2288,7 @@ export interface operations {
                     /** @enum {string} */
                     fixture: "VALID_TEST_DOCUMENTS";
                     /** @enum {string} */
-                    vehicle: "SEDAN" | "XL" | "SUV";
+                    vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
                     child_seats: number;
                     wheelchair_accessible: boolean;
                 } & {
@@ -2223,6 +2304,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postQuotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pickup: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    };
+                    dropoff: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    };
+                    pickup_at: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
                 };
             };
             /** @description Error */

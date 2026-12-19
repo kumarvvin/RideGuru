@@ -8,6 +8,7 @@ import re
 from uuid import uuid4
 
 from .app import Problem, dt
+from . import places_geo
 from .local_routing import POINTS
 from .pricing import ROUTES
 
@@ -38,10 +39,16 @@ def corridor(origin, destination):
 
 
 def submit(market, rider, command):
-    required = {"request_id","origin_id","destination_id","pickup_at","return_at",
-                "vehicle","seats","bags"}
-    if not isinstance(command,dict) or set(command) not in (required, required|{"experience"}):
+    base = {"request_id","pickup_at","return_at","vehicle","seats","bags"}
+    by_id, by_point = base|{"origin_id","destination_id"}, base|{"origin","destination"}
+    keys = set(command) - {"experience","price_mode"} if isinstance(command,dict) else None
+    if keys not in (by_id, by_point):
         raise Problem(400,"Invalid itinerary fields")
+    mode = command.get("price_mode","OFFERS")
+    if mode not in ("OFFERS","BOOK_NOW"):
+        raise Problem(400,"price_mode must be OFFERS or BOOK_NOW")
+    if mode == "BOOK_NOW" and not getattr(market, "BOOK_NOW_ALLOWED", True):
+        raise Problem(409,"Book now is in the quick demo for now; use Get offers")
     key = command["request_id"]
     if not isinstance(key,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}",key):
         raise Problem(400,"Invalid itinerary key")
@@ -55,13 +62,24 @@ def submit(market, rider, command):
         if prior["digest"] != digest:
             raise Problem(409,"This key already identifies another itinerary")
         return 200, {"id":prior["id"],"ride_ids":list(prior["rides"])}
-    try:
-        origin, dest = (PLACES[command[k]] for k in ("origin_id","destination_id"))
-    except (KeyError,TypeError):
-        raise Problem(400,"Select supported pickup and drop-off points")
-    legs = [(origin,dest,command["pickup_at"])]
+    route = None
+    if keys == by_point:
+        # Any point (current location or a searched address), snapped to areas.
+        a, b = places_geo.point(command["origin"],"pickup"), places_geo.point(command["destination"],"drop-off")
+        trip = places_geo.corridor(a, b)
+        miles10, minutes = places_geo.estimate(a, b)
+        ia, ib = places_geo.anchors(trip)
+        origin, dest = PLACES[ia], PLACES[ib]
+        route = dict(pickup=a, dropoff=b, miles10=miles10, minutes=minutes)
+    else:
+        try:
+            origin, dest = (PLACES[command[k]] for k in ("origin_id","destination_id"))
+        except (KeyError,TypeError):
+            raise Problem(400,"Select supported pickup and drop-off points")
+    legs = [(origin,dest,command["pickup_at"],route)]
     if command["return_at"] is not None:
-        legs.append((dest,origin,command["return_at"]))
+        back = route and dict(route, pickup=route["dropoff"], dropoff=route["pickup"])
+        legs.append((dest,origin,command["return_at"],back))
     # create() appends only to these collections. Publish after every leg succeeds.
     # dispatch() holds the market lock. SQLite also holds its writer transaction.
     staged = copy(market)
@@ -72,11 +90,12 @@ def submit(market, rider, command):
     itinerary = str(uuid4())
     rides = []
     options = {k:command[k] for k in ("vehicle","seats","bags","experience") if k in command}
-    for number,(start,end,stamp) in enumerate(legs,1):
+    for number,(start,end,stamp,leg_route) in enumerate(legs,1):
         if number==2 and dt(stamp) < earliest:
             raise Problem(400,"Return must follow the modeled arrival, including stops")
-        payload = dict(options, **corridor(start,end), pickup_at=stamp, request_id=str(uuid4()))
-        ride = staged.create(rider,payload)
+        trip = places_geo.corridor(leg_route["pickup"],leg_route["dropoff"]) if leg_route else corridor(start,end)
+        payload = dict(options, **trip, pickup_at=stamp, request_id=str(uuid4()))
+        ride = staged.create(rider,payload,route=leg_route,price_mode=mode)
         earliest = dt(stamp)+timedelta(minutes=ride["duration_min"])
         rid = ride["id"]
         rides.append(rid)
@@ -156,7 +175,9 @@ def load(db,m):
         if n>len(row["rides"]) or m._requests[rid]["passenger"]!=owner:
             raise RuntimeError("Invalid itinerary ownership or sequence")
         ride = m._requests[rid]
-        if any(ride.get(k)!=v for k,v in corridor(PLACES[a],PLACES[b]).items()):
+        expected = (places_geo.corridor(ride["pickup_point"],ride["dropoff_point"]) if ride.get("pickup_point")
+                    else corridor(PLACES[a],PLACES[b]))
+        if any(ride.get(k)!=v for k,v in expected.items()):
             raise RuntimeError("Ride and itinerary disagree")
         if n==2:
             first=m._trip_points.get(row["rides"][0])

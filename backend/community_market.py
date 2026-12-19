@@ -124,9 +124,10 @@ from .trip_contact import TripContact  # noqa: E402
 from .trip_share import TripShare  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
+from .quotes import Quotes  # noqa: E402
 
 
-class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -362,11 +363,13 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
-    def create(self, passenger, body):
+    def create(self, passenger, body, route=None, price_mode="OFFERS"):
+        """route (from itineraries, never from the client body): exact points and their estimate."""
         destination = None
         if isinstance(body, dict) and body.get("direction") == "CITY":
             destination = get_enum(body.get("destination_zone"), ZONES, "destination area")
-            if body.get("airport") is not None or destination == body.get("zone"):
+            # Two addresses in the same area are fine; two test places in one area aren't a trip.
+            if body.get("airport") is not None or (destination == body.get("zone") and route is None):
                 raise Problem(400, "Choose two different city areas without an airport")
             body = {k:v for k,v in body.items() if k != "destination_zone"}
         details=self._request_details(passenger,body)
@@ -375,13 +378,17 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
         if destination is not None:
             airport, direction = None, "CITY"
             zone = get_enum(body["zone"], ZONES, "pickup area")
-            miles, minutes = estimate(zone, destination)
+            miles, minutes = (route["miles10"], route["minutes"]) if route else estimate(zone, destination)
             details["destination_zone"] = destination
         else:
             airport=get_enum(body["airport"],ROUTES,"airport")
             zone=get_enum(body["zone"],ROUTES[airport],"zone")
             direction=get_enum(body["direction"],("TO_AIRPORT","FROM_AIRPORT"),"direction")
-            miles,minutes=ROUTES[airport][zone]
+            miles,minutes=(route["miles10"], route["minutes"]) if route else ROUTES[airport][zone]
+        if route:
+            details.update(pickup_point=dict(route["pickup"]), dropoff_point=dict(route["dropoff"]))
+        if price_mode == "BOOK_NOW":
+            details["price_mode"] = "BOOK_NOW"
         requested=dict(airport=airport,zone=zone,direction=direction,pickup_at=pickup.isoformat(),
                        distance_miles10=miles+details.get("stop_extra_miles10",0),
                        duration_min=minutes+details.get("stop_extra_minutes",0),**deepcopy(details))
@@ -400,6 +407,9 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
         ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True,
               "created_at":self.clock().isoformat(),
               "rate_card_version":rate_cards.current(self.clock())["version"]}
+        if ride.get("price_mode")=="BOOK_NOW":
+            # Fixed price from the public rate card; the first driver to accept it gets the ride.
+            ride["book_now_fare_cents"]=fair_fares.suggested_fare(ride)
         self._requests[ride["id"]]=ride
         self._original_requests[ride["id"]]=deepcopy(requested)
         self._request_keys[(passenger,key)]=ride["id"]
@@ -453,6 +463,8 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
                 suggested=fair_fares.suggested_fare(r)
                 item.update(suggested_fare_cents=suggested,max_fare_cents=fair_fares.max_fare(suggested),
                             fare_steps_cents=fair_fares.raise_steps(suggested))
+                if r.get("book_now_fare_cents") is not None:
+                    item["book_now_fare_cents"]=r["book_now_fare_cents"]
             # This driver's own latest offer, so a reload shows it (#40). Never other drivers' offers.
             mine=[o for o in self._offers.values() if o["invitation"]==iid and o["driver"]==driver]
             if mine:
@@ -481,6 +493,9 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
         if any(o["invitation"]==iid and o["status"] in ("OFFERED","REVIEW_REQUIRED") for o in self._offers.values()):
             raise Problem(409,"One active offer per invitation")
         suggested=fair_fares.suggested_fare(r)
+        book_now=r.get("book_now_fare_cents")
+        if book_now is not None and fare!=book_now:
+            raise Problem(409,f"This rider booked at a fixed price: accept ${book_now/100:.2f}")
         if fare>fair_fares.max_fare(suggested):
             # PRICE-01: drivers may raise the rate-card fare, but only up to the published cap.
             raise Problem(400,f"Offer at most ${fair_fares.max_fare(suggested)/100:.2f}, 30% above the suggested ${suggested/100:.2f}")
@@ -491,6 +506,9 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
         self._offers[oid]=offer
         self._bid_keys[(driver,key)]=oid
         self._event("OFFER_CREATED",oid,driver)
+        if book_now is not None and offer["status"]=="OFFERED":
+            # The rider already agreed to this price: the first driver to accept it is assigned.
+            self.accept(r["id"],r["passenger"],{"offer_id":oid})
         return self._offer_view(offer)
 
     def withdraw(self,driver,iid,body):
@@ -1116,7 +1134,9 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
             if path=="/safety-cases" and method=="GET":
                 return 200,self.case_list(uid,role)
             if path=="/trip-history" and role=="driver" and method=="GET":
-                return 200,[self._request_view(r) for r in self._requests.values() if r.get("driver")==uid and r["status"]=="COMPLETED"]
+                # Past trips keep the areas, not the rider's exact pickup and drop-off points.
+                return 200,[{k:v for k,v in self._request_view(r).items() if k not in ("pickup_point","dropoff_point")}
+                            for r in self._requests.values() if r.get("driver")==uid and r["status"]=="COMPLETED"]
             case_match=re.fullmatch(r"/safety-cases/([a-f0-9-]{36})/decision",path)
             if case_match and role=="reviewer" and method=="POST":
                 return 200,self.case_decision(uid,case_match.group(1),body)
@@ -1130,6 +1150,8 @@ class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedg
             if path=="/dispatch-cycle" and role=="reviewer" and method=="POST":
                 fields(body,())
                 return 200,self.dispatch_cycle()
+            if path=="/quotes" and role=="passenger" and method=="POST":
+                return 200,self.quote(uid,body)
             if path=="/itineraries" and role=="passenger" and method=="POST":
                 return itineraries.submit(self,uid,body)
             if path=="/requests" and role=="passenger":
