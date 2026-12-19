@@ -1,134 +1,191 @@
-# RideGuru v0.16 (development; production readiness plan)
+# RideGuru
 
-**Local-only synthetic demonstration; not safe for public operation or real rides.**
-RideGuru is a general-purpose community mobility platform. Both local servers support airport transfers and city rides between nine Houston-area zones.
-This release builds from the legacy AWS v0.5 prototype and uses the community charter and requirements v5.0.
-The existing commission-based app and AWS template are retained for historical regression only.
-The legacy template is not suitable for launching the community service. Production security,
-infrastructure and operating approvals remain unverified.
+**A ride app owned by its drivers, built in the open and run by its community: no commission, no CEO, no investors.**
 
-## Try a city ride
+> **Status:** working software in test mode, with synthetic people and simulated payments.
+> It is not a company yet and does not carry real passengers. See [What's needed before real rides](#whats-needed-before-real-rides).
 
-Run `python community_local.py` and open http://127.0.0.1:8081/. Choose **City ride** and two distinct areas. Select **Round trip** for two separately priced requests. Use **Drive** to submit a private fare and **Trips** to compare and accept offers. The map and search use synthetic pickup and drop-off points. Both legs are now created in one transaction. Check Trips after an uncertain response before changing details.
+---
 
-Read [Location selection, transaction rules and database upgrades](docs/ITINERARIES.md) before opening an older local database.
+## The idea in one minute
 
-City requests use `direction="CITY"`, `airport=null`, `zone` for pickup and `destination_zone` for drop-off. Each city estimate uses synthetic center coordinates, a 1.25 distance multiplier, 35 mph and five minutes of access time. These figures do not use traffic or live addresses. Stops add the same modeled allowances as airport rides. City trips exclude airport fees, airport permits, flight plans and airport return matching. Driver and vehicle checks still apply.
+Today's ride apps keep a large share of every fare, change prices and pay with no explanation,
+and drivers have no say in how the company is run. RideGuru turns that around:
 
-Run `python scripts/pilot_first_ride_smoke.py --city` to exercise the authenticated city flow with temporary synthetic accounts and simulated payments. Omit the flag for the airport flow.
+| | Today's ride apps | RideGuru |
+|---|---|---|
+| **Who owns it** | Investors | The drivers, as a cooperative: one driver, one vote |
+| **Who runs it** | A CEO and paid managers | An elected, unpaid board of drivers; AI agents do the routine work; humans sign |
+| **Driver pay** | A commission comes off every fare | **Drivers keep the whole fare.** No commission |
+| **How it's paid for** | Commission and surge pricing | A small, equal **driver subscription** that covers the real costs, nothing more |
+| **Prices** | Set by an algorithm | A **public rate card**. Riders can book at that price or ask drivers for offers; drivers can raise a fare only within a published cap |
+| **Where the money goes** | Private | **Every dollar in and out is on a public page** |
+| **Who builds it** | Employees | **Anyone.** The code is open source and work is paid per task through public bounties |
+| **If money runs out** | Investors decide | The public page shows how many months are left; members vote on what to do, and an unfunded co-op winds down in an orderly way instead of stranding riders |
 
-## Production engineering priority
+**In short:** drivers drive and own it, the public builds it, everyone can see the books, and
+the app keeps running only as long as its members keep it funded. Responsibility sits with the
+community instead of a CEO.
 
-[P1a PostgreSQL reservation foundation](docs/POSTGRES_RESERVATION_FOUNDATION.md): isolated database implementation and integration tests; the existing pilot is unchanged.
+## How the money works
 
-[Production engineering plan](docs/PRODUCTION_ENGINEERING_PLAN.md): database, security, payments, operational readiness and measured restricted-pilot gates before nonessential expansion. No paid infrastructure or actual payments are authorized.
+```mermaid
+flowchart LR
+    R[Rider pays the fare] --> D[Driver keeps 100% of the fare]
+    R --> P[Pass-through costs at cost:<br/>card processing, insurance,<br/>airport fee]
+    D -. monthly subscription .-> C[Co-op budget]
+    C --> I[Insurance, permit,<br/>legal, hosting]
+    C --> B[Bounties: paid tasks<br/>for developers and others]
+    C --> S[Reserve: at least<br/>3 months of costs]
+    C --> W[(Public cost page:<br/>every payment,<br/>months of runway)]
+```
 
-## Readiness review
+- **Dues formula:** *monthly dues per driver = (approved monthly budget + reserve top-up) ÷ active drivers*.
+  For example, a $20,000 budget shared by 400 drivers is $50 a month each, about $1.67 a day.
+  Real figures come from insurance and provider quotes. Members vote when dues change by more than 10%.
+- **Runway rules** are published in advance:
+  - **6+ months left:** normal operation.
+  - **3–6 months:** the apps warn, and members vote on dues or the budget.
+  - **Under 3 months:** only safety, compliance and insurance spending.
+  - **Under 1 month:** orderly wind-down. Booked rides are completed, refunds paid and taxes filed.
+- **Pass-through costs** (card processing, insurance per trip, airport fees) are shown on every
+  receipt at cost, with no markup.
 
-See [v0.12 readiness review and v0.12.1 hardening](docs/REVIEW_V0.12_READINESS.md). Local-only pilot; launch and scalable storage remain gated.
+## Who decides what
 
-## Driver-controlled return matching and productization
+```mermaid
+flowchart TD
+    M[Driver-members<br/>one member, one vote] -->|elect, can recall| BD[Board of 5+ drivers<br/>unpaid, fixed terms]
+    M -->|vote on budget, dues,<br/>features to fund| BD
+    BD -->|fills the roles the law requires| O[President, secretary,<br/>treasurer: sign filings<br/>and payments]
+    A[AI agents: bookkeeping, drafting filings,<br/>support triage, code review, bounty checks] -->|prepare work for| O
+    A -->|publish logs| W[(Public ledger and<br/>decision record)]
+    F[Freelancers and contributors] -->|claim and deliver bounties| A
+    BD -->|sets bounty prices| F
+```
 
-See [v0.16 release notes](docs/COMMUNITY_RELEASE_V0.16.md) and the [production decision gates](docs/PRODUCTIZATION_GATE.md). Scoped opt-in watch, actual synthetic request matches, independently chosen return fares, consented checkout, measured completed-pair attribution with modeled economics. No live demand, paid data, forced discount or automatic assignment.
+- **Drivers own it.** Each driver who pays the subscription becomes a member with one vote.
+- **There are no executives.** Texas cooperative law requires a board of at least five directors, plus officers; they are
+  elected driver-members, unpaid, on fixed terms, and members can recall them.
+- **AI does the routine work, and humans stay accountable.** Agents keep the books, draft tax and
+  permit filings, sort support cases and check code. They never hold bank credentials or sign
+  anything. A named human signs anything that moves money, binds the co-op legally or affects a
+  driver's ability to work.
+- **One budget authority with open books.** Other driver co-ops ran into trouble when two
+  boards fought over money or the books were closed (see [Lessons from others](#lessons-from-others)).
 
-## Flight-aware continuity and private reminders
+The current written proposal is in [GOVERNANCE.md](GOVERNANCE.md). It is an interim proposal, not an adopted charter.
 
-See [v0.15 release notes](docs/COMMUNITY_RELEASE_V0.15.md): opt-in synthetic flight observations, later inbound pickup recommendations, outbound check-in warnings, passenger decisions, flight-disruption no-show protection, and durable in-app booking/recovery reminders. No real airline feed or external push delivery.
+## How anyone can build it: paid bounties
 
-## Private feedback and trip support
+Work isn't done by employees. It's posted as priced tasks anyone can pick up:
 
-See [v0.14 release notes](docs/COMMUNITY_RELEASE_V0.14.md): private two-sided completed-trip feedback; booking, payment and service cases; versioned reviewer decisions and reopen; consent-limited item coordination with no personal contact exchange.
+1. A task is posted as a GitHub issue with its **price**, its **acceptance test** and the requirement it closes.
+2. One person claims it. The claim lapses after 7 days without progress.
+3. They deliver a pull request (or a document, for non-code work such as legal or design).
+4. An AI agent runs the acceptance test, and a second contributor reviews it.
+5. On acceptance, the treasurer releases payment within 7 days, and the payment shows on the public cost page.
 
-## Safety continuity and reviewed renewals
+Bounties aren't only for code. Examples include Spanish translation, an accessibility audit, a
+security review, interviews with 20 Houston drivers, and Texas cooperative bylaws from a licensed
+attorney. Until dues start, bounties need seed money from founding members or grants, shown
+publicly like any other income.
 
-See [v0.13 safety continuity](docs/COMMUNITY_RELEASE_V0.13.md): independently reviewed synthetic eligibility renewal, case-specific restrictions and appeal, bounded pickup correction, and safe pre-start replacement preserving the booking and authorization.
+## What the app does today (test mode)
 
-## Authenticated first-ride pilot (zero cloud cost)
+Both a web app and a phone app (iPhone and Android, from one codebase) are working against local test servers.
 
-See [First ride test guide](docs/FIRST_RIDE_READY.md). Run `python pilot_local.py --init-reviewer test-reviewer` once, then `python pilot_local.py` and open http://127.0.0.1:8082/. Separate synthetic accounts, driver review, consented location test, simulated checkout, receipt and payout. No real identities or funds.
+**Riders**
+- Airport rides (IAH, Hobby) and city rides across nine Houston-area areas, one-way or round trip
+- Prices up front from the public rate card; drivers send offers within a published cap, and the rider picks
+- Shared rides: choose "up to 1 stop" or "up to 2 stops" and save 20–30%; both riders agree first
+- Flash discounts: drivers heading home empty from the airport offer a lower price
+- Live trip status and map, a trip link for family, in-app messages and masked test calls
+- Reschedule, cancel, receipts with every cost line, ratings, help, flight-aware pickups
+- English and Spanish
 
-## Rider and driver experience
+**Drivers**
+- Choose when to drive. Ride invitations show the distance, estimated net after car costs and
+  the suggested fare; the driver keeps the whole fare
+- A ride back from the airport, shared trips as one job, flash discounts on the empty trip home
+- Earnings and costs per mile, a subscription instead of commission (first month free)
 
-See [v0.12 release notes](docs/COMMUNITY_RELEASE_V0.12.md): saved/preferred drivers with opt-in and explicit fallback, fresh repeat trips, five reviewed synthetic vehicle classes, equipment requirements and bounded stops with schedule allowances.
+**Everyone**
+- A public **cost page** and a versioned public **rate card**
+- Open source code and a public, machine-readable contract for every API call
 
-## Route-aware return advisory
+A step-by-step guide to every screen is in [docs/APP_GUIDE.md](docs/APP_GUIDE.md).
 
-See [v0.11 route and optimization notes](docs/COMMUNITY_RELEASE_V0.11.md).
-Use the driver's existing return planner; optional local OSRM table improves
-partial-route evidence, with explicit modeled fallback, and no automatic
-assignment. Optional H3 and OR-Tools support are isolated from the default
-standard-library run.
+## Try it in five minutes
 
-## Existing demo (zero cloud cost)
+You need Python 3.12 (3.11 works) and nothing else. No cloud account, paid service or real data is involved.
 
-Python 3.12, standard library only. Use the [local launch and test guide](docs/LOCAL_TEST_GUIDE.md) for clone instructions, recovery, return matching, availability, restart and reset. From the checkout:
-
-```powershell
+```bash
+git clone https://github.com/kumarvvin/RideGuru.git
+cd RideGuru
 python community_local.py
 ```
 
-Open http://127.0.0.1:8081/ in your browser. This server binds only to loopback. The demo header
-selects **fabricated test identities**, not authenticated customers. Never expose it via tunneling
-or a proxy. Synthetic state persists by default in .rideguru/community.sqlite3; use only test identities. No real passenger information, charges, insurance,
-identity verification, flight data, permits or commercial bookings are involved.
+Open <http://127.0.0.1:8081/app>. Use the name at the top to switch between **Rider A**,
+**Rider B**, **Driver A** and **Driver B**: book as a rider, then switch to a driver to make an offer.
 
-1. Passenger A: request a Katy → IAH ride with a pickup tomorrow.
-2. Driver A: view an anonymized corridor invitation and enter an independently chosen fare, e.g. $75.
-3. Driver B can see their own invitation and offer their own price. Neither driver sees competitor bids.
-4. Passenger A: compare qualified offers plus itemized fee estimates and select one. The assignment locks driver pay; the other offer closes.
-5. In a new request, try a $1 bid. It stays out of the passenger's list until the synthetic reviewer gives a reasoned decision. A low price alone is not proof of wrongdoing. The sandbox threshold is illustrative, not an approved fare floor.
-6. Unverified Driver sees no invitations.
+- **Windows:** if it stops with `No time zone found`, run `python -m pip install tzdata` first.
+- **On your phone:** see `scripts/mobile_web.py` (same Wi-Fi; add `--https` so the phone can share its location).
+- **Signed-in mode** with separate accounts, review and simulated payments: [docs/FIRST_RIDE_READY.md](docs/FIRST_RIDE_READY.md).
 
-The fixed $3.50 operating contribution, airport fees and 2.9% + 30¢ processing gross-up are
-illustrations. Actual fees/taxes, lawful pricing and processing provider terms require verification.
-No commission is withheld, and no funds move.
+## What's needed before real rides
 
-## Repeatable verification
+Being honest about the gap is part of the model. Before RideGuru carries a single real passenger:
 
-```powershell
-python -m unittest discover -s tests -p "test_community*.py" -v
-python scripts/community_smoke.py
-python scripts/community_journey_smoke.py
-python scripts/pilot_first_ride_smoke.py
-python scripts/pilot_return_route_smoke.py
-python scripts/return_assignment_benchmark.py
-python -m compileall -q backend community_local.py pilot_local.py
-```
+| Need | Why | Status |
+|---|---|---|
+| A legal entity: a **Texas cooperative association** | Texas issues ride-company permits only to a legal entity, and banks and insurers need named signers | Planned (attorney bounty) |
+| A **TDLR ride-company permit** | Required by Texas law; $10,500 to apply and $7,500 to renew ([TDLR](https://www.tdlr.texas.gov/media/pdf/TNC%20at%20a%20Glance.pdf)) | Not started |
+| **Insurance** for every trip | Required; usually the largest cost | Quotes needed |
+| **Real payments** with per-rider holds | Pay drivers and pass through costs safely | In development |
+| **Production database and hosting** | Today's test database is built for one computer | Designed, not built |
+| **Independent security review** and a **privacy policy** for addresses and locations | Real riders' homes and trips are sensitive | Bounty listed |
+| **Driver screening** through a licensed provider | Safety rules can't be waived by votes | Simulated today |
 
-For historical v0.5 regression tests only, install optional dev requirements (boto3/cfn-lint)
-and run `python -m unittest discover -s tests -v`. CI can install these in its environment.
-Do not treat the old app's synthetic rates/behavior as the new product policy.
+## Lessons from others
 
-## Roadmap
+| Platform | Model | Lesson for RideGuru |
+|---|---|---|
+| [Drivers Cooperative Colorado](https://www.shareable.net/driving-change-the-story-of-the-drivers-cooperative-colorado/) | Driver-owned co-op; drivers keep 80% | Insurance and fundraising took years; start compliance early |
+| [The Drivers Cooperative](https://en.wikipedia.org/wiki/The_Drivers_Cooperative) (New York) | Worker co-op with two boards | [Boards clashed over spending](https://documentedny.com/2024/10/07/forman-nyc-driver-cooperative-taxi-ride-share/): one budget authority, open books |
+| [Eva](https://p2pfoundation.net/EVA_Mobility_Coop) (Montreal) | Drivers and riders are members | Riders can be members too; one app can serve many local co-ops |
+| [CoopCycle](https://coopcycle.org/en/) (Europe) | Federation of delivery co-ops | Shared open source software and hosting across co-ops |
+| [Namma Yatri](https://restofworld.org/2025/uber-ola-copy-india-zero-commission-ride-hailing-app/) (India) | Zero commission, driver subscription, open source | Subscription funding works at scale; RideGuru adds driver ownership |
+| [Arcade City](https://decrypt.co/4664/rideshare-rebels-arcade-city-austin-police-sting?amp=1) (Austin) | Informal driver network | Without a permit, drivers were ticketed: compliance is not optional |
 
-See [v0.11 release status](docs/COMMUNITY_RELEASE_V0.11.md), [v0.10 release status](docs/COMMUNITY_RELEASE_V0.10.md), [v0.9 release status](docs/COMMUNITY_RELEASE_V0.9.md), [functional completeness and backlog](docs/FUNCTIONAL_COMPLETENESS.md), [development backlog](docs/DEVELOPMENT_PLAN.md),
-[governance proposal](GOVERNANCE.md) and [public requirements](docs/REQUIREMENTS.md).
-No AWS setup or paid API is necessary for local tests.
+## How to help
 
-## Open source and participation
+- **Drivers:** tell us what you earn, what you spend and what a fair subscription would be. Open an issue or join the interviews.
+- **Developers and designers:** pick an issue or a bounty. Read [CONTRIBUTING.md](CONTRIBUTING.md) and
+  [docs/CO_DEVELOPMENT.md](docs/CO_DEVELOPMENT.md).
+- **Lawyers, accountants and insurance brokers:** the legal entity, permit, insurance and tax setup are the biggest open tasks.
+- **Riders:** try the test app and report anything confusing.
 
-The public project and application are named RideGuru.
-The current source is licensed under the [GNU Affero General Public License,
-version 3 only](LICENSE) (SPDX: AGPL-3.0-only). Everyone may use, study, modify,
-redistribute and operate the software, including commercially, subject to its
-terms. Section 13 requires an operator of a modified network-interactive version
-to offer its corresponding source to users interacting with that version.
-Deployments must implement a prominent source-code offer pointing to the exact
-deployed version where required. Third-party dependencies retain their own
-licenses. The software license is not a transportation permit or a grant of
-trademark rights. See [license history](LICENSE-HISTORY.md) for earlier MIT
-releases; earlier grants are not revoked.
+**How AI helps build it.** Two AI coding agents (Anthropic's Claude and OpenAI's Codex) work
+on separate parts of the code, on separate branches, through pull requests. AI never approves
+or merges its own work and never deploys: a human reviews and merges every change. See
+[docs/AI_DEVELOPMENT_GOVERNANCE.md](docs/AI_DEVELOPMENT_GOVERNANCE.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for proposals and changes and
-[SECURITY.md](SECURITY.md) for responsible disclosure. Governance is an interim proposal,
-not an incorporated entity or a funded commitment. No real rides are authorized by this demo.
+## More reading
 
-## AI-enabled development governance
+- [App guide](docs/APP_GUIDE.md): every screen, step by step
+- [Requirements](docs/REQUIREMENTS.md) and [development plan](docs/DEVELOPMENT_PLAN.md)
+- [Governance proposal](GOVERNANCE.md)
+- [Production engineering plan](docs/PRODUCTION_ENGINEERING_PLAN.md): database, security, payments
+- [API contract](docs/api/README.md)
+- [Technical history, v0.5 to v0.16](docs/RELEASE_HISTORY.md): release notes and verification commands
 
-See the [review governance design](docs/AI_DEVELOPMENT_GOVERNANCE.md). The repository has a no-cost, deterministic risk/evidence planner and an advisory PR workflow. AI model integration is future work; no AI agent can approve a merge or deploy.
+## License
 
-The [governed contribution workflow](docs/CONTRIBUTION_WORKFLOW.md) describes automatic proposal intake, exact-revision scope review, PR linkage and the optional local AI review adapter.
+RideGuru is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+Anyone may use, study, change and run it, including commercially. Anyone who runs a modified
+version as a service must share their source code with its users. Earlier releases were MIT
+licensed; see [LICENSE-HISTORY.md](LICENSE-HISTORY.md). The license is not a transportation permit or a trademark grant.
 
-## Reference platforms
-
-The proposed [mobility reference review and parity plan](docs/MOBILITY_REFERENCE_REVIEW.md) documents Namma Yatri source inspection, Colorado Drivers Cooperative operations, Vision 2030 and the corresponding RideGuru capability/testing backlog. It does not claim feature parity or production readiness.
+This README describes a plan, not legal or tax advice. Governance is an interim proposal, not an
+incorporated entity or a promise of pay. No real rides are authorized.
