@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Help during or after a ride (safety reports, support cases), private ratings and flights.
 import React, { useState } from "react";
-import { Linking, Text, View } from "react-native";
+import { Linking, View } from "react-native";
 import type { Ride } from "../api/client";
 import { useAct, useApp } from "../app-context";
 import { FLIGHT_REASONS, HELP, HELP_NAMES, clock, friendly } from "../format";
-import { Banner, Button, C, Choices, Field, Label, Muted, MultiChoices, Segmented, Sheet } from "../ui";
+import { Banner, Button, C, Choices, Field, Label, Muted, MultiChoices, Segmented, Sheet, Text } from "../ui";
 import { TimePicker } from "./Book";
 
 const ITEM_KINDS = ["LOST_ITEM", "FOUND_ITEM"];

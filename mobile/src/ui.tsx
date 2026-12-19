@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Small shared building blocks. Colours follow web/app.html.
 import React, { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
+import { tr } from "./i18n";
+
+/** Text in the chosen language. Strings (and runs of strings and numbers) are translated. */
+export function Text({ children, accessibilityLabel, ...props }: TextProps & { children?: React.ReactNode }) {
+  const parts = React.Children.toArray(children);
+  const plain = parts.every((c) => typeof c === "string" || typeof c === "number");
+  const shown = plain && parts.length ? tr(parts.join("")) : parts.map((c) => (typeof c === "string" ? tr(c) : c));
+  return <RNText accessibilityLabel={accessibilityLabel === undefined ? undefined : tr(accessibilityLabel)} {...props}>{shown}</RNText>;
+}
 
 export const C = {
   ink: "#131e38", ink2: "#26345a", muted: "#55607a", line: "#dce2ef", soft: "#eef1f7", bg: "#f5f7fb",
@@ -57,7 +66,7 @@ export function Button({ label, onPress, kind = "primary", disabled, testID }: B
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={tr(label)}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={async () => {
@@ -80,9 +89,9 @@ export function Button({ label, onPress, kind = "primary", disabled, testID }: B
 export function Segmented<T extends string>({ value, options, onChange, label }:
   { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={s.segment}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={tr(label)} style={s.segment}>
       {options.map(([v, text]) => (
-        <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: v === value }} accessibilityLabel={text}
+        <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: v === value }} accessibilityLabel={tr(text)}
           onPress={() => onChange(v)} style={[s.segmentItem, v === value && s.segmentOn]}>
           <Text style={[s.segmentText, v === value && { color: C.ink, fontWeight: "700" }]}>{text}</Text>
         </Pressable>
@@ -95,9 +104,9 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 export function Choices<T extends string>({ value, options, onChange, label }:
   { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={s.choices}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={tr(label)} style={s.choices}>
       {options.map(([v, text]) => (
-        <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: v === value }} accessibilityLabel={label + ": " + text}
+        <Pressable key={v} accessibilityRole="radio" accessibilityState={{ selected: v === value }} accessibilityLabel={tr(label) + ": " + tr(text)}
           onPress={() => onChange(v)} style={[s.choice, v === value && s.choiceOn]}>
           <Text style={[s.choiceText, v === value && { color: C.white }]}>{text}</Text>
         </Pressable>
@@ -111,10 +120,10 @@ export function Stepper({ label, value, min, max, onChange, unit, format }:
   const shown = format ? format(value) : `${value} ${value === 1 ? unit[0] : unit[1]}`;
   return (
     <View style={s.stepper}>
-      <Pressable accessibilityRole="button" accessibilityLabel={"Fewer " + unit[1]} disabled={value <= min}
+      <Pressable accessibilityRole="button" accessibilityLabel={tr("Fewer " + unit[1])} disabled={value <= min}
         onPress={() => onChange(value - 1)} style={[s.stepButton, value <= min && { opacity: 0.4 }]}><Text style={s.stepSign}>−</Text></Pressable>
-      <Text accessibilityLabel={label + ": " + shown} style={s.stepValue}>{shown}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={"More " + unit[1]} disabled={value >= max}
+      <Text accessibilityLabel={tr(label) + ": " + tr(shown)} style={s.stepValue}>{shown}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr("More " + unit[1])} disabled={value >= max}
         onPress={() => onChange(value + 1)} style={[s.stepButton, value >= max && { opacity: 0.4 }]}><Text style={s.stepSign}>+</Text></Pressable>
     </View>
   );
@@ -124,7 +133,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={{ gap: 4 }}>
       <Text style={s.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} placeholderTextColor={C.muted} style={s.input} {...props} />
+      <TextInput accessibilityLabel={tr(label)} placeholderTextColor={C.muted} style={s.input} {...props} />
     </View>
   );
 }
@@ -137,11 +146,11 @@ export function Label({ children }: { children: React.ReactNode }) {
 export function Sheet({ title, visible, onClose, children }: { title: string; visible: boolean; onClose: () => void; children: React.ReactNode }) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(19,30,56,0.45)" }} />
+      <Pressable accessibilityLabel={tr("Close")} onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(19,30,56,0.45)" }} />
       <View accessibilityViewIsModal style={{ backgroundColor: C.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "85%" }}>
         <View style={{ flexDirection: "row", alignItems: "center", padding: 16, borderBottomWidth: 1, borderBottomColor: C.line }}>
           <Text accessibilityRole="header" style={[s.h2, { flex: 1 }]}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={"Close " + title} onPress={onClose} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr("Close") + " " + tr(title)} onPress={onClose} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
             <Text style={{ color: C.info, fontWeight: "700", fontSize: 16 }}>Close</Text>
           </Pressable>
         </View>
@@ -155,11 +164,11 @@ export function Sheet({ title, visible, onClose, children }: { title: string; vi
 export function MultiChoices({ values, options, onChange, label, max }:
   { values: string[]; options: [string, string][]; onChange: (v: string[]) => void; label: string; max: number }) {
   return (
-    <View accessibilityLabel={label} style={s.choices}>
+    <View accessibilityLabel={tr(label)} style={s.choices}>
       {options.map(([v, text]) => {
         const on = values.includes(v);
         return (
-          <Pressable key={v} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={label + ": " + text}
+          <Pressable key={v} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={tr(label) + ": " + tr(text)}
             onPress={() => onChange(on ? values.filter((x) => x !== v) : values.length < max ? [...values, v] : values)}
             style={[s.choice, on && s.choiceOn]}>
             <Text style={[s.choiceText, on && { color: C.white }]}>{text}</Text>

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver: find a paid ride back from an airport drop-off instead of driving back empty.
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { components } from "../api/schema";
 import { useApp } from "../app-context";
 import { clock, friendly, miles, money } from "../format";
-import { Banner, Button, C, Card, Choices, Field, H2, Label, Muted, Row, Segmented } from "../ui";
+import { Banner, Button, C, Card, Choices, Field, H2, Label, Muted, Row, Segmented, Text } from "../ui";
 import { TimePicker } from "./Book";
 
 type Anchor = components["schemas"]["ReturnAnchor"];

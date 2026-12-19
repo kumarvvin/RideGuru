@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import appData from "./data/app-data.json";
+import { locale } from "./i18n";
 
 export type Place = { id: string; area: string; label: string };
 
@@ -37,11 +38,11 @@ export function count(n: number, word: string) {
 }
 
 export function when(iso: string) {
-  return new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleString(locale(), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 }
 
 export function niceName(label?: string | null) {
