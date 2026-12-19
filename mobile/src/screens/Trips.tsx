@@ -10,6 +10,7 @@ import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
 import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
+import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
@@ -65,6 +66,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
                 <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
               </Row>
               {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <FlashChips pricing={o.pricing} />
               <Muted small>{feeLine(o.pricing)}</Muted>
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />

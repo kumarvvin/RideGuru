@@ -10,6 +10,7 @@ import {
 import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper, Text } from "../ui";
 import { locale } from "../i18n";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
+import { FlashBanner } from "./Flash";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -139,6 +140,8 @@ export function BookScreen() {
     <View style={{ gap: 16 }}>
       <H1>Book a ride</H1>
       <Segmented label="Service" value={service} onChange={setService} options={[["airport", "Airport"], ["city", "City ride"]]} />
+      {service === "airport" ? <FlashBanner chosen={(l) => toAirport === "from" && airport === l.airport && area === l.zone}
+        onUse={(l) => { setToAirport("from"); setAirport(l.airport); setArea(l.zone); setRound(false); setFromPoint(null); setToPoint(null); setPickup(new Date(l.earliest_pickup_at)); }} /> : null}
       <Card>
         {service === "airport" ? (
           <>

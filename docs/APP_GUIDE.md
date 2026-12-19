@@ -122,6 +122,24 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 - Earnings shows **per hour of trip time** over the last 30 days. Waiting and empty driving aren't
   counted yet, so the real hourly rate is lower; the screen says so.
 
+## Flash discounts on empty trips home (drivers)
+
+After a drop-off at the airport a driver usually drives home empty. On **Rides**, within 30 minutes
+of finishing a trip to the airport, a driver can tap **Offer a flash discount** instead:
+
+1. Choose the area you're heading to, **10%**, **20%** or **30% off**, and how long to wait (30, 45
+   or 60 minutes). Tick "I'm still at IAH" first. One listing at a time; you need to be available.
+2. Riders booking from that airport see "Empty car leaving IAH for Katy · save 20%" with the price
+   and the time it ends. No driver name, car or location is shown. **Use this** fills in the booking.
+3. Every waiting request from that airport to that area with a pickup before the listing ends gets
+   your offer at the discounted rate-card fare, marked **Flash discount**. That includes requests
+   already waiting when you list and new ones as they're booked. All the usual checks still apply.
+4. The first rider to accept takes it. Your other flash offers are withdrawn and the listing ends.
+   You can also tap **End listing** at any time. You keep the whole discounted fare.
+
+If you can't take a ride right now (offline, or another booking in the way), the listing is paused
+and riders don't see it.
+
 ## Shared rides (quick demo)
 
 Like flights: **Nonstop**, **Up to 1 stop · save 20%** or **Up to 2 stops · save up to 30%**, chosen

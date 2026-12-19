@@ -141,6 +141,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/empty-legs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Flash discounts: drivers heading home empty from an airport */
+        get: operations["getEmptyLegs"];
+        put?: never;
+        /** List your empty trip home at a discount, right after an airport drop-off */
+        post: operations["postEmptyLegs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empty-legs/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your recent flash listings */
+        get: operations["getEmptyLegsMine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/empty-legs/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End your flash listing */
+        post: operations["postEmptyLegsByIdEnd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feedback": {
         parameters: {
             query?: never;
@@ -939,6 +991,8 @@ export interface components {
             discount_percent?: number;
             rate_card_version?: string;
             fare_policy_version?: string;
+            flash_discount_percent?: number;
+            regular_total_cents?: number;
         } & {
             [key: string]: unknown;
         };
@@ -1079,6 +1133,47 @@ export interface components {
             solo_fare_cents: number;
             airport?: string | null;
             distance_miles10?: number;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        FlashListing: {
+            /** Format: uuid */
+            listing_id: string;
+            airport: string;
+            zone: string;
+            discount_percent: number;
+            /** Format: date-time */
+            until: string;
+            /** Format: date-time */
+            earliest_pickup_at: string;
+            regular_total_cents: number;
+            flash_total_cents: number;
+            /** @enum {string} */
+            vehicle?: "SEDAN" | "XL" | "SUV";
+            max_seats?: number;
+            max_bags?: number;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        MyFlashListing: {
+            /** Format: uuid */
+            listing_id: string;
+            airport: string;
+            zone: string;
+            discount_percent: number;
+            /** Format: date-time */
+            until: string;
+            /** @enum {string} */
+            status: "OPEN" | "TAKEN" | "ENDED" | "EXPIRED";
+            offers_sent: number;
+            paused?: boolean;
+            /** Format: date-time */
+            earliest_pickup_at?: string;
+            /** Format: uuid */
+            taken_ride_id?: string;
+            driver_fare_cents?: number;
             policy_version?: string;
         } & {
             [key: string]: unknown;
@@ -1611,6 +1706,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Availability"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getEmptyLegs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlashListing"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postEmptyLegs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** Format: uuid */
+                    anchor_id: string;
+                    zone: string;
+                    /** @enum {integer} */
+                    discount_percent: 10 | 20 | 30;
+                    /** @enum {integer} */
+                    wait_min: 30 | 45 | 60;
+                    /** @constant */
+                    at_airport: true;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFlashListing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getEmptyLegsMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFlashListing"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postEmptyLegsByIdEnd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFlashListing"];
                 };
             };
             /** @description Error */

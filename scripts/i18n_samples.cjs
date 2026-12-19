@@ -21,6 +21,11 @@ const SAMPLES = [
   ["Matched! You're sharing with 1 other rider for $62.20.", "¡Listo! Compartes con otro pasajero por $62.20."],
   ["Shared trip · pick up 1st of 2 · each rider has their own PIN", "Viaje compartido · recoge al 1.º de 2 · cada pasajero tiene su propio PIN"],
   ["Katy → IAH", "Katy → IAH"],
+  ["Empty car leaving IAH for Katy · save 20%", "Auto vacío saliendo de IAH hacia Katy · ahorra 20%"],
+  ["About $64.70 instead of $79.10. Pickup from 2:20 PM, until 2:45 PM.", "Unos $64.70 en lugar de $79.10. Recogida desde las 2:20 PM, hasta las 2:45 PM."],
+  ["Flash discount · save 30%", "Descuento relámpago · ahorra 30%"],
+  ["20% off", "20% menos"],
+  ["2 offers sent to riders.", "2 ofertas enviadas a pasajeros."],
 ];
 let bad = 0;
 for (const [en, es] of SAMPLES) {
