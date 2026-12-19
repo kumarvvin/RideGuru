@@ -477,7 +477,28 @@
     "[number hidden]": "[número oculto]",
     "[email hidden]": "[correo oculto]",
     "driver": "conductor",
-    "Where the money goes": "A dónde va el dinero"
+    "Where the money goes": "A dónde va el dinero",
+    "Change pickup time": "Cambiar hora de recogida",
+    "New pickup time": "Nueva hora de recogida",
+    "Save new time": "Guardar nueva hora",
+    "Pickup moved. Your driver is asked to confirm the new time.": "Recogida cambiada. Le pedimos a tu conductor que confirme la nueva hora.",
+    "Pickup moved. Drivers see the new time.": "Recogida cambiada. Los conductores ven la nueva hora.",
+    "Your driver must confirm the new time. If they can't make it, we find another driver at the same price.": "Tu conductor debe confirmar la nueva hora. Si no puede, buscamos otro conductor al mismo precio.",
+    "Receipt": "Recibo",
+    "Suggested fare": "Tarifa sugerida",
+    "Driver's raise": "Aumento del conductor",
+    "Driver's discount": "Descuento del conductor",
+    "Driver's fare": "Tarifa del conductor",
+    "Trip insurance (passed through)": "Seguro del viaje (al costo)",
+    "Airport fee (passed through)": "Cargo del aeropuerto (al costo)",
+    "Card processing (passed through)": "Procesamiento de tarjeta (al costo)",
+    "Platform fee": "Cargo de la plataforma",
+    "Tax": "Impuestos",
+    "Total": "Total",
+    "The driver keeps the whole fare. RideGuru takes no commission. Test mode: no real card was charged.": "El conductor se queda con toda la tarifa. RideGuru no cobra comisión. Modo de prueba: no se cobró ninguna tarjeta real.",
+    "Print or save as PDF": "Imprimir o guardar como PDF",
+    "sedan": "sedán",
+    "comfort": "confort"
   },
   "patterns": [
     [
@@ -1031,6 +1052,14 @@
     [
       "^Call (.+) to reach your (driver|rider)\\.$",
       "Llama al {1} para comunicarte con tu {2}."
+    ],
+    [
+      "^completed (.+)$",
+      "completado {1}"
+    ],
+    [
+      "^Ride ([0-9a-f]{8})$",
+      "Viaje {1}"
     ]
   ]
 }

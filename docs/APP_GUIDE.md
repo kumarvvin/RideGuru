@@ -111,6 +111,16 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 (signed-in mode).
 
 
+## Change a pickup time, and receipts
+
+- **Change pickup time** (Trips): riders can move the pickup of a request that is waiting for
+  offers, or of a booked ride before the driver starts driving. Drivers see the new time on open
+  requests. An assigned driver must confirm it ("I can make …"); if they can't, they release the
+  ride and it gets a replacement at the same price.
+- **Receipt** (Trips → Past rides): every line of a completed ride, from the suggested fare and the
+  driver's raise to each pass-through cost and the total. **Print or save as PDF** prints just the
+  receipt.
+
 ## Where the money goes (public cost page)
 
 Open http://127.0.0.1:8081/costs (or **Where the money goes** in Account). No sign-in needed. It
