@@ -13,6 +13,7 @@ import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { FlashBanner } from "./Flash";
 import { WhereTo, setTestPlaces, wantsTestPlaces } from "./WhereTo";
 import { PayChoice, type PayWith } from "./Pay";
+import { DriverChoice, driverFields, type DriverPick } from "./Business";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -89,6 +90,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
   const [fallback, setFallback] = useState<Fallback>("RIDE_ALONE");
   const [extras, setExtras] = useState(false);
   const [payWith, setPayWith] = useState<PayWith>("EITHER");
+  const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
 
   const airportAreas = Object.keys(DATA.routes[airport] ?? {});
   const fromArea = service === "city" ? area : toAirport === "to" ? area : airport;
@@ -117,7 +119,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
   async function submit() {
     const command: Record<string, unknown> = {
       origin_id: origin, destination_id: destination, pickup_at: pickupAt().toISOString(),
-      return_at: round ? back.toISOString() : null, vehicle, seats, bags, pay_with: pilot ? "IN_APP" : payWith,
+      return_at: round ? back.toISOString() : null, vehicle, seats, bags, pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
     };
     if (pilot && (child || wheelchair || stops.length)) {
       command.experience = { stops, child_seats: child, wheelchair_accessible: wheelchair, preferred_driver_id: null, preferred_policy: "ANY" };
@@ -231,7 +233,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
 
       {pilot ? null : <Card><ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={!!(child || wheelchair || stops.length)} /></Card>}
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
-      {pilot ? null : <Card><PayChoice value={payWith} onChange={setPayWith} /></Card>}
+      {pilot ? null : <Card><PayChoice value={payWith} onChange={setPayWith} /><DriverChoice value={driverPick} onChange={setDriverPick} /></Card>}
       <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
       <Button kind="ghost" label="How fares work" onPress={() => Linking.openURL((conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "") + "/rates")} />

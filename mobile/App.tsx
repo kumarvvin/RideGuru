@@ -10,12 +10,13 @@ import { AccountScreen, defaultBaseUrl } from "./src/screens/Account";
 import { BookScreen } from "./src/screens/Book";
 import { EarningsScreen, RidesScreen, TodayScreen } from "./src/screens/Drive";
 import { TripsScreen } from "./src/screens/Trips";
+import { CalendarScreen } from "./src/screens/Business";
 import { C, Text } from "./src/ui";
 import { tr } from "./src/i18n";
 
 const TABS = {
   rider: [["book", "Book"], ["trips", "Trips"], ["account", "Account"]],
-  driver: [["today", "Today"], ["rides", "Rides"], ["earnings", "Earnings"], ["account", "Account"]],
+  driver: [["today", "Today"], ["rides", "Rides"], ["calendar", "Calendar"], ["earnings", "Earnings"], ["account", "Account"]],
 } as const;
 
 const STORE = "rg.mobile.connection";
@@ -53,7 +54,8 @@ export default function App() {
   }, []);
   const role = roleOf(conn);
   const api = useMemo(() => new Api(conn, () => setConn({ ...conn, session: null })), [conn, setConn]);
-  const tabs = role ? TABS[role] : [["account", "Account"] as const];
+  // Driver businesses are in the quick demo only for now.
+  const tabs = role ? TABS[role].filter(([k]) => k !== "calendar" || conn.mode === "demo") : [["account", "Account"] as const];
   const current = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
 
   const toast = useCallback((text: string, error = false) => {
@@ -75,6 +77,7 @@ export default function App() {
     : current === "trips" ? <TripsScreen />
     : current === "today" ? <TodayScreen />
     : current === "rides" ? <RidesScreen />
+    : current === "calendar" ? <CalendarScreen />
     : <EarningsScreen />;
 
   return (

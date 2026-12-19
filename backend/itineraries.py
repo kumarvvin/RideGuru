@@ -41,7 +41,7 @@ def corridor(origin, destination):
 def submit(market, rider, command):
     base = {"request_id","pickup_at","return_at","vehicle","seats","bags"}
     by_id, by_point = base|{"origin_id","destination_id"}, base|{"origin","destination"}
-    keys = set(command) - {"experience","price_mode","pay_with"} if isinstance(command,dict) else None
+    keys = set(command) - {"experience","price_mode","pay_with","driver_id","driver_policy"} if isinstance(command,dict) else None
     if keys not in (by_id, by_point):
         raise Problem(400,"Invalid itinerary fields")
     mode = command.get("price_mode","OFFERS")
@@ -55,6 +55,11 @@ def submit(market, rider, command):
             raise Problem(409,"Paying the driver directly is in the quick demo for now")
     if mode == "BOOK_NOW" and not getattr(market, "BOOK_NOW_ALLOWED", True):
         raise Problem(409,"Book now is in the quick demo for now; use Get offers")
+    preferred = None
+    if "driver_id" in command or "driver_policy" in command:
+        if not getattr(market, "BUSINESS", False):
+            raise Problem(409,"Booking a chosen driver is in the quick demo for now")
+        preferred = market._preferred(rider, command.get("driver_id"), command.get("driver_policy"), command["pickup_at"])
     key = command["request_id"]
     if not isinstance(key,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}",key):
         raise Problem(400,"Invalid itinerary key")
@@ -101,7 +106,7 @@ def submit(market, rider, command):
             raise Problem(400,"Return must follow the modeled arrival, including stops")
         trip = places_geo.corridor(leg_route["pickup"],leg_route["dropoff"]) if leg_route else corridor(start,end)
         payload = dict(options, **trip, pickup_at=stamp, request_id=str(uuid4()))
-        ride = staged.create(rider,payload,route=leg_route,price_mode=mode,pay_with=pay_with)
+        ride = staged.create(rider,payload,route=leg_route,price_mode=mode,pay_with=pay_with,preferred=preferred)
         earliest = dt(stamp)+timedelta(minutes=ride["duration_min"])
         rid = ride["id"]
         rides.append(rid)
