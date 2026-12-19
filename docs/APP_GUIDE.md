@@ -122,6 +122,48 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 - Earnings shows **per hour of trip time** over the last 30 days. Waiting and empty driving aren't
   counted yet, so the real hourly rate is lower; the screen says so.
 
+## Flash discounts on empty trips home (drivers)
+
+After a drop-off at the airport a driver usually drives home empty. On **Rides**, within 30 minutes
+of finishing a trip to the airport, a driver can tap **Offer a flash discount** instead:
+
+1. Choose the area you're heading to, **10%**, **20%** or **30% off**, and how long to wait (30, 45
+   or 60 minutes). Tick "I'm still at IAH" first. One listing at a time; you need to be available.
+2. Riders booking from that airport see "Empty car leaving IAH for Katy · save 20%" with the price
+   and the time it ends. No driver name, car or location is shown. **Use this** fills in the booking.
+3. Every waiting request from that airport to that area with a pickup before the listing ends gets
+   your offer at the discounted rate-card fare, marked **Flash discount**. That includes requests
+   already waiting when you list and new ones as they're booked. All the usual checks still apply.
+4. The first rider to accept takes it. Your other flash offers are withdrawn and the listing ends.
+   You can also tap **End listing** at any time. You keep the whole discounted fare.
+
+If you can't take a ride right now (offline, or another booking in the way), the listing is paused
+and riders don't see it.
+
+## Shared rides (quick demo)
+
+Like flights: **Nonstop**, **Up to 1 stop · save 20%** or **Up to 2 stops · save up to 30%**, chosen
+when booking (or later on a waiting request), plus what happens if no one matches: ride alone at the
+regular fare, or cancel.
+
+1. Riders match when they start in the same pickup area, go to the same place (same airport, or the
+   same destination area for a city ride such as a restaurant or theater), have pickups within
+   15 minutes, fit one car (seats and bags) and every rider's stop limit allows the group size.
+   Test places have no map coordinates, so "nearby" means the same area here; production would use
+   ~1-mile map cells (MATCH-08).
+2. Each rider sees "Another rider near you is going to IAH around the same time. Share and pay $62.20
+   instead of $77.75?" and taps **Share** or **No thanks** within 10 minutes. No names or addresses
+   are shared. "No thanks" keeps that ride nonstop; no answer stops looking for that rider.
+3. When everyone says yes, their private offers close and eligible drivers see one **Shared trip**
+   with a fixed price: the sum of the riders' discounted fares (no commission, the airport fee once
+   per car). The first driver to tap **Take shared trip** gets every ride.
+4. Each rider keeps their own PIN, live status, messages and receipt. The driver sees "pick up 1st of
+   2" on each ride and can carry the riders of one shared trip at the same time.
+
+Wheelchair rides and rides with child seats or planned stops stay private. Stop looking: 45 minutes
+before pickup, or 5 minutes after booking for a ride within the hour. Signed-in mode refuses sharing
+for now: a shared trip has no per-rider payment hold yet (payments lane).
+
 ## Change a pickup time, and receipts
 
 - **Change pickup time** (Trips): riders can move the pickup of a request that is waiting for
