@@ -160,7 +160,7 @@ class SharedRides(unittest.TestCase):
             self.call("driver-a", f"/requests/{rid}/complete", {"expected_version": self.view(rider, rid)["version"]})
             self.assertEqual(self.view(rider, rid)["status"], "COMPLETED")
         earned = sum(t["locked_pricing"]["driver_payout_cents"] for t in self.call("driver-a", "/trip-history") if t["status"] == "COMPLETED")
-        self.assertEqual(earned, trip["driver_total_cents"])
+        self.assertEqual(earned, trip["driver_payout_cents"])
 
 
 if __name__ == "__main__":

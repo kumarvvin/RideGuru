@@ -120,8 +120,8 @@ class EmptyLegs:
         return {"listing_id": leg["id"], "airport": leg["airport"], "zone": leg["zone"],
                 "discount_percent": leg["discount_percent"], "until": leg["until"],
                 "earliest_pickup_at": pickup.isoformat(),
-                "regular_total_cents": breakdown(regular, leg["airport"])["total_cents"],
-                "flash_total_cents": breakdown(flash, leg["airport"])["total_cents"],
+                "regular_total_cents": breakdown(regular, leg["airport"], collection=self._display_collection())["total_cents"],
+                "flash_total_cents": breakdown(flash, leg["airport"], collection=self._display_collection())["total_cents"],
                 "vehicle": "SEDAN", "max_seats": 4, "max_bags": 4, "policy_version": POLICY}
 
     def _leg_owner_view(self, leg):
@@ -197,8 +197,8 @@ class EmptyLegs:
                 self._offers[oid] = {
                     "id": oid, "request": r["id"], "driver": driver, "invitation": invite["id"],
                     "status": "REVIEW_REQUIRED" if fare < REVIEW_UNDER else "OFFERED",
-                    "pricing": {**breakdown(fare, r["airport"], regular), "flash_discount_percent": leg["discount_percent"],
-                                "regular_total_cents": breakdown(regular, r["airport"])["total_cents"],
+                    "pricing": {**breakdown(fare, r["airport"], regular, self._collection_for(driver, r)), "flash_discount_percent": leg["discount_percent"],
+                                "regular_total_cents": breakdown(regular, r["airport"], collection=self._display_collection())["total_cents"],
                                 "rate_card_version": rate_cards.for_ride(r)["version"]},
                     "expires_at": invite["expires_at"], "flash_listing": leg["id"]}
                 leg["offers"][r["id"]] = oid

@@ -156,6 +156,30 @@ and invitations keep working. **Pick a test place instead** opens the earlier fo
 This is the first feature that stores real places. Before anyone other than you tests it, RideGuru
 needs a written rule on who can see addresses and how long they're kept.
 
+## Paying the driver directly or in the app (quick demo)
+
+Some drivers can't take card payments. Each driver chooses on **Today → How you get paid**:
+
+- **Bookings only**: the app only books the ride. The rider pays the driver directly, when they
+  get in or when they get out, with cash or the driver's own app (Zelle, Venmo, Cash App or other;
+  the driver ticks which). The driver keeps the whole fare. The trip insurance and any airport fee
+  are owed to the co-op and added to the driver's next subscription bill.
+- **With payment**: the driver taps **Request payment** during or after the trip and the rider
+  pays in the app. The app keeps **5%** of what the rider pays to cover card costs; the driver
+  gets the rest.
+- **Either** (the default): the rider's choice decides.
+
+Riders choose too, under **How you'll pay** when booking: **In the app**, **Pay the driver** or
+**Either**. The price is the same either way. A driver who only takes the other way isn't invited
+to the ride. Each offer shows how the ride is paid ("Pay the driver directly: Cash, Zelle").
+
+During the trip a direct-pay driver taps **Paid at pickup** or **Paid at drop-off** with the way
+the rider paid, and the rider sees "Your driver confirmed payment". Finished rides still waiting on
+payment show under **Earnings → Payment to collect**, and riders can pay a requested ride from
+**Trips**. **Earnings → How you were paid** splits in-app and direct rides, the card fees and what
+is owed to the co-op. Signed-in mode always pays in the app with the synthetic test card. No real
+money moves in either mode.
+
 ## Flash discounts on empty trips home (drivers)
 
 After a drop-off at the airport a driver usually drives home empty. On **Rides**, within 30 minutes

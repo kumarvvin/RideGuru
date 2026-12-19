@@ -60,7 +60,9 @@ class CommunityMarketTests(unittest.TestCase):
         r=self.ride();o=self.bid(fare=7500)
         assigned=self.accept(r,o)
         self.assertEqual(assigned["status"],"ASSIGNED")
-        self.assertEqual(assigned["locked_pricing"]["driver_payout_cents"],7500)
+        self.assertEqual(assigned["locked_pricing"]["driver_fare_cents"],7500)
+        fee=assigned["locked_pricing"]["app_fee_cents"]
+        self.assertEqual((assigned["locked_pricing"]["collection"],assigned["locked_pricing"]["driver_payout_cents"]),("IN_APP",7500-fee))
         self.assertEqual(assigned,self.accept(r,o))
         self.assertEqual(self.call("driver-b","GET","/assignments"),[])
         self.assertEqual(self.call("driver-a","GET","/assignments"),[assigned])
@@ -72,7 +74,7 @@ class CommunityMarketTests(unittest.TestCase):
         self.assert_status(409,lambda:self.accept(r,o))
         self.assert_status(404,lambda:self.call("driver-a","POST","/reviews/"+o["offer_id"]+"/decision",{"reason":"demo review","decision":"APPROVE"}))
         self.call("reviewer","POST","/reviews/"+o["offer_id"]+"/decision",{"reason":"Synthetic independently checked offer","decision":"APPROVE"})
-        self.assertEqual(self.accept(r,o)["locked_pricing"]["driver_payout_cents"],100)
+        self.assertEqual(self.accept(r,o)["locked_pricing"]["driver_fare_cents"],100)
     def test_rejected_offer_stays_unavailable(self):
         r=self.ride();o=self.bid(fare=100)
         self.call("reviewer","POST","/reviews/"+o["offer_id"]+"/decision",{"reason":"Synthetic failed review","decision":"REJECT"})

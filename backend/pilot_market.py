@@ -299,6 +299,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     # Book now assigns the first accepting driver without the rider's checkout step,
     # so it stays in the quick demo until payment holds exist (payments lane).
     BOOK_NOW_ALLOWED = False
+    PAYMENT_CHOICE = False  # signed-in checkout stays as is until real payments support the choice
     QUOTE_VEHICLES = ("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 
     def opt_in_sharing(self,uid,rid,body):

@@ -55,7 +55,7 @@ class FairFares(unittest.TestCase):
                           {"request_id": self.key(), "driver_fare_cents": inv["fare_steps_cents"][2]})
         p = offer["pricing"]
         self.assertEqual((p["suggested_fare_cents"], p["driver_raise_cents"]), (7775, 9330 - 7775))
-        self.assertEqual(p["driver_payout_cents"], 9330)
+        self.assertEqual(p["driver_fare_cents"], 9330)
 
     def test_driver_may_charge_less_than_suggested(self):
         self.book()

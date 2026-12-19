@@ -59,13 +59,13 @@ class ReturnTests(unittest.TestCase):
         self.assertNotIn("pickup_at",x);self.assertNotIn("booking_id",x);self.assertNotIn("passenger",x)
         self.assertEqual(self.call("rider-b","/requests")[0]["status"],"REQUESTED")
         o=self.bid("driver-a",{"invitation_id":x["invitation_id"]},7200)
-        self.assertEqual(o["pricing"]["driver_payout_cents"],7200)
+        self.assertEqual(o["pricing"]["driver_fare_cents"],7200)
         self.assertEqual(self.plan(a)["recommended"]["certainty"],"OWN_OFFER_PENDING")
         assigned=self.call("rider-b","/requests/"+b["id"]+"/accept",{"offer_id":o["offer_id"]})
         p=self.plan(a)
         self.assertEqual(p["decision"],"KEEP_CONFIRMED")
         self.assertEqual(p["recommended"]["assignment_id"],assigned["id"])
-        self.assertEqual(p["recommended"]["projected_driver_payout_cents"],7200)
+        self.assertEqual(p["recommended"]["projected_driver_payout_cents"],o["pricing"]["driver_payout_cents"])
     def test_partial_corridor_and_same_physical_distance(self):
         a=self.anchor();self.create("rider-b","FROM_AIRPORT",190,"Clear Lake")
         x=self.plan(a)["recommended"]
@@ -134,7 +134,7 @@ class ReturnTests(unittest.TestCase):
                   expected_version=assigned["version"],reason="VEHICLE_ISSUE"))
         x=self.plan(a)["recommended"]
         self.assertEqual(x["certainty"],"REPLACEMENT_INVITATION")
-        self.assertEqual(x["projected_driver_payout_cents"],6500)
+        self.assertEqual(x["projected_driver_payout_cents"],self.call("rider-b","/requests")[0]["locked_pricing"]["driver_payout_cents"])
         self.assertEqual(self.call("rider-b","/requests")[0]["status"],"RECOVERY_PENDING")
     def test_impossible_deadline_is_not_a_departure_recommendation(self):
         a=self.anchor()

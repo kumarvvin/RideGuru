@@ -15,6 +15,7 @@ import { ContactBox } from "./Contact";
 import { EarningsRate, NetBox } from "./Economics";
 import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
+import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
 
@@ -102,6 +103,7 @@ function InvitationCard({ i }: { i: Invitation }) {
         <Text style={{ color: C.ink }}>· {count(i.seats, "rider")} · {count(i.bags, "bag")}</Text>
       </Row>
       <Needs r={i} />
+      {i.collection ? <Row><Chip>{i.collection === "DIRECT" ? "💵 Rider pays you directly" : "💳 Paid in the app · 5% fee"}</Chip></Row> : null}
       {i.connection ? <Banner kind="ok">{i.connection === "RETURN" ? "Return opportunity · back to your previous pickup area" : "Pickup in your previous drop-off area"}</Banner> : null}
       {i.replacement_driver_fare_cents !== undefined ? (
         <>
@@ -163,6 +165,7 @@ export function TodayScreen() {
     <View style={{ gap: 16 }}>
       <H1>Today</H1>
       <AvailabilityCard />
+      {conn.mode === "pilot" ? null : <PaySettingsCard />}
       {error ? <Banner kind="warn">{error}</Banner> : null}
       <H2>Ride invitations</H2>
       {(shared ?? []).map((t) => <SharedTripCard key={t.shared_trip_id} t={t} />)}
@@ -207,7 +210,8 @@ function NextStep({ r }: { r: Ride }) {
 }
 
 export function RidesScreen() {
-  const { api } = useApp();
+  const { api, conn } = useApp();
+  const methods = useDirectMethods(conn.mode !== "pilot");
   const { data, error } = useLoad(() => api.get<Ride[]>("/assignments"));
   const { data: anchors } = useLoad(() => api.get<components["schemas"]["ReturnAnchor"][]>("/return-anchors"));
   const rides = [...(data ?? [])].sort((a, b) => a.pickup_at.localeCompare(b.pickup_at));
@@ -225,6 +229,7 @@ export function RidesScreen() {
           {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
           {r.sharing?.pickup_order ? <Banner>{`Shared trip · pick up ${["", "1st", "2nd", "3rd"][r.sharing.pickup_order]} of ${r.sharing.riders} · each rider has their own PIN`}</Banner> : null}
           {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
+          <DriverPay r={r} methods={methods} />
           <NextStep r={r} />
           <HelpButton r={r} />
         </Card>
@@ -243,6 +248,8 @@ export function EarningsScreen() {
   const { data: rated } = useLoad(() => (conn.mode === "pilot" ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])));
   const { data: sub } = useLoad(() => api.get<components["schemas"]["Subscription"]>("/subscription"));
   const trips = (data ?? []).filter((t) => t.status === "COMPLETED");
+  const methods = useDirectMethods(conn.mode !== "pilot");
+  const due = trips.filter((t) => t.locked_pricing?.collection && t.collection_status !== "PAID" && t.collection_status !== "COLLECTED");
   const payout = (t: Ride) => t.locked_pricing?.driver_payout_cents ?? 0;
   const total = trips.reduce((sum, t) => sum + payout(t), 0);
   return (
@@ -256,12 +263,20 @@ export function EarningsScreen() {
       {sub ? (
         <Card>
           <H2>Your RideGuru subscription</H2>
-          <Muted>You keep every fare. {money(sub.per_trip_cents)} per trip, never more than {money(sub.daily_cap_cents)} a day, nothing on days you don't drive.</Muted>
+          <Muted>{conn.mode === "pilot" ? "You keep every fare." : "No commission."} {money(sub.per_trip_cents)} per trip, never more than {money(sub.daily_cap_cents)} a day, nothing on days you don't drive.</Muted>
           <Text testID="subscription-today" style={{ color: C.ink }}>{sub.member_since
             ? `${sub.today.free ? `Free until ${sub.free_until}. ` : ""}Today: ${count(sub.today.trips, "trip")}, ${money(sub.today.dues_cents)}. Last 30 days: ${money(sub.last_30_days.dues_cents)} over ${count(sub.last_30_days.days_driven, "day")}.`
             : `Your first ${sub.free_days} days are free, starting with your first trip.`}</Text>
         </Card>
       ) : null}
+      {due.length ? <H2>Payment to collect</H2> : null}
+      {due.map((t) => (
+        <Card key={"due-" + t.id}>
+          <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(t)}</Text>
+          <DriverPay r={t} methods={methods} />
+        </Card>
+      ))}
+      {conn.mode === "pilot" ? null : <CollectionsCard />}
       <EarningsRate trips={trips} />
       {trips.map((t) => (
         <Card key={t.id}>

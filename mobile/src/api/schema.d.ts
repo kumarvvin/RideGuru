@@ -141,6 +141,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your money by payment type, and what you owe the co-op from direct-pay rides */
+        get: operations["getCollections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/empty-legs": {
         parameters: {
             query?: never;
@@ -347,6 +364,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payment-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How you get paid: in the app, directly, or either */
+        get: operations["getPaymentSettings"];
+        put?: never;
+        /** Change how you get paid */
+        post: operations["postPaymentSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/quotes": {
         parameters: {
             query?: never;
@@ -460,6 +495,23 @@ export interface paths {
         put?: never;
         /** Pay with the synthetic test card and accept the offer */
         post: operations["postRequestsByIdCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/collected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the rider paid you directly, at pickup or drop-off */
+        post: operations["postRequestsByIdCollected"];
         delete?: never;
         options?: never;
         head?: never;
@@ -672,6 +724,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay for your ride in the app (simulated) */
+        post: operations["postRequestsByIdPay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/pickup": {
         parameters: {
             query?: never;
@@ -700,6 +769,23 @@ export interface paths {
         put?: never;
         /** Hand a ride back so another driver can take it */
         post: operations["postRequestsByIdRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/request-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the rider to pay in the app */
+        post: operations["postRequestsByIdRequestPayment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1001,6 +1087,11 @@ export interface components {
             tax_cents?: number;
             policy_version?: string;
             synthetic?: boolean;
+            /** @enum {string} */
+            collection?: "IN_APP" | "DIRECT";
+            app_fee_cents?: number;
+            app_fee_percent?: number;
+            owed_to_coop_cents?: number;
             suggested_fare_cents?: number;
             driver_raise_cents?: number;
             shared?: boolean;
@@ -1148,6 +1239,7 @@ export interface components {
             extra_minutes: number;
             driver_total_cents: number;
             solo_fare_cents: number;
+            driver_payout_cents: number;
             airport?: string | null;
             distance_miles10?: number;
             policy_version?: string;
@@ -1381,6 +1473,20 @@ export interface components {
             /** @enum {string} */
             price_mode?: "BOOK_NOW";
             book_now_fare_cents?: number;
+            /** @enum {string} */
+            pay_with?: "IN_APP" | "DIRECT" | "EITHER";
+            /** @enum {string} */
+            collection_status?: "COLLECTED" | "REQUESTED" | "PAID";
+            /** @enum {string} */
+            collected_method?: "CASH" | "ZELLE" | "VENMO" | "CASH_APP" | "OTHER";
+            /** @enum {string} */
+            collected_moment?: "PICKUP" | "DROPOFF";
+            /** Format: date-time */
+            collected_at?: string;
+            /** Format: date-time */
+            payment_requested_at?: string;
+            /** Format: date-time */
+            paid_at?: string;
         } & {
             [key: string]: unknown;
         };
@@ -1434,6 +1540,8 @@ export interface components {
             max_fare_cents?: number;
             fare_steps_cents?: number[];
             book_now_fare_cents?: number;
+            /** @enum {string} */
+            collection?: "IN_APP" | "DIRECT";
         } & {
             [key: string]: unknown;
         };
@@ -1445,6 +1553,30 @@ export interface components {
             expires_at: string;
             driver_label: string;
             pricing: components["schemas"]["Pricing"];
+            direct_methods?: ("CASH" | "ZELLE" | "VENMO" | "CASH_APP" | "OTHER")[];
+        } & {
+            [key: string]: unknown;
+        };
+        PaymentSettings: {
+            /** @enum {string} */
+            collect: "IN_APP" | "DIRECT" | "EITHER";
+            direct_methods: ("CASH" | "ZELLE" | "VENMO" | "CASH_APP" | "OTHER")[];
+            version: number;
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        Collections: {
+            direct_rides: number;
+            collected_directly_cents: number;
+            owed_to_coop_cents: number;
+            unconfirmed_direct_rides: number;
+            in_app_rides: number;
+            in_app_payout_cents: number;
+            app_fees_cents: number;
+            unpaid_in_app_rides: number;
+            app_fee_percent: number;
+            policy_version?: string;
         } & {
             [key: string]: unknown;
         };
@@ -1775,6 +1907,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Availability"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getCollections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collections"];
                 };
             };
             /** @description Error */
@@ -2214,6 +2375,8 @@ export interface operations {
                     experience?: components["schemas"]["Experience"];
                     /** @enum {string} */
                     price_mode?: "OFFERS" | "BOOK_NOW";
+                    /** @enum {string} */
+                    pay_with?: "IN_APP" | "DIRECT" | "EITHER";
                 };
             };
         };
@@ -2304,6 +2467,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPaymentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postPaymentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    collect: "IN_APP" | "DIRECT" | "EITHER";
+                    direct_methods: ("CASH" | "ZELLE" | "VENMO" | "CASH_APP" | "OTHER")[];
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSettings"];
                 };
             };
             /** @description Error */
@@ -2584,6 +2816,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdCollected: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    method: "CASH" | "ZELLE" | "VENMO" | "CASH_APP" | "OTHER";
+                    /** @enum {string} */
+                    moment: "PICKUP" | "DROPOFF";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
                 };
             };
             /** @description Error */
@@ -3168,6 +3442,44 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postRequestsByIdPickup: {
         parameters: {
             query?: never;
@@ -3245,6 +3557,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdRequestPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
                 };
             };
             /** @description Error */

@@ -21,7 +21,7 @@ Each ride stays its own record with its own PIN, status, messages and receipt.
 from datetime import timedelta
 
 from .app import Problem, dt
-from .community_market import fields, new_id
+from .community_market import breakdown, fields, new_id
 from . import community_journey as journey, fair_fares
 
 DISCOUNT_BPS = {2: 2000, 3: 3000}  # group of 2 riders: 20% off each; 3 riders: 30%
@@ -119,6 +119,8 @@ class SharedRides:
                         "stops": len(rides) - 1, "extra_minutes": EXTRA_MIN_PER_STOP * (len(rides) - 1),
                         "distance_miles10": max(r["distance_miles10"] for r in rides),
                         "driver_total_cents": sum(g["fares"].values()), "solo_fare_cents": max(g["solo"].values()),
+                        "driver_payout_cents": sum(breakdown(g["fares"][r["id"]], r["airport"] if r is rides[0] else None,
+                                                             collection=self._collection_for(driver, r))["driver_payout_cents"] for r in rides),
                         "policy_version": POLICY})
         return out
 
@@ -136,11 +138,13 @@ class SharedRides:
             raise Problem(409, "A rider changed their booking; this shared trip is closed")
         if not self._available(driver, min(rides, key=lambda r: r["pickup_at"])):
             raise Problem(409, "You're not available for this pickup time")
-        from .community_market import breakdown
+        if not all(self._collection_ok(driver, r) for r in rides):
+            raise Problem(409, "These riders' payment choice doesn't match yours")
+
         share_airport = {r["id"]: r["airport"] if r is rides[0] else None for r in rides}  # the airport fee is charged once per car
         for r in rides:
             fare = g["fares"][r["id"]]
-            pricing = {**breakdown(fare, share_airport[r["id"]], g["solo"][r["id"]]), "shared": True, "riders": len(rides),
+            pricing = {**breakdown(fare, share_airport[r["id"]], g["solo"][r["id"]], self._collection_for(driver, r)), "shared": True, "riders": len(rides),
                        "discount_percent": DISCOUNT_BPS[len(rides)] // 100}
             r.update(status="ASSIGNED", driver=driver, accepted_offer_id=None, locked_pricing=pricing,
                      version=r["version"] + 1, confirmed_pickup_at=r["pickup_at"])
