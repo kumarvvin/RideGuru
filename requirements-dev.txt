@@ -1,2 +1,4 @@
 boto3>=1.35,<2
 cfn-lint>=1.20,<2
+# Windows has no built-in time zone database; Houston times need it.
+tzdata>=2024.1; sys_platform == "win32"
