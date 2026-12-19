@@ -55,6 +55,13 @@ DEMO_ACTORS = {
     "driver-b": ("driver-b", "driver"),
     "driver-unverified": ("driver-unverified", "driver"),
     "reviewer": ("reviewer", "reviewer"),
+    # The co-op team in the admin console (backend/staff_console.py).
+    "staff-admin": ("staff-admin", "reviewer"),
+    "staff-support": ("staff-support", "reviewer"),
+    "staff-safety": ("staff-safety", "reviewer"),
+    "staff-ops": ("staff-ops", "reviewer"),
+    "staff-treasurer": ("staff-treasurer", "reviewer"),
+    "staff-auditor": ("staff-auditor", "reviewer"),
 }
 
 def synthetic_profile(now):
@@ -157,9 +164,10 @@ from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
 from .payment_choice import PaymentChoice  # noqa: E402
+from .staff_console import StaffConsole  # noqa: E402
 
 
-class CommunityMarket(PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -170,6 +178,8 @@ class CommunityMarket(PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact
         self._share_groups={}
         self._empty_legs={}
         self._pay_settings={}
+        self._staff={}
+        self._staff_audit={}
         self._trip_points={}
         self._invites={}
         self._offers={}
@@ -1158,6 +1168,13 @@ class CommunityMarket(PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact
                                min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix)
 
     def dispatch(self,method,path,actor,body):
+        # Team members go through the admin console's permission gate and audit log.
+        with self._lock:
+            if actor and actor[1]=="reviewer" and self._role(actor[0])=="reviewer":
+                return self.staff_dispatch(method,path,actor[0],body,lambda:self._route(method,path,actor,body))
+            return self._route(method,path,actor,body)
+
+    def _route(self,method,path,actor,body):
         # Intentionally only called from community_local.py, never AWS handler.
         with self._lock:
             if path=="/health" and method=="GET":
