@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Small shared building blocks. Colours follow web/app.html.
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
 
 export const C = {
   ink: "#131e38", ink2: "#26345a", muted: "#55607a", line: "#dce2ef", soft: "#eef1f7", bg: "#f5f7fb",
@@ -131,6 +131,43 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 
 export function Label({ children }: { children: React.ReactNode }) {
   return <Text style={s.label}>{children}</Text>;
+}
+
+/** A bottom sheet for short tasks (help, rating). Closes on the backdrop or "Close". */
+export function Sheet({ title, visible, onClose, children }: { title: string; visible: boolean; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(19,30,56,0.45)" }} />
+      <View accessibilityViewIsModal style={{ backgroundColor: C.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "85%" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", padding: 16, borderBottomWidth: 1, borderBottomColor: C.line }}>
+          <Text accessibilityRole="header" style={[s.h2, { flex: 1 }]}>{title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={"Close " + title} onPress={onClose} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
+            <Text style={{ color: C.info, fontWeight: "700", fontSize: 16 }}>Close</Text>
+          </Pressable>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+/** Pick any number up to `max` (tags). */
+export function MultiChoices({ values, options, onChange, label, max }:
+  { values: string[]; options: [string, string][]; onChange: (v: string[]) => void; label: string; max: number }) {
+  return (
+    <View accessibilityLabel={label} style={s.choices}>
+      {options.map(([v, text]) => {
+        const on = values.includes(v);
+        return (
+          <Pressable key={v} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={label + ": " + text}
+            onPress={() => onChange(on ? values.filter((x) => x !== v) : values.length < max ? [...values, v] : values)}
+            style={[s.choice, on && s.choiceOn]}>
+            <Text style={[s.choiceText, on && { color: C.white }]}>{text}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {

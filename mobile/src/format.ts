@@ -84,3 +84,30 @@ export function maxBags(vehicle: string, seats: number) {
 export function friendly(code: string) {
   return code.replace(/_/g, " ").toLowerCase();
 }
+
+export const HELP_NAMES: Record<string, string> = {
+  IDENTITY_MISMATCH: "Wrong person or car", UNSAFE_DRIVING: "Unsafe driving", HARASSMENT: "Harassment",
+  EMERGENCY: "Emergency", OTHER: "Something else", BOOKING: "Booking", PAYMENT: "Payment",
+  SERVICE: "Service", ACCESSIBILITY: "Accessibility", LOST_ITEM: "I lost an item", FOUND_ITEM: "I found an item",
+  BAG: "Bag", ELECTRONICS: "Electronics", CLOTHING: "Clothing", TRAVEL_ESSENTIAL: "Travel document or essential",
+  PUNCTUAL: "On time", CLEAN_VEHICLE: "Clean car", COURTEOUS: "Courteous", HELPFUL: "Helpful",
+  SMOOTH_RIDE: "Smooth ride", READY_AT_PICKUP: "Ready at pickup", CLEAR_COMMUNICATION: "Clear communication",
+};
+
+export const FLIGHT_REASONS: Record<string, string> = {
+  LATER_ARRIVAL: "Your flight is running late.",
+  CHECKIN_TIME_RISK: "Your pickup may not leave enough time before your flight.",
+  FLIGHT_CANCELLED: "Your flight was cancelled.",
+  FLIGHT_DIVERTED: "Your flight was diverted.",
+  FLIGHT_DEPARTED: "Your flight has already departed.",
+  FLIGHT_UNKNOWN: "We can't confirm your flight's status.",
+  CONFIRM_CURRENT_PLAN: "Please confirm your pickup time.",
+};
+
+export type HelpData = {
+  safety: string[];
+  support: { passenger: string[]; driver: string[] };
+  items: string[];
+  feedback: { passenger: string[]; driver: string[] };
+};
+export const HELP = DATA.help as unknown as HelpData;

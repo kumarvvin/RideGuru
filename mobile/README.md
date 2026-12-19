@@ -14,10 +14,12 @@ backend can be rebuilt without breaking it. Synthetic test data only.
 | Compare private offers, accept (demo) or accept and pay (test card) | See invitations with the rider's needs; send a price; see your offer after a reload |
 | Ask drivers again when nobody has offered yet | Take a replacement ride at the agreed price |
 | Live ride: driver on the way / arrived, car and plate, 6-digit PIN | Confirm a changed pickup, on the way, arrived, start with PIN, complete |
-| Past rides | Earnings (test money) |
+| Link a test flight; move or keep the pickup when it's late (signed-in) | Find a paid ride back from an airport drop-off and offer on it |
+| Get help: call 911, private safety report, support case (signed-in) | Get help on any ride |
+| Past rides; private rating (signed-in) | Earnings; rate the rider (signed-in) |
 
-Still only in the web app (`/app`): flights, the ride-back planner, help and
-safety reports, ratings, trip location sharing. These come next.
+Still only in the web app (`/app`): the always-on ride-back watch and trip
+location sharing.
 
 ## Run it
 
@@ -59,13 +61,13 @@ listening on 127.0.0.1 only.
 npm run typecheck                    # TypeScript
 npm run gen:api                      # regenerate src/api/schema.d.ts after the contract changes
 python ../scripts/export_app_data.py # refresh places, routes and capacity from web/app.html
-python ../scripts/app_e2e.py mobile_booking mobile_demo_ride   # browser journeys (after export:web)
+python ../scripts/app_e2e.py mobile_booking mobile_demo_ride mobile_demo_safety mobile_signed_in mobile_ride_back   # after export:web
 ```
 
 - `src/api/client.ts`: typed client. Writes carry a retry key (`request_id`)
   that is reused until the server answers, so a lost response can't book or
   act twice.
-- `src/screens/`: Book, Trips (rider); Today, Rides, Earnings (driver); Account.
+- `src/screens/`: Book, Trips (rider); Today, Rides, Earnings (driver); Account; Help (help, ratings, flights); Return (ride back).
 - `src/ui.tsx`: buttons, choices, steppers; colours match the web app.
 - Use `npx expo install <package>` for new native packages so versions match
   the Expo SDK.

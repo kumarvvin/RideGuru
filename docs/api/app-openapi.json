@@ -434,7 +434,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/Feedback"
                   }
                 }
               }
@@ -476,7 +476,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/FlightPlan"
                   }
                 }
               }
@@ -3224,6 +3224,150 @@
         },
         "additionalProperties": false
       },
+      "FlightAdvisory": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "review_required": {
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposed_pickup_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "driver_feasibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "status",
+          "stale",
+          "review_required"
+        ]
+      },
+      "FlightPlan": {
+        "type": "object",
+        "properties": {
+          "ride_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "flight_ref": {
+            "type": "string"
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "buffer_minutes": {
+            "type": "integer"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "review_required": {
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlightAdvisory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "ride_id",
+          "flight_ref",
+          "scheduled_at",
+          "buffer_minutes"
+        ]
+      },
+      "Feedback": {
+        "type": "object",
+        "properties": {
+          "ride_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rating": {
+            "type": "integer"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "author_role": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "ride_id",
+          "rating",
+          "tags"
+        ]
+      },
       "Ride": {
         "type": "object",
         "properties": {
@@ -3392,6 +3536,16 @@
           },
           "search_again_available": {
             "type": "boolean"
+          },
+          "flight_advisory": {
+            "$ref": "#/components/schemas/FlightAdvisory"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancellation_fee_status": {
+            "type": "string"
           }
         },
         "additionalProperties": true,

@@ -73,6 +73,12 @@ COMPONENTS = {
         "preferred_driver_id": nullable(S),
         "preferred_policy": nullable(S),
     }, extra=False),
+    "FlightAdvisory": obj({"status": S, "stale": BOOL, "review_required": BOOL},
+                          {"reason": nullable(S), "proposed_pickup_at": nullable(TIME), "driver_feasibility": nullable(S)}),
+    "FlightPlan": obj({"ride_id": UUID, "flight_ref": S, "scheduled_at": TIME, "buffer_minutes": INT},
+                      {"airport": S, "direction": S, "generation": INT, "review_required": BOOL, "reason": nullable(S),
+                       "summary": nullable(ref("FlightAdvisory"))}),
+    "Feedback": obj({"ride_id": UUID, "rating": INT, "tags": array(S)}, {"id": UUID, "author_role": S, "created_at": TIME}),
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
@@ -82,7 +88,8 @@ COMPONENTS = {
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "schedule_conflicts": array({"type": "object"}), "connection_plan": {"type": "object"},
-         "trip_points": {"type": "object"}, "next_search_at": TIME, "search_again_available": BOOL}),
+         "trip_points": {"type": "object"}, "next_search_at": TIME, "search_again_available": BOOL,
+         "flight_advisory": ref("FlightAdvisory"), "completed_at": TIME, "cancellation_fee_status": S}),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
@@ -134,7 +141,7 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION, "identity_matched": {"const": True}}), ANY),
 
     # Rider: flights (signed-in mode)
-    ("GET", "/flight-plans", R, PILOT, "Flights linked to the rider's airport rides", None, array(ANY)),
+    ("GET", "/flight-plans", R, PILOT, "Flights linked to the rider's airport rides", None, array(ref("FlightPlan"))),
     ("POST", "/requests/{id}/flight-plan", R, PILOT, "Link a test flight to an airport ride",
      obj({"request_id": KEY, "expected_version": VERSION, "flight_ref": S, "scheduled_at": TIME,
           "buffer_minutes": {"type": "integer", "minimum": 15, "maximum": 240}}), ANY),
@@ -143,7 +150,7 @@ OPS = [
           "decision": enum("KEEP_PICKUP", "APPLY_LATER_PICKUP", "UNLINK")}), ANY),
 
     # Shared: after the ride, help and safety
-    ("GET", "/feedback", RD, PILOT, "Ratings already given", None, array(ANY)),
+    ("GET", "/feedback", RD, PILOT, "Ratings already given", None, array(ref("Feedback"))),
     ("POST", "/requests/{id}/feedback", RD, PILOT, "Rate a completed ride",
      obj({"request_id": KEY, "rating": {"type": "integer", "minimum": 1, "maximum": 5}, "tags": array(S)}), ANY),
     ("POST", "/requests/{id}/support", RD, PILOT, "Open a support case for a ride",

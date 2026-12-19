@@ -6,6 +6,7 @@ import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, money, niceName, routeText, when } from "../format";
 import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row } from "../ui";
+import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -21,7 +22,7 @@ export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; whee
   );
 }
 
-function OffersCard({ r }: { r: Ride }) {
+function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
   const { api, conn } = useApp();
   const act = useAct();
   const { data: offers } = useLoad(() => api.get<Offer[]>("/requests/{id}/offers", r.id), [r.id]);
@@ -35,6 +36,7 @@ function OffersCard({ r }: { r: Ride }) {
       <Muted small>{routeText(r)} · {when(r.pickup_at)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
       <Needs r={r} />
       {r.status === "RECOVERY_PENDING" ? <Banner kind="warn">Your driver had to cancel. We're finding a replacement at the same price.</Banner> : null}
+      <FlightBox r={r} plan={plan} />
       {offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
         <>
           <Empty>{r.dispatch_status === "SUPPORT_REQUIRED" ? "No driver has answered yet. Support has been alerted and will keep looking."
@@ -74,6 +76,7 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
   const { api } = useApp();
   const act = useAct();
   if (r.pickup_change_pending) return <Banner>New pickup time {when(r.pickup_at)}. Waiting for your driver to confirm it.</Banner>;
+  if (r.flight_advisory?.review_required) return <Banner kind="warn">Confirm your pickup time in the flight box above before getting your PIN.</Banner>;
   const shown = pins[r.id];
   if (shown && r.pin_status === "ACTIVE") {
     return (
@@ -98,7 +101,7 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
   );
 }
 
-function LiveCard({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void }) {
+function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void; plan?: FlightPlan }) {
   const ident = (r as Ride & { pickup_identity?: { vehicle_class: string; sample_plate: string } }).pickup_identity;
   const title = r.status === "IN_PROGRESS" ? "On your way to " + ends(r)[1]
     : r.driver_stage === "ARRIVED" ? niceName(r.driver) + " has arrived"
@@ -115,14 +118,21 @@ function LiveCard({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
         {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
       </Row>
       <Needs r={r} />
+      <FlightBox r={r} plan={plan} />
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
+      <HelpButton r={r} />
     </Card>
   );
 }
 
 export function TripsScreen() {
-  const { api } = useApp();
+  const { api, conn } = useApp();
   const { data, error } = useLoad(() => api.get<Ride[]>("/requests"));
+  const pilot = conn.mode === "pilot";
+  const { data: plans } = useLoad(() => (pilot ? api.get<FlightPlan[]>("/flight-plans") : Promise.resolve([] as FlightPlan[])), [pilot]);
+  const { data: rated } = useLoad(() => (pilot ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])), [pilot]);
+  const planFor = (r: Ride) => (plans ?? []).find((p) => p.ride_id === r.id);
+  const isRated = (r: Ride) => (rated ?? []).some((f) => f.ride_id === r.id);
   const [pins, setPins] = useState<Record<string, string>>({});
   const setPin = (id: string, pin: string) => setPins((p) => ({ ...p, [id]: pin }));
   const rides = data ?? [];
@@ -135,8 +145,8 @@ export function TripsScreen() {
       <H1>Trips</H1>
       {error ? <Banner kind="warn">{error}</Banner> : null}
       {data && !rides.length ? <Empty>No trips yet. Book a ride to get offers from nearby drivers.</Empty> : null}
-      {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} />)}
-      {open.map((r) => <OffersCard key={r.id} r={r} />)}
+      {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} plan={planFor(r)} />)}
+      {open.map((r) => <OffersCard key={r.id} r={r} plan={planFor(r)} />)}
       {past.length ? <H2>Past rides</H2> : null}
       {past.map((r) => (
         <Card key={r.id}>
@@ -149,6 +159,12 @@ export function TripsScreen() {
           </Row>
           {r.status === "COMPLETED" && r.locked_pricing
             ? <Muted small>Paid {money(r.locked_pricing.total_cents)} (test mode)</Muted> : null}
+          {r.status === "COMPLETED" ? (
+            <Row>
+              {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}
+              <HelpButton r={r} compact />
+            </Row>
+          ) : null}
         </Card>
       ))}
     </View>
