@@ -654,6 +654,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a family trip link is active */
+        get: operations["getRequestsByIdShare"];
+        put?: never;
+        /** Create a trip link for family (replaces any earlier link) */
+        post: operations["postRequestsByIdShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/share-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the trip link */
+        post: operations["postRequestsByIdShareStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/start": {
         parameters: {
             query?: never;
@@ -910,6 +945,24 @@ export interface components {
             total_dues_cents: number;
             policy_version?: string;
             synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        TripLink: {
+            token: string;
+            path: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @enum {string} */
+            ends: "AT_DROP_OFF";
+            policy_version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        TripLinkStatus: {
+            active: boolean;
+            expires_at: string | null;
+            policy_version?: string;
         } & {
             [key: string]: unknown;
         };
@@ -2722,6 +2775,113 @@ export interface operations {
                     expected_version: number;
                 } & {
                     [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getRequestsByIdShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripLinkStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdShareStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
                 };
             };
         };

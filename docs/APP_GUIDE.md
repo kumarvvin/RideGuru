@@ -121,6 +121,15 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
   driver's raise to each pass-through cost and the total. **Print or save as PDF** prints just the
   receipt.
 
+## Trip link for family
+
+On a booked or current ride, the rider opens **Share trip with family** → **Create trip link** and
+sends the link (`/t/…`). Anyone with it sees the trip's progress, the pickup and drop-off areas, the
+pickup time, the driver, car and plate, and the car on a small map while the driver shares live
+location (signed-in mode). It never shows the rider's name, exact addresses, the PIN or prices. The
+link stops working at drop-off or cancellation, when the rider stops sharing or makes a new link,
+or after 12 hours. Only a digest of the link's secret is stored.
+
 ## Where the money goes (public cost page)
 
 Open http://127.0.0.1:8081/costs (or **Where the money goes** in Account). No sign-in needed. It

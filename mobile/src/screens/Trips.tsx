@@ -9,7 +9,7 @@ import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
-import { ReceiptButton, RescheduleBox } from "./SelfServe";
+import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -128,6 +128,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
       <RescheduleBox r={r} />
+      <ShareTripBox r={r} />
       <HelpButton r={r} />
     </Card>
   );

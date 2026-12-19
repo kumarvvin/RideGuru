@@ -181,7 +181,7 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
       {driver ? (
         share ? (
           <>
-            <Muted small>Your rider sees your test route position while this app is open.{share.error ? " Last update failed: " + share.error : ""}</Muted>
+            <Muted small>Your rider, and anyone they share the trip with, see your test route position while this app is open.{share.error ? " Last update failed: " + share.error : ""}</Muted>
             <Button kind="ghost" label="Stop sharing live location" onPress={run(() => stopShare(api, r), "Live location stopped")} />
           </>
         ) : (

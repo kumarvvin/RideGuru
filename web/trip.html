@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>RideGuru · Follow a trip</title>
+<style>
+:root { --ink: #131e38; --muted: #55607a; --line: #dce2ef; --bg: #f5f7fb; --accent: #ffca48; --ok: #007761; --okbg: #e3f3ee; --radius: 16px; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+header { background: var(--ink); color: #fff; padding: 14px 20px; } header b { font-size: 22px; } header b span { color: var(--accent); }
+main { max-width: 560px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px; }
+h1 { margin: 0; font-size: 26px; line-height: 1.2; } p { margin: 0; }
+.muted { color: var(--muted); } .small { font-size: 14px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 10px; }
+.status { font-size: 20px; font-weight: 800; color: var(--ok); }
+ol.steps { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0; }
+ol.steps li { flex: 1; text-align: center; font-size: 13px; padding: 6px 2px; border-radius: 8px; background: #e9edf5; color: var(--muted); }
+ol.steps li.done { background: var(--okbg); color: var(--ok); } ol.steps li.now { background: var(--ok); color: #fff; font-weight: 700; }
+.row { display: flex; justify-content: space-between; gap: 10px; }
+.sos { background: #fdeaea; color: #8f2424; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.sos a { color: inherit; font-weight: 700; }
+svg { width: 100%; height: auto; border-radius: 12px; background: #e4eaf3; }
+</style>
+</head>
+<body>
+<header><b>Ride<span>Guru</span></b></header>
+<main id="main" aria-live="polite"><h1>Follow a trip</h1><p class="muted">Loading…</p></main>
+<script>
+"use strict";
+const main = document.getElementById("main");
+const token = location.pathname.split("/").pop();
+const MPH = 28, ROAD = 1.3;
+const STEPS = [["ASSIGNED", "Booked"], ["EN_ROUTE", "On the way"], ["ARRIVED", "At pickup"], ["IN_PROGRESS", "In ride"]];
+const at = iso => new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid instanceof Node ? kid : String(kid));
+  return n;
+}
+function miles(p, q) {
+  const r = Math.PI / 180;
+  const x = Math.sin((q[0] - p[0]) * r / 2) ** 2 + Math.cos(p[0] * r) * Math.cos(q[0] * r) * Math.sin((q[1] - p[1]) * r / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(x)) * ROAD;
+}
+function name(label) {
+  const m = /^driver-([a-z])$/.exec(label || "");
+  return m ? "Driver " + m[1].toUpperCase() : label && label.length > 16 ? "Driver " + label.slice(-4).toUpperCase() : label || "The driver";
+}
+// A small map: the two areas and, when the driver shares it, the car. No outside map service.
+function sketch(a, b, car) {
+  const NS = "http://www.w3.org/2000/svg", W = 360, H = 170, pad = 28;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Map of the trip");
+  const pts = [a, b, car].filter(Boolean);
+  const lats = pts.map(p => p[0]), lons = pts.map(p => p[1]);
+  const [la0, la1, lo0, lo1] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+  const sx = (W - 2 * pad) / Math.max(lo1 - lo0, 0.01), sy = (H - 2 * pad) / Math.max(la1 - la0, 0.01), s = Math.min(sx, sy);
+  const xy = p => [W / 2 + (p[1] - (lo0 + lo1) / 2) * s, H / 2 - (p[0] - (la0 + la1) / 2) * s];
+  const el = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); svg.append(n); return n; };
+  const [ax, ay] = xy(a), [bx, by] = xy(b);
+  el("line", { x1: ax, y1: ay, x2: bx, y2: by, stroke: "#2457c5", "stroke-width": 4.5, "stroke-linecap": "round" });
+  el("circle", { cx: ax, cy: ay, r: 8, fill: "#131e38", stroke: "#fff", "stroke-width": 3 });
+  el("circle", { cx: bx, cy: by, r: 8, fill: "#fff", stroke: "#131e38", "stroke-width": 3 });
+  if (car) {
+    const [cx, cy] = xy(car);
+    el("circle", { cx, cy, r: 15, fill: "#007761", opacity: 0.22 });
+    el("circle", { cx, cy, r: 8, fill: "#007761", stroke: "#fff", "stroke-width": 2.5, "data-car": "1" });
+  }
+  return svg;
+}
+function ended(text) {
+  main.replaceChildren(h("h1", {}, "Follow a trip"), h("div", { class: "card", "data-ended": "1" }, h("p", {}, text)));
+  clearInterval(timer);
+}
+async function load() {
+  if (document.hidden) return;
+  let res, d;
+  try {
+    res = await fetch("/public/trip/" + encodeURIComponent(token), { cache: "no-store" });
+    d = await res.json();
+  } catch (e) {
+    return; // keep the last view; try again on the next tick
+  }
+  if (!res.ok) return ended("This trip link isn't valid or the rider stopped sharing it.");
+  if (d.status === "ENDED") return ended("This trip has ended, so the link no longer shows anything.");
+  const stage = d.status === "IN_PROGRESS" ? "IN_PROGRESS" : d.stage === "ARRIVED" ? "ARRIVED" : d.stage === "EN_ROUTE" ? "EN_ROUTE" : "ASSIGNED";
+  const idx = d.driver ? STEPS.findIndex(s => s[0] === stage) : -1;
+  const target = d.status === "IN_PROGRESS" ? d.to_point : d.from_point;
+  const car = d.car ? [d.car.lat, d.car.lon] : null;
+  let headline = !d.driver ? "Looking for a driver"
+    : stage === "IN_PROGRESS" ? "On the way to " + d.to_area
+    : stage === "ARRIVED" ? name(d.driver.label) + " is at the pickup"
+    : stage === "EN_ROUTE" ? name(d.driver.label) + " is on the way to the pickup" : "Driver booked";
+  let eta = null;
+  if (car && target) {
+    const mi = miles(car, target);
+    eta = mi < 0.3 ? "Almost there" : "About " + Math.max(1, Math.round(mi / MPH * 60)) + " min away · " + mi.toFixed(1) + " mi (estimate)";
+  }
+  main.replaceChildren(
+    h("h1", {}, "Follow a trip"),
+    h("section", { class: "card" },
+      h("div", { class: "status", "data-headline": "1" }, headline),
+      eta ? h("p", { "data-eta": "1" }, eta) : null,
+      idx >= 0 ? h("ol", { class: "steps", "aria-label": "Trip progress" },
+        STEPS.map(([, label], i) => h("li", { class: i < idx ? "done" : i === idx ? "now" : "", "aria-current": i === idx ? "step" : null }, label))) : null,
+      d.from_point && d.to_point ? sketch(d.from_point, d.to_point, car) : null,
+      h("div", { class: "row" }, h("span", { class: "muted" }, "Route"), h("b", {}, d.from_area + " → " + d.to_area)),
+      h("div", { class: "row" }, h("span", { class: "muted" }, "Pickup"), h("b", {}, at(d.pickup_at))),
+      d.driver ? h("div", { class: "row" }, h("span", { class: "muted" }, "Driver"),
+        h("b", { "data-driver": "1" }, name(d.driver.label) + (d.driver.vehicle_class ? " · " + d.driver.vehicle_class.toLowerCase() : "") +
+          (d.driver.plate ? " · plate " + d.driver.plate : ""))) : null,
+      h("p", { class: "small muted" }, car ? "The car's position updates while the driver shares it." : "The car's position shows here when the driver shares it.")),
+    h("p", { class: "sos" }, "Worried about this trip? In an emergency, ", h("a", { href: "tel:911" }, "call 911"),
+      ". RideGuru doesn't contact emergency services."),
+    h("p", { class: "small muted" }, "Shared by the rider. This link stops working at drop-off, if the rider stops sharing, or by " + at(d.expires_at) +
+      ". Test version: rides and drivers are simulated."));
+}
+const timer = setInterval(load, 5000);
+load();
+</script>
+</body>
+</html>
