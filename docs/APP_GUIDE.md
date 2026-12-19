@@ -10,6 +10,9 @@ You need Python 3.12. From the repository folder:
 python -m pip install -r requirements-dev.txt
 ```
 
+On Windows, if the server stops with `No time zone found with key America/Chicago`,
+run `python -m pip install tzdata` (Windows has no built-in time zone database).
+
 ## Language
 
 Both apps speak English and Spanish. Choose **Language → Español** in Account (in the quick demo,
