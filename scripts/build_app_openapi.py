@@ -56,6 +56,9 @@ def obj(required=None, optional=None, extra=True):
     return out
 
 
+DOC_KIND = enum("DRIVERS_LICENSE", "US_PASSPORT", "US_PASSPORT_CARD", "GREEN_CARD", "EAD", "EAD_RENEWAL_RECEIPT")
+WORK_STATUS = enum("US_CITIZEN", "PERMANENT_RESIDENT", "WORK_PERMIT")
+ANY_OBJ = {"type": "object"}
 MARKETPLACE = enum("OWN_ONLY", "FILL_GAPS")
 VEHICLE = enum("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 NUM = {"type": "number"}
@@ -177,6 +180,14 @@ COMPONENTS = {
                      "days": array(obj({"date": S, "working": BOOL, "rides": INT, "items": array(ref("CalendarItem"))},
                                        {"hours": nullable(array(S))}))}),
     "Block": obj({"id": UUID, "start": TIME, "end": TIME, "note": S}),
+    "VerificationDocument": obj({"id": UUID, "kind": DOC_KIND, "scenario": S, "checks": ANY_OBJ, "expires_on": nullable(S),
+                                 "number_last4": S, "source": enum("SAMPLE"), "scanned_at": TIME}, {"approved": BOOL}),
+    "Verification": obj({"status": enum("NOT_STARTED", "CHECKING", "NEEDS_REVIEW", "ACTIVE", "PAUSED", "NOT_APPROVED"),
+                         "work_status": nullable(WORK_STATUS), "documents": {"type": "object", "additionalProperties": ref("VerificationDocument")},
+                         "reasons": array(S), "reason_text": array(S), "reminders": array(S), "needs": array(S), "version": INT,
+                         "notice": nullable(obj({"sent_at": TIME, "reason": S}, {"final_decision_after": TIME, "by": S})),
+                         "dispute": nullable(obj({"message": S, "at": TIME})), "decided_by": nullable(S), "decided_at": nullable(TIME)},
+                        {"fixture": BOOL}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
                         {"origin_zone": S, "estimated_airport_arrival": TIME}),
@@ -225,6 +236,15 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
     # Shared rides (quick demo; signed-in mode refuses opting in until per-rider payment holds exist)
+    # Driver verification (quick demo): license, citizenship or work authorization, expiry
+    ("GET", "/verification", D, BOTH, "Your verification: documents, checks, what's still needed, reminders", None, ref("Verification")),
+    ("POST", "/verification/work-status", D, BOTH, "U.S. citizen, permanent resident, or work permit",
+     obj({"request_id": KEY, "work_status": WORK_STATUS}, extra=False), ref("Verification")),
+    ("POST", "/verification/scan", D, BOTH, "Send a scan from the app's camera (test mode: a SAMPLE scan with a test scenario)",
+     obj({"request_id": KEY, "document": DOC_KIND,
+          "scenario": enum("CLEAN", "BARCODE_MISMATCH", "RECORDS_NO_MATCH", "FACE_NO_MATCH", "BACKGROUND_RECORD", "UNREADABLE"),
+          "expires_on": nullable(S)}, extra=False), ref("Verification")),
+    ("POST", "/verification/dispute", D, BOTH, "Answer a notice about your background check", obj({"request_id": KEY, "message": S}, extra=False), ref("Verification")),
     # Driver businesses: own customers, bookings and calendar (quick demo)
     ("GET", "/business", D, BOTH, "Your business: settings, booking rules and invite code", None, ref("Business")),
     ("POST", "/business", D, BOTH, "Turn on or change your business and booking rules",

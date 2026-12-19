@@ -91,7 +91,7 @@ input[type=search], input[type=text], input[type=password], select.in { border: 
 const PILOT = document.body.dataset.pilot === "true";
 const TEAM = [
   ["reviewer", "Operations lead"], ["staff-admin", "Co-op admin"], ["staff-support", "Support agent"],
-  ["staff-safety", "Safety reviewer"], ["staff-ops", "Dispatch and operations"], ["staff-treasurer", "Treasurer"],
+  ["staff-safety", "Safety reviewer"], ["staff-membership", "Membership"], ["staff-ops", "Dispatch and operations"], ["staff-treasurer", "Treasurer"],
   ["staff-auditor", "Auditor"],
 ];
 const STATUS = {
@@ -124,7 +124,7 @@ const CAPS = {
   "rides.read": "See rides", "people.read": "See riders and drivers", "cases.read": "Read safety reports", "cases.decide": "Close safety reports",
   "payments.read": "See payments", "ops.read": "See dispatch", "dispatch.run": "Run dispatch", "recovery.act": "Replace drivers",
   "offers.review": "Review low offers", "finance.read": "See finance", "finance.decide": "Approve finance", "staff.manage": "Change team roles",
-  "audit.read": "Read the audit log",
+  "audit.read": "Read the audit log", "drivers.read": "See driver checks", "drivers.verify": "Decide driver checks",
 };
 const name = id => TEAM.some(t => t[0] === id) ? TEAM.find(t => t[0] === id)[1] + " (test)" : !id ? "—" : id.replace(/^(rider|driver|staff)-/, (m, p) => ({ rider: "Rider ", driver: "Driver ", staff: "" })[p]).replace(/\b([a-z])$/, c => c.toUpperCase());
 const can = cap => !!state.me && state.me.capabilities.includes(cap);
@@ -165,6 +165,7 @@ const SECTIONS = [
   ["rides", "Rides", () => can("rides.read")],
   ["safety", "Safety", () => can("cases.read")],
   ["ops", "Dispatch", () => can("ops.read") || can("offers.review") || can("dispatch.run")],
+  ["drivers", "Driver checks", () => can("drivers.read")],
   ["people", "Riders and drivers", () => can("people.read")],
   ["money", "Money", () => can("payments.read")],
   ["team", "Team and roles", () => true],
@@ -190,7 +191,7 @@ async function render() {
     onclick: () => { state.section = id; closeDrawer(); render(); },
   }, label, id === "overview" && overview && overview.attention.length ? h("span", { class: "count" }, overview.attention.length) : null)));
   renderWho();
-  const builders = { overview: () => renderOverview(overview), rides: renderRides, safety: renderSafety, ops: renderOps,
+  const builders = { overview: () => renderOverview(overview), rides: renderRides, drivers: renderDrivers, safety: renderSafety, ops: renderOps,
     people: renderPeople, money: () => renderMoney(overview), team: renderTeam, audit: renderAudit };
   try {
     view.replaceChildren(...await builders[state.section]());
@@ -356,6 +357,49 @@ function reviewCard(o) {
       h("span", { class: "small muted" }, "expires " + when(o.expires_at))),
     h("div", { class: "row" }, reason, h("button", { type: "button", class: "btn", onclick: decide("APPROVE") }, "Approve"),
       h("button", { type: "button", class: "btn ghost", onclick: decide("REJECT") }, "Reject")));
+}
+
+const DOC_NAMES = { DRIVERS_LICENSE: "Driver's license", US_PASSPORT: "U.S. passport", US_PASSPORT_CARD: "U.S. passport card",
+  GREEN_CARD: "Green card", EAD: "Work permit (EAD)", EAD_RENEWAL_RECEIPT: "Permit renewal receipt" };
+const WORK_NAMES = { US_CITIZEN: "U.S. citizen", PERMANENT_RESIDENT: "Permanent resident", WORK_PERMIT: "Work permit" };
+const CHECK_NAMES = { card: "Card and barcode", records: "State records", face: "Selfie matches photo", background: "Background check" };
+const VERIFY_KIND = { NEEDS_REVIEW: "warn", PAUSED: "bad", ACTIVE: "ok", NOT_APPROVED: "bad", CHECKING: "info", NOT_STARTED: "" };
+
+async function renderDrivers() {
+  const rows = await api("/admin/verifications");
+  const waiting = rows.filter(r => r.status === "NEEDS_REVIEW" || r.status === "PAUSED");
+  return [h("h1", {}, "Driver checks"),
+    h("p", { class: "muted" }, "Clean checks are approved automatically. You see the rest. A rejection based on the background check needs a notice first and 5 business days for the driver to respond."),
+    waiting.length ? h("div", { class: "stack" }, waiting.map(verifyCard)) : h("div", { class: "empty" }, "No drivers waiting for a decision."),
+    h("h2", { style: "margin-top:20px" }, "All drivers"),
+    h("table", { "data-verifications": rows.length }, h("tr", {}, h("th", {}, "Driver"), h("th", {}, "Status"), h("th", {}, "Work"), h("th", {}, "Documents")),
+      rows.map(r => h("tr", { "data-verify-row": r.driver_id }, h("td", {}, h("b", {}, name(r.driver_id))),
+        h("td", {}, chip(r.status.replace(/_/g, " ").toLowerCase(), VERIFY_KIND[r.status])),
+        h("td", {}, r.work_status ? WORK_NAMES[r.work_status] : "—"),
+        h("td", { class: "small" }, r.documents.map(d => DOC_NAMES[d.kind] + (d.expires_on ? " until " + d.expires_on : "")).join(", ") || "—"))))];
+}
+
+function verifyCard(r) {
+  const reason = h("input", { type: "text", placeholder: "Reason (at least 8 characters)", "aria-label": "Decision reason", style: "flex:1;min-width:220px" });
+  const decide = decision => act(async () => {
+    await api("/admin/verifications/" + r.driver_id + "/decision", { request_id: key(), decision, reason: reason.value, expected_version: r.version });
+  }, { APPROVE: "Approved. The driver can go online.", NOTICE: "Notice sent. The driver has 5 business days to respond.", REJECT: "Not approved." }[decision]);
+  const lic = r.documents.find(d => d.kind === "DRIVERS_LICENSE");
+  const canDecide = can("drivers.verify");
+  return h("div", { class: "card stack", "data-verify": r.driver_id },
+    h("div", { class: "row" }, h("b", {}, name(r.driver_id)), chip(r.status.replace(/_/g, " ").toLowerCase(), VERIFY_KIND[r.status])),
+    h("div", { class: "small" }, "Work: " + (r.work_status ? WORK_NAMES[r.work_status] : "not given")),
+    ...r.reason_text.map(t => h("div", { class: "banner warn small" }, t)),
+    lic ? h("table", {}, Object.entries(lic.checks).filter(([, ok]) => ok !== null).map(([k, ok]) =>
+      h("tr", {}, h("td", {}, CHECK_NAMES[k]), h("td", {}, ok ? chip("Pass", "ok") : chip("Check", "bad"))))) : null,
+    h("div", { class: "small muted" }, r.documents.map(d => DOC_NAMES[d.kind] + " (" + d.source + (d.expires_on ? ", ends " + d.expires_on : "") + ")").join(" · ")),
+    r.notice ? h("div", { class: "banner" }, "Notice sent " + when(r.notice.sent_at) + ". Final decision possible after " + when(r.notice.final_decision_after) + ".") : null,
+    r.dispute ? h("div", { class: "banner warn" }, "Driver's response: " + r.dispute.message) : null,
+    canDecide ? h("div", { class: "filters" }, reason,
+      h("button", { type: "button", class: "btn", onclick: decide("APPROVE") }, "Approve"),
+      r.reasons.includes("BACKGROUND_RECORD") && !r.notice ? h("button", { type: "button", class: "btn ghost", onclick: decide("NOTICE") }, "Send notice") : null,
+      h("button", { type: "button", class: "btn ghost", onclick: decide("REJECT") }, "Don't approve"))
+      : h("p", { class: "muted small" }, "A Membership team member decides."));
 }
 
 async function renderPeople() {

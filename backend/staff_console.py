@@ -13,8 +13,8 @@ from copy import deepcopy
 from .app import Problem
 from .community_market import fields, new_id, request_id
 
-READ = frozenset({"rides.read", "people.read", "cases.read", "payments.read", "ops.read", "finance.read"})
-ALL = READ | {"cases.decide", "dispatch.run", "recovery.act", "offers.review", "finance.decide", "staff.manage", "audit.read"}
+READ = frozenset({"rides.read", "people.read", "cases.read", "payments.read", "ops.read", "finance.read", "drivers.read"})
+ALL = READ | {"drivers.verify", "cases.decide", "dispatch.run", "recovery.act", "offers.review", "finance.decide", "staff.manage", "audit.read"}
 
 # Role -> (title, what the role is for, capabilities).
 STAFF_ROLES = {
@@ -27,6 +27,8 @@ STAFF_ROLES = {
                frozenset({"rides.read", "people.read", "cases.read", "cases.decide"})),
     "OPERATIONS": ("Dispatch and operations", "Keeps rides moving: dispatch, recovery and offer review.",
                    frozenset({"rides.read", "people.read", "ops.read", "dispatch.run", "recovery.act", "offers.review"})),
+    "MEMBERSHIP": ("Membership", "Checks new drivers' documents and decides the cases the automatic checks can't.",
+                   frozenset({"rides.read", "people.read", "drivers.read", "drivers.verify"})),
     "TREASURER": ("Treasurer", "Watches the money: in-app payments, card fees and what drivers owe the co-op.",
                   frozenset({"rides.read", "people.read", "payments.read", "finance.read", "finance.decide"})),
     "AUDITOR": ("Auditor", "Elected by members. Reads everything, including the audit log. Changes nothing.",
@@ -42,6 +44,7 @@ DEMO_STAFF = {
     "staff-safety": "SAFETY",
     "staff-ops": "OPERATIONS",
     "staff-treasurer": "TREASURER",
+    "staff-membership": "MEMBERSHIP",
     "staff-auditor": "AUDITOR",
 }
 
@@ -159,6 +162,13 @@ class StaffConsole:
         if m and method == "POST":
             self._need(uid, "staff.manage")
             return 200, self.set_staff_role(uid, m.group(1), body)
+        if path == "/admin/verifications" and method == "GET":
+            self._need(uid, "drivers.read")
+            return 200, self.admin_verifications()
+        m = re.fullmatch(r"/admin/verifications/([a-z0-9][a-z0-9_-]{1,63})/decision", path)
+        if m and method == "POST":
+            self._need(uid, "drivers.verify")
+            return 200, self.decide_verification(uid, m.group(1), body)
         if path == "/admin/audit" and method == "GET":
             self._need(uid, "audit.read")
             rows = sorted(self._staff_audit.values(), key=lambda e: e["at"], reverse=True)[:LIST_LIMIT]

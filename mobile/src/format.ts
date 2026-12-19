@@ -55,6 +55,7 @@ export function clock(iso: string) {
 
 export function niceName(label?: string | null) {
   if (!label) return "Your driver";
+  if (label === "driver-unverified") return "New driver";
   const m = /^(driver|rider)-([a-z])$/.exec(label);
   if (m) return (m[1] === "driver" ? "Driver " : "Rider ") + m[2].toUpperCase();
   return label.length > 16 ? "Driver " + label.slice(-4).toUpperCase() : label;

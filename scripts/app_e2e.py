@@ -1816,7 +1816,86 @@ def mobile_own_rides(browser, log):
         log("phone: My business on, customer added by code, owner-entered ride confirmed and booked")
 
 
+def driver_verification(browser, log):
+    """A new driver verifies in the app; a background record goes to the Membership team, who send a notice."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "verify")
+        web.as_demo("New driver (not verified)")
+        check(web.page.locator("[data-verification='NOT_STARTED']").count() == 1, "a new driver sees verification first: " + web.text()[:400])
+        web.page.locator("[data-scan='DRIVERS_LICENSE'] button:has-text('(test)')").click()
+        time.sleep(1.2)
+        check("Scanned" in web.toast(), web.toast())
+        web.page.locator("[data-verification] .seg button:has-text('U.S. citizen')").click()
+        time.sleep(1.2)
+        check("doesn't show citizenship" in web.text(), "citizens are asked for a passport: " + web.text()[:500])
+        web.page.locator("[data-scan='US_PASSPORT'] button:has-text('(test)')").click()
+        time.sleep(1.5)
+        v = demo_get(base, "driver-unverified", "/verification")
+        check(v["status"] == "ACTIVE" and v["decided_by"] == "AUTOMATIC", f"clean checks approve automatically: {v['status']}")
+        check(web.page.locator("h1:has-text('Ride invitations')").count() == 1, "the verified driver gets the normal Today screen")
+        log("new driver: license + U.S. passport scanned in the app, approved automatically")
+
+        # Rescan the license with a background record: the driver waits for the team.
+        demo_post(base, "driver-unverified", "/verification/scan", {"request_id": "verify-bg-0001", "document": "DRIVERS_LICENSE",
+                  "scenario": "BACKGROUND_RECORD", "expires_on": (datetime.now() + timedelta(days=900)).date().isoformat()})
+        web.page.reload()
+        web.page.wait_for_selector("[data-verification]")
+        check(web.page.locator("[data-verification='NEEDS_REVIEW']").count() == 1 and "background check found a record" in web.text(), web.text()[:500])
+
+        context = browser.new_context(viewport={"width": 1280, "height": 860})
+        page = context.new_page()
+        page.goto(base + "/admin")
+        page.wait_for_selector("#staff-pick")
+        page.select_option("#staff-pick", "staff-membership")
+        time.sleep(1.2)
+        page.click("nav button[data-section='drivers']")
+        time.sleep(1.2)
+        card = page.locator("[data-verify='driver-unverified']")
+        check(card.count() == 1 and "Background check" in card.inner_text(), "the Membership team sees the case")
+        card.locator("input").fill("Record found in the background check")
+        card.get_by_role("button", name="Send notice").click()
+        time.sleep(1.2)
+        v = demo_get(base, "driver-unverified", "/verification")
+        check(v["notice"] and v["status"] == "NEEDS_REVIEW", "notice sent, no rejection yet")
+        card = page.locator("[data-verify='driver-unverified']")
+        card.locator("input").fill("Trying to reject straight away")
+        card.get_by_role("button", name="Don't approve").click()
+        time.sleep(1.2)
+        check("5 business days" in page.inner_text("#toast"), "rejection waits 5 business days: " + page.inner_text("#toast"))
+        context.close()
+
+        web.page.reload()
+        web.page.wait_for_selector("[data-notice]")
+        web.page.fill("#dispute", "That record belongs to someone else.")
+        web.tap("Send response")
+        check("Sent" in web.toast(), web.toast())
+        check(not web.errors, web.errors)
+        log("background record: Membership sent a notice; the driver responded; rejection is blocked for 5 business days")
+
+
+def mobile_driver_verification(browser, log):
+    """Phone app: a new driver scans a license and a green card and is approved automatically."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-verify")
+        phone.be("New driver (not verified)")
+        phone.tab("Today")
+        check("Get verified to drive" in phone.text(), "the phone shows verification first: " + phone.text()[:300])
+        phone.page.get_by_test_id("scan-DRIVERS_LICENSE").click()
+        time.sleep(1.5)
+        phone.page.get_by_role("radio", name="Permanent resident").click()
+        time.sleep(1.5)
+        check("isn't checked again" in phone.text(), "green card guidance: " + phone.text()[:500])
+        phone.page.get_by_test_id("scan-GREEN_CARD").click()
+        time.sleep(1.5)
+        v = demo_get(base, "driver-unverified", "/verification")
+        check(v["status"] == "ACTIVE" and v["work_status"] == "PERMANENT_RESIDENT", f"approved on the phone: {v['status']}")
+        check(not phone.errors, phone.errors)
+        log("phone: license + green card scanned, approved automatically")
+
+
 JOURNEYS = {
+    "mobile_driver_verification": mobile_driver_verification,
+    "driver_verification": driver_verification,
     "mobile_own_rides": mobile_own_rides,
     "own_rides": own_rides,
     "admin_console": admin_console,

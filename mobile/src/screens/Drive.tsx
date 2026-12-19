@@ -16,6 +16,7 @@ import { EarningsRate, NetBox } from "./Economics";
 import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
+import { VerificationCard, useVerification } from "./Verify";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
 
@@ -157,13 +158,16 @@ function InvitationCard({ i }: { i: Invitation }) {
 export function TodayScreen() {
   const { api, conn } = useApp();
   const approval = useApproval();
+  const verification = useVerification();
   const { data: invites, error } = useLoad(() => api.get<Invitation[]>("/invitations"));
   const { data: shared } = useLoad(() => (conn.mode === "pilot" ? Promise.resolve([]) : api.get<components["schemas"]["SharedTrip"][]>("/shared-trips")), [conn.mode]);
   if (approval && approval.status !== "APPROVED") return <View style={{ gap: 16 }}><H1>Today</H1><OnboardingCard status={approval} /></View>;
+  if (verification && verification.status !== "ACTIVE") return <View style={{ gap: 16 }}><H1>Get verified to drive</H1><VerificationCard v={verification} /></View>;
   const list = [...(invites ?? [])].sort((a, b) => Number(b.replacement_driver_fare_cents !== undefined) - Number(a.replacement_driver_fare_cents !== undefined));
   return (
     <View style={{ gap: 16 }}>
       <H1>Today</H1>
+      {verification && (verification.reminders ?? []).length ? <VerificationCard v={verification} /> : null}
       <AvailabilityCard />
       {conn.mode === "pilot" ? null : <PaySettingsCard />}
       {error ? <Banner kind="warn">{error}</Banner> : null}

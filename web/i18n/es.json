@@ -737,7 +737,56 @@
     "Private note, e.g. two large bags": "Nota privada, p. ej. dos maletas grandes",
     "Note": "Nota",
     "Note saved. Only you see it.": "Nota guardada. Solo tú la ves.",
-    "Business settings": "Configuración del negocio"
+    "Business settings": "Configuración del negocio",
+    "Driver's license": "Licencia de conducir",
+    "U.S. passport": "Pasaporte de EE. UU.",
+    "U.S. passport card": "Tarjeta pasaporte de EE. UU.",
+    "Green card": "Tarjeta de residente (green card)",
+    "Work permit (EAD)": "Permiso de trabajo (EAD)",
+    "Permit renewal receipt": "Recibo de renovación del permiso",
+    "U.S. citizen": "Ciudadano de EE. UU.",
+    "Permanent resident": "Residente permanente",
+    "Work permit": "Permiso de trabajo",
+    "Not verified yet": "Aún no verificado",
+    "Checking": "Revisando",
+    "With the co-op team": "Con el equipo de la cooperativa",
+    "Verified": "Verificado",
+    "Paused: a document expired": "En pausa: venció un documento",
+    "Not approved": "No aprobado",
+    "Everything matches": "Todo coincide",
+    "Barcode doesn't match": "El código de barras no coincide",
+    "State records don't match": "Los registros del estado no coinciden",
+    "Selfie doesn't match": "La selfie no coincide",
+    "Background record": "Registro de antecedentes",
+    "Blurry scan": "Escaneo borroso",
+    "Front, a short tilt for the hologram, the barcode on the back, then a selfie. Only in the app; no photo uploads.": "El frente, una inclinación corta para el holograma, el código de barras de atrás y luego una selfie. Solo en la app; no se suben fotos.",
+    "In the app's camera, in good light.": "Con la cámara de la app, con buena luz.",
+    "Test scenario": "Escenario de prueba",
+    "End date on the document": "Fecha de vencimiento del documento",
+    "Scanned. Checking now.": "Escaneado. Revisando ahora.",
+    "Driver verification": "Verificación del conductor",
+    "A person on the co-op's Membership team is checking this. You'll see the answer here.": "Una persona del equipo de Membresía de la cooperativa lo está revisando. Verás la respuesta aquí.",
+    "Your response": "Tu respuesta",
+    "Send response": "Enviar respuesta",
+    "Sent. The team will read it.": "Enviado. El equipo lo leerá.",
+    "Citizenship or work permit": "Ciudadanía o permiso de trabajo",
+    "Scan a U.S. passport or passport card. A driver's license doesn't show citizenship.": "Escanea un pasaporte o tarjeta pasaporte de EE. UU. La licencia de conducir no muestra la ciudadanía.",
+    "Scan your green card. It isn't checked again when the card expires.": "Escanea tu green card. No se vuelve a revisar cuando vence la tarjeta.",
+    "Scan your work permit (EAD). A person checks it, and you'll be reminded before it ends.": "Escanea tu permiso de trabajo (EAD). Una persona lo revisa y te avisaremos antes de que venza.",
+    "Choose one. You'll scan the matching document.": "Elige una opción. Escanearás el documento correspondiente.",
+    "Update a document": "Actualizar un documento",
+    "Get verified to drive": "Verifícate para manejar",
+    "New driver (not verified)": "Conductor nuevo (sin verificar)",
+    "New driver": "Conductor nuevo",
+    "The barcode on the back doesn't match the front of the card.": "El código de barras de atrás no coincide con el frente de la tarjeta.",
+    "The state's records don't match the license details.": "Los registros del estado no coinciden con los datos de la licencia.",
+    "The selfie doesn't match the license photo.": "La selfie no coincide con la foto de la licencia.",
+    "The background check found a record to review.": "La revisión de antecedentes encontró un registro para revisar.",
+    "A person checks work-authorization documents.": "Una persona revisa los documentos de autorización de trabajo.",
+    "A person checks the permit renewal receipt.": "Una persona revisa el recibo de renovación del permiso.",
+    "The driver's license has expired.": "La licencia de conducir venció.",
+    "The work permit has expired.": "El permiso de trabajo venció.",
+    "no end date": "sin vencimiento"
   },
   "patterns": [
     [
@@ -1635,6 +1684,34 @@
     [
       "^Role changed for (.+)\\.$",
       "Rol cambiado para {1}."
+    ],
+    [
+      "^Scan your (.+)$",
+      "Escanea tu {1}"
+    ],
+    [
+      "^Scan (.+) \\(test\\)$",
+      "Escanear {1} (prueba)"
+    ],
+    [
+      "^Work: (.+)$",
+      "Trabajo: {1}"
+    ],
+    [
+      "^until (.+)$",
+      "hasta {1}"
+    ],
+    [
+      "^(.+) ends (.+)\\. Scan the new one before then, or you'll be paused\\.$",
+      "{1} vence el {2}. Escanea el nuevo antes, o quedarás en pausa."
+    ],
+    [
+      "^Notice: (.+)\\. You can respond before (.+); a person reads every response\\.$",
+      "Aviso: {1}. Puedes responder antes del {2}; una persona lee cada respuesta."
+    ],
+    [
+      "^Your response was sent (.+)\\.$",
+      "Tu respuesta se envió el {1}."
     ]
   ]
 }
