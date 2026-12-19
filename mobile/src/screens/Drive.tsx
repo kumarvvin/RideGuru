@@ -9,9 +9,11 @@ import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segm
 import { Needs } from "./Trips";
 import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";
+import { FlashDriver } from "./Flash";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
 import { EarningsRate, NetBox } from "./Economics";
+import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
@@ -83,7 +85,11 @@ function InvitationCard({ i }: { i: Invitation }) {
       { id: i.invitation_id, action: "bid:" + i.invitation_id + ":" + cents });
     setSent({ cents, status: o.status });
   };
-  const mine = own ? (own.status === "REJECTED" ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  const mine = own ? (["REJECTED", "WITHDRAWN"].includes(own.status) ? null : { cents: own.driver_fare_cents, status: own.status }) : sent;
+  const withdraw = async () => {
+    await api.post("/invitations/{id}/withdraw", {}, { id: i.invitation_id, action: "withdraw:" + i.invitation_id + ":" + Date.now() });
+    setSent(null);
+  };
   return (
     <Card>
       <Row style={{ justifyContent: "space-between" }}>
@@ -105,9 +111,13 @@ function InvitationCard({ i }: { i: Invitation }) {
             { id: i.invitation_id, action: "replace:" + i.invitation_id }), "Ride added to your schedule.")} />
         </>
       ) : mine ? (
-        <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+        <>
+          <Banner>Your offer: {money(mine.cents)} · {mine.status === "REVIEW_REQUIRED" ? "being reviewed" : "waiting for the rider"}</Banner>
+          <Button kind="ghost" label="Withdraw offer" onPress={act(withdraw, "Offer withdrawn. You can send a new one while the invitation is open.")} />
+        </>
       ) : (
         <>
+          {own?.status === "WITHDRAWN" ? <Banner>You withdrew your offer of {money(own.driver_fare_cents)}. You can send a new one.</Banner> : null}
           {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
           {i.fare_steps_cents && i.suggested_fare_cents !== undefined ? (
             <>
@@ -143,9 +153,10 @@ function InvitationCard({ i }: { i: Invitation }) {
 }
 
 export function TodayScreen() {
-  const { api } = useApp();
+  const { api, conn } = useApp();
   const approval = useApproval();
   const { data: invites, error } = useLoad(() => api.get<Invitation[]>("/invitations"));
+  const { data: shared } = useLoad(() => (conn.mode === "pilot" ? Promise.resolve([]) : api.get<components["schemas"]["SharedTrip"][]>("/shared-trips")), [conn.mode]);
   if (approval && approval.status !== "APPROVED") return <View style={{ gap: 16 }}><H1>Today</H1><OnboardingCard status={approval} /></View>;
   const list = [...(invites ?? [])].sort((a, b) => Number(b.replacement_driver_fare_cents !== undefined) - Number(a.replacement_driver_fare_cents !== undefined));
   return (
@@ -154,7 +165,8 @@ export function TodayScreen() {
       <AvailabilityCard />
       {error ? <Banner kind="warn">{error}</Banner> : null}
       <H2>Ride invitations</H2>
-      {invites && !list.length ? <Empty>No invitations right now. Stay online and they'll appear here.</Empty> : null}
+      {(shared ?? []).map((t) => <SharedTripCard key={t.shared_trip_id} t={t} />)}
+      {invites && !list.length && !(shared ?? []).length ? <Empty>No invitations right now. Stay online and they'll appear here.</Empty> : null}
       {list.map((i) => <InvitationCard key={i.invitation_id} i={i} />)}
     </View>
   );
@@ -211,12 +223,14 @@ export function RidesScreen() {
           {idx === 0 || r.status === "IN_PROGRESS" ? <TripTracker r={r} driver /> : null}
           <Needs r={r} />
           {(r.schedule_conflicts ?? []).length ? <Banner kind="warn">This ride may not fit your schedule. Check your times.</Banner> : null}
+          {r.sharing?.pickup_order ? <Banner>{`Shared trip · pick up ${["", "1st", "2nd", "3rd"][r.sharing.pickup_order]} of ${r.sharing.riders} · each rider has their own PIN`}</Banner> : null}
           {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
           <NextStep r={r} />
           <HelpButton r={r} />
         </Card>
       ))}
       {(anchors ?? []).length ? <H2>Ride back</H2> : null}
+      <FlashDriver anchors={anchors ?? []} />
       {(anchors ?? []).map((a) => <ReturnPanel key={a.id} anchor={a} />)}
     </View>
   );

@@ -94,7 +94,8 @@ async function load() {
         d.budget.map(b => [[b.area], [b.item + (b.kind === "BOUNTY" ? " · paid as bounties" : "")], [money(b.cents), true]]),
         [[""], ["Total"], [money(d.monthly_costs_cents), true]]),
       h("p", { class: "small muted" }, "About " + d.trips_needed_per_month.toLocaleString("en-US") + " trips a month at " +
-        money(d.dues.per_trip_cents) + " each cover these costs.")),
+        money(d.dues.per_trip_cents) + " each cover these costs."),
+      h("a", { href: "/rates" }, "See how fares are set →")),
     h("section", { class: "card" },
       h("h2", {}, "Open bounties"),
       h("p", { class: "small muted" }, "Work anyone can pick up and get paid for when it's done. No managers: the community reviews the work."),

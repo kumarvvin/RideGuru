@@ -10,6 +10,8 @@ import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
 import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
+import { FlashChips } from "./Flash";
+import { SharingBlock } from "./Sharing";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -40,7 +42,8 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
       <Needs r={r} />
       {r.status === "RECOVERY_PENDING" ? <Banner kind="warn">Your driver had to cancel. We're finding a replacement at the same price.</Banner> : null}
       <FlightBox r={r} plan={plan} />
-      {offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
+      <SharingBlock r={r} />
+      {r.sharing?.status === "MATCHED" ? null : offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
         <>
           <Empty>{r.dispatch_status === "SUPPORT_REQUIRED" ? "No driver has answered yet. Support has been alerted and will keep looking."
             : r.search_again_available ? `No offers yet. We'll ask drivers again${r.next_search_at ? " around " + clock(r.next_search_at) : " soon"}.`
@@ -63,6 +66,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
                 <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
               </Row>
               {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <FlashChips pricing={o.pricing} />
               <Muted small>{feeLine(o.pricing)}</Muted>
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
@@ -123,6 +127,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
         {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
       </Row>
       <TripTracker r={r} driver={false} />
+      {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
       <Needs r={r} />
       <FlightBox r={r} plan={plan} />
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}

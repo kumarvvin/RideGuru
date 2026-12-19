@@ -532,6 +532,267 @@
         }
       }
     },
+    "/empty-legs": {
+      "get": {
+        "operationId": "getEmptyLegs",
+        "summary": "Flash discounts: drivers heading home empty from an airport",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FlashListing"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postEmptyLegs",
+        "summary": "List your empty trip home at a discount, right after an airport drop-off",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "anchor_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "zone": {
+                    "type": "string"
+                  },
+                  "discount_percent": {
+                    "type": "integer",
+                    "enum": [
+                      10,
+                      20,
+                      30
+                    ]
+                  },
+                  "wait_min": {
+                    "type": "integer",
+                    "enum": [
+                      30,
+                      45,
+                      60
+                    ]
+                  },
+                  "at_airport": {
+                    "const": true
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "anchor_id",
+                  "zone",
+                  "discount_percent",
+                  "wait_min",
+                  "at_airport"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFlashListing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/empty-legs/mine": {
+      "get": {
+        "operationId": "getEmptyLegsMine",
+        "summary": "Your recent flash listings",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyFlashListing"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/empty-legs/{id}/end": {
+      "post": {
+        "operationId": "postEmptyLegsByIdEnd",
+        "summary": "End your flash listing",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFlashListing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/feedback": {
       "get": {
         "operationId": "getFeedback",
@@ -889,6 +1150,81 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invitations/{id}/withdraw": {
+      "post": {
+        "operationId": "postInvitationsByIdWithdraw",
+        "summary": "Take back your open offer before the rider accepts",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Offer"
                 }
               }
             }
@@ -3167,6 +3503,182 @@
         }
       }
     },
+    "/requests/{id}/share-answer": {
+      "post": {
+        "operationId": "postRequestsByIdShareAnswer",
+        "summary": "Say yes or no to a proposed shared trip",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "group_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "accept": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "group_id",
+                  "accept"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ride"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/share-ride": {
+      "post": {
+        "operationId": "postRequestsByIdShareRide",
+        "summary": "Share this ride: 0 (nonstop), 1 or 2 stops, and what happens with no match",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "max_stops": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  "if_no_match": {
+                    "type": "string",
+                    "enum": [
+                      "RIDE_ALONE",
+                      "CANCEL"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "max_stops",
+                  "if_no_match"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ride"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests/{id}/share-stop": {
       "post": {
         "operationId": "postRequestsByIdShareStop",
@@ -3679,6 +4191,127 @@
         }
       }
     },
+    "/shared-trips": {
+      "get": {
+        "operationId": "getSharedTrips",
+        "summary": "Shared trips this driver can take (fixed price)",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SharedTrip"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/shared-trips/{id}/take": {
+      "post": {
+        "operationId": "postSharedTripsByIdTake",
+        "summary": "Take a shared trip: every ride in it is assigned to you",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/subscription": {
       "get": {
         "operationId": "getSubscription",
@@ -3874,8 +4507,27 @@
           "driver_raise_cents": {
             "type": "integer"
           },
+          "shared": {
+            "type": "boolean"
+          },
+          "riders": {
+            "type": "integer"
+          },
+          "discount_percent": {
+            "type": "integer"
+          },
+          "rate_card_version": {
+            "type": "string"
+          },
           "fare_policy_version": {
             "type": "string"
+          },
+          "flash_discount_percent": {
+            "type": "integer"
+          },
+          "regular_total_cents": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": true,
@@ -4249,6 +4901,286 @@
           "last_30_days",
           "recent_days",
           "total_dues_cents"
+        ]
+      },
+      "Sharing": {
+        "type": "object",
+        "properties": {
+          "max_stops": {
+            "type": "integer"
+          },
+          "if_no_match": {
+            "type": "string",
+            "enum": [
+              "RIDE_ALONE",
+              "CANCEL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "LOOKING",
+              "PROPOSED",
+              "MATCHED",
+              "ASSIGNED",
+              "NO_MATCH",
+              "NO_ANSWER"
+            ]
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "riders": {
+            "type": "integer"
+          },
+          "your_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "solo_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "discount_percent": {
+            "type": "integer"
+          },
+          "extra_minutes_max": {
+            "type": "integer"
+          },
+          "you_said_yes": {
+            "type": "boolean"
+          },
+          "group_status": {
+            "type": "string"
+          },
+          "answer_by": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pickup_order": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "max_stops",
+          "if_no_match",
+          "status"
+        ]
+      },
+      "SharedTrip": {
+        "type": "object",
+        "properties": {
+          "shared_trip_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "riders": {
+            "type": "integer"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "from_area": {
+            "type": "string"
+          },
+          "to_area": {
+            "type": "string"
+          },
+          "pickup_window_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pickup_window_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seats": {
+            "type": "integer"
+          },
+          "bags": {
+            "type": "integer"
+          },
+          "vehicle": {
+            "type": "string",
+            "enum": [
+              "SEDAN",
+              "XL",
+              "SUV"
+            ]
+          },
+          "stops": {
+            "type": "integer"
+          },
+          "extra_minutes": {
+            "type": "integer"
+          },
+          "driver_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "solo_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "airport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distance_miles10": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "shared_trip_id",
+          "riders",
+          "direction",
+          "from_area",
+          "to_area",
+          "pickup_window_start",
+          "pickup_window_end",
+          "seats",
+          "bags",
+          "vehicle",
+          "stops",
+          "extra_minutes",
+          "driver_total_cents",
+          "solo_fare_cents"
+        ]
+      },
+      "FlashListing": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "discount_percent": {
+            "type": "integer"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "earliest_pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "regular_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "flash_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "vehicle": {
+            "type": "string",
+            "enum": [
+              "SEDAN",
+              "XL",
+              "SUV"
+            ]
+          },
+          "max_seats": {
+            "type": "integer"
+          },
+          "max_bags": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "listing_id",
+          "airport",
+          "zone",
+          "discount_percent",
+          "until",
+          "earliest_pickup_at",
+          "regular_total_cents",
+          "flash_total_cents"
+        ]
+      },
+      "MyFlashListing": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "discount_percent": {
+            "type": "integer"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "TAKEN",
+              "ENDED",
+              "EXPIRED"
+            ]
+          },
+          "offers_sent": {
+            "type": "integer"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "earliest_pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "taken_ride_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "driver_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "listing_id",
+          "airport",
+          "zone",
+          "discount_percent",
+          "until",
+          "status",
+          "offers_sent"
         ]
       },
       "TripLink": {
@@ -4713,6 +5645,9 @@
           },
           "flight_advisory": {
             "$ref": "#/components/schemas/FlightAdvisory"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/Sharing"
           },
           "completed_at": {
             "type": "string",

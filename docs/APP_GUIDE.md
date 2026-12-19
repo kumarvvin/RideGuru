@@ -37,7 +37,8 @@ A full ride:
    starts on **Now** (pickup in about 10 minutes, **Find a driver now**); choose **Schedule** to
    pick a time.
 2. **Driver A**: Today → tap the suggested fare or a +10/+20/+30% step (or type another amount, up to
-   30% above the suggestion) → **Send offer**.
+   30% above the suggestion) → **Send offer**. Until the rider accepts, **Withdraw offer** takes it
+   back, and a new offer can follow while the invitation is open.
 3. **Rider A**: Trips → **Accept**.
 4. **Driver A**: Rides → **Start driving to pickup** → **I've arrived**.
 5. **Rider A**: Trips → **The car matches. Show my PIN**.
@@ -103,7 +104,7 @@ affects an assigned ride, the driver confirms the new time (or releases the ride
   estimate isn't live traffic. Drivers tap through to Google Maps or Apple Maps for directions.
   Live location works in signed-in mode only, while the app is open (no background tracking).
 - **Calls:** test calls show a masked number but don't ring anyone; real calls need a telephony
-  provider the owner chooses. A driver can't withdraw an offer yet.
+  provider the owner chooses.
 
 ## Resetting test data
 
@@ -120,6 +121,48 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
   driver's own **Car cost per mile** (Earnings; 30¢ until changed, stored on the device).
 - Earnings shows **per hour of trip time** over the last 30 days. Waiting and empty driving aren't
   counted yet, so the real hourly rate is lower; the screen says so.
+
+## Flash discounts on empty trips home (drivers)
+
+After a drop-off at the airport a driver usually drives home empty. On **Rides**, within 30 minutes
+of finishing a trip to the airport, a driver can tap **Offer a flash discount** instead:
+
+1. Choose the area you're heading to, **10%**, **20%** or **30% off**, and how long to wait (30, 45
+   or 60 minutes). Tick "I'm still at IAH" first. One listing at a time; you need to be available.
+2. Riders booking from that airport see "Empty car leaving IAH for Katy · save 20%" with the price
+   and the time it ends. No driver name, car or location is shown. **Use this** fills in the booking.
+3. Every waiting request from that airport to that area with a pickup before the listing ends gets
+   your offer at the discounted rate-card fare, marked **Flash discount**. That includes requests
+   already waiting when you list and new ones as they're booked. All the usual checks still apply.
+4. The first rider to accept takes it. Your other flash offers are withdrawn and the listing ends.
+   You can also tap **End listing** at any time. You keep the whole discounted fare.
+
+If you can't take a ride right now (offline, or another booking in the way), the listing is paused
+and riders don't see it.
+
+## Shared rides (quick demo)
+
+Like flights: **Nonstop**, **Up to 1 stop · save 20%** or **Up to 2 stops · save up to 30%**, chosen
+when booking (or later on a waiting request), plus what happens if no one matches: ride alone at the
+regular fare, or cancel.
+
+1. Riders match when they start in the same pickup area, go to the same place (same airport, or the
+   same destination area for a city ride such as a restaurant or theater), have pickups within
+   15 minutes, fit one car (seats and bags) and every rider's stop limit allows the group size.
+   Test places have no map coordinates, so "nearby" means the same area here; production would use
+   ~1-mile map cells (MATCH-08).
+2. Each rider sees "Another rider near you is going to IAH around the same time. Share and pay $62.20
+   instead of $77.75?" and taps **Share** or **No thanks** within 10 minutes. No names or addresses
+   are shared. "No thanks" keeps that ride nonstop; no answer stops looking for that rider.
+3. When everyone says yes, their private offers close and eligible drivers see one **Shared trip**
+   with a fixed price: the sum of the riders' discounted fares (no commission, the airport fee once
+   per car). The first driver to tap **Take shared trip** gets every ride.
+4. Each rider keeps their own PIN, live status, messages and receipt. The driver sees "pick up 1st of
+   2" on each ride and can carry the riders of one shared trip at the same time.
+
+Wheelchair rides and rides with child seats or planned stops stay private. Stop looking: 45 minutes
+before pickup, or 5 minutes after booking for a ride within the hour. Signed-in mode refuses sharing
+for now: a shared trip has no per-rider payment hold yet (payments lane).
 
 ## Change a pickup time, and receipts
 
@@ -139,6 +182,15 @@ pickup time, the driver, car and plate, and the car on a small map while the dri
 location (signed-in mode). It never shows the rider's name, exact addresses, the PIN or prices. The
 link stops working at drop-off or cancellation, when the rider stops sharing or makes a new link,
 or after 12 hours. Only a digest of the link's secret is stored.
+
+## How fares work (public rate card)
+
+Open http://127.0.0.1:8081/rates (or **How fares work** on the Book screen). It shows the rate card
+every suggested fare comes from: base, per mile, per minute and minimum per car type, the stop
+charge, busy-time additions (+8%, never more than +20%), the driver's raise cap, each pass-through
+cost, the driver subscription, and a worked example. Rate cards are versioned in
+`backend/rate_cards.py` with an effective date: each ride records the card in effect when it was
+booked and keeps it, offers record it too, and a new card is listed as coming before it applies.
 
 ## Where the money goes (public cost page)
 
