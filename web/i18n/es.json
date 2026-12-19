@@ -786,7 +786,31 @@
     "A person checks the permit renewal receipt.": "Una persona revisa el recibo de renovación del permiso.",
     "The driver's license has expired.": "La licencia de conducir venció.",
     "The work permit has expired.": "El permiso de trabajo venció.",
-    "no end date": "sin vencimiento"
+    "no end date": "sin vencimiento",
+    "Delayed": "Retrasado",
+    "Early": "Adelantado",
+    "In the air": "En el aire",
+    "Landed": "Aterrizó",
+    "At the gate": "En la puerta",
+    "Diverted": "Desviado",
+    "Your flight": "Tu vuelo",
+    "We track it and move your pickup if it's late. Test flights use airline RG, like RG 106.": "Lo seguimos y movemos tu recogida si se retrasa. Los vuelos de prueba usan la aerolínea RG, como RG 106.",
+    "Airline": "Aerolínea",
+    "Flight number": "Número de vuelo",
+    "Flight date": "Fecha del vuelo",
+    "Flight type": "Tipo de vuelo",
+    "Domestic": "Nacional",
+    "International (customs)": "Internacional (aduana)",
+    "Look up flight": "Buscar vuelo",
+    "New flight number": "Nuevo número de vuelo",
+    "Update flight": "Actualizar vuelo",
+    "Flight updated. Your pickup follows it.": "Vuelo actualizado. Tu recogida lo sigue.",
+    "Add your flight first: we track it for your pickup.": "Primero agrega tu vuelo: lo seguimos para tu recogida.",
+    "This flight delay clashes with your next ride. Release one of them so another driver can take it.": "Este retraso del vuelo choca con tu siguiente viaje. Libera uno para que otro conductor lo tome.",
+    "New flight number (RG)": "Nuevo número de vuelo (RG)",
+    "I'm flying in": "Llego en avión",
+    "I've already landed": "Ya aterricé",
+    "No flight to track. Your driver is invited for the pickup time you choose.": "No hay vuelo que seguir. Se invita a tu conductor para la hora de recogida que elijas."
   },
   "patterns": [
     [
@@ -1712,6 +1736,34 @@
     [
       "^Your response was sent (.+)\\.$",
       "Tu respuesta se envió el {1}."
+    ],
+    [
+      "^(\\S+) (\\d+) · (.+) · arrives (.+?)( \\(scheduled (.+)\\))?, terminal (.+)\\. Pickup (.+), after (\\d+) min to walk out\\.$",
+      "{1} {2} · {3} · llega {4}{5}, terminal {7}. Recogida {8}, después de {9} min para salir."
+    ],
+    [
+      "^✈ (\\S+) (\\d+) · arrives (.+)$",
+      "✈ {1} {2} · llega {3}"
+    ],
+    [
+      "^Your flight is late, so your pickup moved from (.+) to (.+)\\. Your driver has been told\\.$",
+      "Tu vuelo viene tarde, así que tu recogida pasó de {1} a {2}. Ya le avisamos a tu conductor."
+    ],
+    [
+      "^Landing early\\. Your pickup stays at (.+)\\.$",
+      "Llega temprano. Tu recogida sigue a las {1}."
+    ],
+    [
+      "^Your flight was (.+)\\. The ride is on hold\\. Give your new flight, or cancel for free\\.$",
+      "Tu vuelo fue {1}. El viaje está en espera. Danos tu nuevo vuelo o cancela gratis."
+    ],
+    [
+      "^Landing early: the rider may be ready about (.+)\\. Pickup stays at (.+)\\.$",
+      "Llega temprano: el pasajero podría estar listo cerca de las {1}. La recogida sigue a las {2}."
+    ],
+    [
+      "^Flight (.+)\\. The ride is on hold; no no-show while the rider rebooks\\.$",
+      "Vuelo {1}. El viaje está en espera; no hay no-show mientras el pasajero cambia su vuelo."
     ]
   ]
 }

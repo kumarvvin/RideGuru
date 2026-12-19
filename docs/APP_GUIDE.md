@@ -156,6 +156,32 @@ and invitations keep working. **Pick a test place instead** opens the earlier fo
 This is the first feature that stores real places. Before anyone other than you tests it, RideGuru
 needs a written rule on who can see addresses and how long they're kept.
 
+## Flight tracking for airport pickups (quick demo)
+
+Booking a pickup at IAH or HOU asks for **Your flight**: airline, number, today or tomorrow,
+and domestic or international (customs adds walking time). **Look up flight** shows the
+scheduled and expected arrival and the terminal, and sets the pickup to the gate arrival plus
+walking time (20 minutes domestic, 60 international). Riders already at the airport choose
+**I've already landed**.
+
+Test mode has no real flight data. Test flights use airline **RG**: the hundreds digit is the
+hours until arrival (RG 306 arrives in about 3 hours) and the last digit is what happens:
+
+| Last digit | Flight |
+| --- | --- |
+| 0–4 | On time |
+| 5 | A few minutes late (no change) |
+| 6 | An hour late |
+| 7 | Two and a half hours late |
+| 8 | Cancelled |
+| 9 | 25 minutes early |
+
+Delays show up about 4 hours before arrival. A flight 15 or more minutes late moves the pickup,
+the rider sees why, and the driver confirms the new time. If the move clashes with the driver's
+next ride, the driver is told to release one. Early flights never move the pickup earlier. A
+cancelled flight puts the ride on hold (no no-show, free cancellation) until the rider gives the
+new flight. Calendars and invitations show the flight and its status.
+
 ## Driver verification (quick demo)
 
 Pick **New driver (not verified)** in the demo identities. Until verified, Today shows only

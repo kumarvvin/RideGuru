@@ -14,6 +14,7 @@ import { FlashBanner } from "./Flash";
 import { WhereTo, setTestPlaces, wantsTestPlaces } from "./WhereTo";
 import { PayChoice, type PayWith } from "./Pay";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
+import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -91,6 +92,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
   const [extras, setExtras] = useState(false);
   const [payWith, setPayWith] = useState<PayWith>("EITHER");
   const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
+  const [flight, setFlight] = useState<FlightPick>(newFlight);
 
   const airportAreas = Object.keys(DATA.routes[airport] ?? {});
   const fromArea = service === "city" ? area : toAirport === "to" ? area : airport;
@@ -112,14 +114,16 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
     if (round && back.getTime() > Date.now() + 30 * DAY_MS) return "Choose a return within 30 days.";
     if (bags > maxBags(vehicle, seats)) return `A ${VEHICLE_NAMES[vehicle]} fits ${maxBags(vehicle, seats)} bags with ${count(seats, "rider")}.`;
     if (wheelchair && !WHEELCHAIR_VEHICLES.includes(vehicle)) return "Wheelchair-accessible rides need an XL or SUV.";
+    if (!pilot && service === "airport" && toAirport === "from" && !flight.found && !flight.landed) return "Add your flight first: we track it for your pickup.";
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [est, pickup, round, back, bags, vehicle, seats, wheelchair, rideNow]);
+  }, [est, pickup, round, back, bags, vehicle, seats, wheelchair, rideNow, flight, service, toAirport]);
 
   async function submit() {
     const command: Record<string, unknown> = {
       origin_id: origin, destination_id: destination, pickup_at: pickupAt().toISOString(),
       return_at: round ? back.toISOString() : null, vehicle, seats, bags, pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
+      ...(!pilot && service === "airport" && toAirport === "from" ? flightField(flight) : {}),
     };
     if (pilot && (child || wheelchair || stops.length)) {
       command.experience = { stops, child_seats: child, wheelchair_accessible: wheelchair, preferred_driver_id: null, preferred_policy: "ANY" };
@@ -154,7 +158,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
       <H1>Book a ride</H1>
       <Segmented label="Service" value={service} onChange={setService} options={[["airport", "Airport"], ["city", "City ride"]]} />
       {service === "airport" ? <FlashBanner chosen={(l) => toAirport === "from" && airport === l.airport && area === l.zone}
-        onUse={(l) => { setToAirport("from"); setAirport(l.airport); setArea(l.zone); setRound(false); setFromPoint(null); setToPoint(null); setPickup(new Date(l.earliest_pickup_at)); }} /> : null}
+        onUse={(l) => { setToAirport("from"); setAirport(l.airport); setArea(l.zone); setRound(false); setFromPoint(null); setToPoint(null); setPickup(new Date(l.earliest_pickup_at)); setFlight({ ...newFlight(), landed: true }); }} /> : null}
       <Card>
         {service === "airport" ? (
           <>
@@ -234,6 +238,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
       {pilot ? null : <Card><ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={!!(child || wheelchair || stops.length)} /></Card>}
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
       {pilot ? null : <Card><PayChoice value={payWith} onChange={setPayWith} /><DriverChoice value={driverPick} onChange={setDriverPick} /></Card>}
+      {!pilot && service === "airport" && toAirport === "from" ? <Card><FlightBox value={flight} onChange={setFlight} airport={airport} setPickup={(d) => { setNow(false); setPickup(d); }} /></Card> : null}
       <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
       <Button kind="ghost" label="How fares work" onPress={() => Linking.openURL((conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "") + "/rates")} />
