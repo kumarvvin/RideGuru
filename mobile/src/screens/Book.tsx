@@ -11,6 +11,7 @@ import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented,
 import { locale } from "../i18n";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { FlashBanner } from "./Flash";
+import { WhereTo, setTestPlaces, wantsTestPlaces } from "./WhereTo";
 
 type Stop = { kind: "FOOD" | "GROCERY" | "RESTROOM"; minutes: number };
 
@@ -55,7 +56,15 @@ function roundUp(minutesAhead: number) {
   return d;
 }
 
+/** The Book tab: "Where to?" (any address) by default, or the test-place form. */
 export function BookScreen() {
+  const [testPlaces, setTestPlacesState] = useState(wantsTestPlaces());
+  return testPlaces
+    ? <TestPlaceBook onWhereTo={() => { setTestPlaces(false); setTestPlacesState(false); }} />
+    : <WhereTo onTestPlaces={() => setTestPlacesState(true)} />;
+}
+
+function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
   const { api, conn, toast, refresh, setTab } = useApp();
   const pilot = conn.mode === "pilot";
   const [service, setService] = useState<"airport" | "city">("airport");
@@ -223,6 +232,7 @@ export function BookScreen() {
       <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
       <Button kind="ghost" label="How fares work" onPress={() => Linking.openURL((conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "") + "/rates")} />
+      <Button kind="ghost" label="Search any address instead" onPress={onWhereTo} />
     </View>
   );
 }

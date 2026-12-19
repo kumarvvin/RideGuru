@@ -25,6 +25,14 @@ export const areas = () => Array.from(new Set(DATA.places.map((p) => p.area)));
 export const cityAreas = () => Object.keys(DATA.cityRoutes).sort();
 export const placesIn = (area: string) => DATA.places.filter((p) => p.area === area);
 
+/** A short name for a place label: "IAH airport", or the part before the first comma. */
+export function shortLabel(text: string) {
+  const t = String(text || "").split(",")[0];
+  const airport = t.match(/\((IAH|HOU)\)/);
+  if (airport) return airport[1] + " airport";
+  return t.length > 26 ? t.slice(0, 25) + "…" : t;
+}
+
 export function money(cents: number) {
   return "$" + (cents / 100).toFixed(2);
 }
@@ -61,6 +69,8 @@ export function ends(r: Leg): [string, string] {
 }
 
 export function routeText(r: Leg) {
+  const exact = r as Leg & { pickup_point?: { label: string } | null; dropoff_point?: { label: string } | null };
+  if (exact.pickup_point && exact.dropoff_point) return shortLabel(exact.pickup_point.label) + " → " + shortLabel(exact.dropoff_point.label);
   const [from, to] = ends(r);
   return from + " → " + to;
 }

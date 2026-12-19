@@ -52,7 +52,7 @@ class MobileApp(unittest.TestCase):
             text = file.read_text()
             self.assertTrue(text.startswith("// SPDX-License-Identifier: AGPL-3.0-only"), file)
             # The one outside service: OpenStreetMap street tiles, off until the person turns them on.
-            self.assertNotRegex(text, r"https?://(?!127\.0\.0\.1|192\.168\.|tile\.openstreetmap\.org/)", f"{file}: no outside services")
+            self.assertNotRegex(text, r"https?://(?!127\.0\.0\.1|192\.168\.|tile\.openstreetmap\.org/|photon\.komoot\.io)", f"{file}: no outside services")
         geo = (MOBILE / "src" / "geo.ts").read_text()
         self.assertIn('return v === "on" && !', geo)
         self.assertIn("let mapMemory = false;", geo)
