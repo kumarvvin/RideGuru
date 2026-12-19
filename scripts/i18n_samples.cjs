@@ -26,6 +26,9 @@ const SAMPLES = [
   ["Flash discount · save 30%", "Descuento relámpago · ahorra 30%"],
   ["20% off", "20% menos"],
   ["2 offers sent to riders.", "2 ofertas enviadas a pasajeros."],
+  ["Sedan · 4 seats", "Sedán · 4 asientos"],
+  ["Book now · $91.77", "Reservar ahora · $91.77"],
+  ["About 39.8 mi · 74 min · Katy → IAH", "Unas 39.8 mi · 74 min · Katy → IAH"],
 ];
 let bad = 0;
 for (const [en, es] of SAMPLES) {

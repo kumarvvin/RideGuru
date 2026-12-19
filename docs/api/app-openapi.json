@@ -1245,7 +1245,7 @@
     "/itineraries": {
       "post": {
         "operationId": "postItineraries",
-        "summary": "Book a one-way or round trip in one step (airport or city)",
+        "summary": "Book a one-way or round trip in one step: send origin_id and destination_id (test places) or origin and destination (any two points)",
         "x-roles": [
           "rider"
         ],
@@ -1273,12 +1273,6 @@
                     "pattern": "^[A-Za-z0-9_-]{8,80}$",
                     "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
                   },
-                  "origin_id": {
-                    "type": "string"
-                  },
-                  "destination_id": {
-                    "type": "string"
-                  },
                   "pickup_at": {
                     "type": "string",
                     "format": "date-time"
@@ -1298,8 +1292,10 @@
                     "type": "string",
                     "enum": [
                       "SEDAN",
+                      "COMFORT",
                       "XL",
-                      "SUV"
+                      "SUV",
+                      "PREMIUM"
                     ]
                   },
                   "seats": {
@@ -1310,15 +1306,74 @@
                     "type": "integer",
                     "minimum": 0
                   },
+                  "origin_id": {
+                    "type": "string"
+                  },
+                  "destination_id": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 160
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "lat",
+                      "lon"
+                    ]
+                  },
+                  "destination": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 160
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "lat",
+                      "lon"
+                    ]
+                  },
                   "experience": {
                     "$ref": "#/components/schemas/Experience"
+                  },
+                  "price_mode": {
+                    "type": "string",
+                    "enum": [
+                      "OFFERS",
+                      "BOOK_NOW"
+                    ]
                   }
                 },
                 "additionalProperties": false,
                 "required": [
                   "request_id",
-                  "origin_id",
-                  "destination_id",
                   "pickup_at",
                   "return_at",
                   "vehicle",
@@ -1445,8 +1500,10 @@
                     "type": "string",
                     "enum": [
                       "SEDAN",
+                      "COMFORT",
                       "XL",
-                      "SUV"
+                      "SUV",
+                      "PREMIUM"
                     ]
                   },
                   "child_seats": {
@@ -1476,6 +1533,126 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quotes": {
+      "post": {
+        "operationId": "postQuotes",
+        "summary": "Prices for each car type between any two points, before booking",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pickup": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 160
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "lat",
+                      "lon"
+                    ]
+                  },
+                  "dropoff": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lon": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 160
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "lat",
+                      "lon"
+                    ]
+                  },
+                  "pickup_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "pickup",
+                  "dropoff",
+                  "pickup_at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
                 }
               }
             }
@@ -5006,8 +5183,10 @@
             "type": "string",
             "enum": [
               "SEDAN",
+              "COMFORT",
               "XL",
-              "SUV"
+              "SUV",
+              "PREMIUM"
             ]
           },
           "stops": {
@@ -5095,8 +5274,10 @@
             "type": "string",
             "enum": [
               "SEDAN",
+              "COMFORT",
               "XL",
-              "SUV"
+              "SUV",
+              "PREMIUM"
             ]
           },
           "max_seats": {
@@ -5181,6 +5362,165 @@
           "until",
           "status",
           "offers_sent"
+        ]
+      },
+      "QuoteOption": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "type": "string",
+            "enum": [
+              "SEDAN",
+              "COMFORT",
+              "XL",
+              "SUV",
+              "PREMIUM"
+            ]
+          },
+          "seats": {
+            "type": "integer"
+          },
+          "bags": {
+            "type": "integer"
+          },
+          "suggested_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "suggested_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "book_now_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "vehicle",
+          "seats",
+          "bags",
+          "suggested_fare_cents",
+          "suggested_total_cents",
+          "max_total_cents"
+        ]
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "pickup": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "lon": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 160
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon"
+            ]
+          },
+          "dropoff": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "lon": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 160
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon"
+            ]
+          },
+          "from_area": {
+            "type": "string"
+          },
+          "to_area": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "TO_AIRPORT",
+              "FROM_AIRPORT",
+              "CITY"
+            ]
+          },
+          "distance_miles10": {
+            "type": "integer"
+          },
+          "duration_min": {
+            "type": "integer"
+          },
+          "book_now_available": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteOption"
+            }
+          },
+          "airport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate_card_version": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "pickup",
+          "dropoff",
+          "from_area",
+          "to_area",
+          "direction",
+          "distance_miles10",
+          "duration_min",
+          "book_now_available",
+          "options"
         ]
       },
       "TripLink": {
@@ -5503,8 +5843,10 @@
             "type": "string",
             "enum": [
               "SEDAN",
+              "COMFORT",
               "XL",
-              "SUV"
+              "SUV",
+              "PREMIUM"
             ]
           },
           "seats": {
@@ -5655,6 +5997,64 @@
           },
           "cancellation_fee_status": {
             "type": "string"
+          },
+          "pickup_point": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "lon": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 160
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon"
+            ]
+          },
+          "dropoff_point": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "lon": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 160
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "lat",
+              "lon"
+            ]
+          },
+          "price_mode": {
+            "type": "string",
+            "enum": [
+              "BOOK_NOW"
+            ]
+          },
+          "book_now_fare_cents": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": true,
@@ -5687,8 +6087,10 @@
             "type": "string",
             "enum": [
               "SEDAN",
+              "COMFORT",
               "XL",
-              "SUV"
+              "SUV",
+              "PREMIUM"
             ]
           },
           "seats": {
@@ -5831,6 +6233,10 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          "book_now_fare_cents": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": true,

@@ -580,7 +580,36 @@
     "A rider took it. The ride is in your schedule.": "Un pasajero la tomó. El viaje está en tu agenda.",
     "You ended this listing.": "Terminaste esta oferta.",
     "This listing ran out.": "Esta oferta venció.",
-    "At the airport": "En el aeropuerto"
+    "At the airport": "En el aeropuerto",
+    "Where to?": "¿A dónde vas?",
+    "Pickup address or place": "Dirección o lugar de recogida",
+    "📍 Use my current location": "📍 Usar mi ubicación actual",
+    "Finding you…": "Buscando tu ubicación…",
+    "Later": "Más tarde",
+    "Quick picks": "Accesos rápidos",
+    "Pick a test place instead": "Elegir un lugar de prueba",
+    "Search any address instead": "Buscar cualquier dirección",
+    "Finding prices…": "Buscando precios…",
+    "Car types": "Tipos de auto",
+    "How to book": "Cómo reservar",
+    "Get offers": "Recibir ofertas",
+    "Book now": "Reservar ahora",
+    "Fixed price from the public rate card. The first driver to accept gets your ride.": "Precio fijo según la tarifa pública. El primer conductor que acepte se queda con tu viaje.",
+    "Estimate from straight-line distance; the price is fixed once you book.": "Estimado según la distancia en línea recta; el precio queda fijo al reservar.",
+    "Current location": "Ubicación actual",
+    "Unnamed place": "Lugar sin nombre",
+    "This browser can't share your location. Type your pickup instead.": "Este navegador no puede compartir tu ubicación. Escribe tu punto de recogida.",
+    "Your location needs a secure (https) page. Type your pickup instead.": "Tu ubicación necesita una página segura (https). Escribe tu punto de recogida.",
+    "Location is off for this site. Type your pickup instead.": "La ubicación está desactivada para este sitio. Escribe tu punto de recogida.",
+    "We couldn't find your location. Type your pickup instead.": "No pudimos encontrar tu ubicación. Escribe tu punto de recogida.",
+    "Address search isn't reachable right now. Airports and recent places still work.": "La búsqueda de direcciones no está disponible ahora. Los aeropuertos y lugares recientes siguen funcionando.",
+    "Address search is busy; try again in a moment.": "La búsqueda de direcciones está ocupada; inténtalo en un momento.",
+    "Booked at a fixed price. The first driver to accept is on the way.": "Reservado a precio fijo. El primer conductor que acepte va en camino.",
+    "Ride requested. Drivers are sending offers.": "Viaje pedido. Los conductores están enviando ofertas.",
+    "We couldn't confirm the booking. Check Trips before trying again.": "No pudimos confirmar la reserva. Revisa Viajes antes de intentarlo de nuevo.",
+    "Fixed price · the first driver to accept gets this ride": "Precio fijo · el primer conductor que acepte se queda con este viaje",
+    "You keep all of it. The rider's address shows once the ride is yours.": "Te quedas con todo. La dirección del pasajero aparece cuando el viaje es tuyo.",
+    "Drop-off": "Destino"
   },
   "patterns": [
     [
@@ -1294,6 +1323,34 @@
     [
       "^You earn (\\$[\\d,.]+)\\.$",
       "Ganas {1}."
+    ],
+    [
+      "^Book now (\\$[\\d,.]+)$",
+      "Reservar ahora {1}"
+    ],
+    [
+      "^Offers up to (\\$[\\d,.]+)$",
+      "Ofertas hasta {1}"
+    ],
+    [
+      "^Arrive about (.+)$",
+      "Llegada aprox. {1}"
+    ],
+    [
+      "^1 seat$",
+      "1 asiento"
+    ],
+    [
+      "^(\\d+) seats$",
+      "{1} asientos"
+    ],
+    [
+      "^Nearby drivers send their own prices, never more than (\\$[\\d,.]+)\\. You choose one\\.$",
+      "Los conductores cercanos envían sus propios precios, nunca más de {1}. Tú eliges uno."
+    ],
+    [
+      "^(IAH|HOU) airport$",
+      "aeropuerto {1}"
     ]
   ]
 }

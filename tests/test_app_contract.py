@@ -198,12 +198,18 @@ class AppMatchesContract(unittest.TestCase):
 
     def test_booking_command_matches_the_contract(self):
         """/itineraries is sent as { request_id, ...command }; check how command is built."""
-        start = APP.index("const command = {")
-        keys = top_level_keys(APP[start + len("const command = "):APP.index("};", start) + 1])
+        # Two booking screens: "Where to?" (any two points) and the test-place form (place IDs).
         schema = body_schema(self.ops[("POST", "/itineraries")])
-        sent = set(keys) | {"request_id", "experience"}
-        self.assertEqual(sent, set(schema["properties"]))
-        self.assertLessEqual(set(schema["required"]), set(keys) | {"request_id"})
+        sent, at = set(), 0
+        for _ in range(2):
+            start = APP.index("const command = {", at)
+            keys = set(top_level_keys(APP[start + len("const command = "):APP.index("};", start) + 1]))
+            self.assertLessEqual(keys | {"request_id"}, set(schema["properties"]))
+            self.assertLessEqual(set(schema["required"]), keys | {"request_id"})
+            self.assertTrue({"origin_id", "destination_id"} <= keys or {"origin", "destination"} <= keys, keys)
+            sent |= keys
+            at = start + 1
+        self.assertEqual(sent | {"request_id", "experience"}, set(schema["properties"]))
         start = APP.index("command.experience = {")
         experience = top_level_keys(APP[start + len("command.experience = "):APP.index("};", start) + 1])
         self.assertEqual(set(experience), set(CONTRACT["components"]["schemas"]["Experience"]["properties"]))
