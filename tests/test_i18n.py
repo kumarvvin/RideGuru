@@ -49,3 +49,10 @@ class Spanish(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpanishSamples(unittest.TestCase):
+    @unittest.skipUnless(__import__("shutil").which("node"), "needs node")
+    def test_sample_sentences_translate_as_expected(self):
+        result = subprocess.run(["node", str(ROOT / "scripts" / "i18n_samples.cjs")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
