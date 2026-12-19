@@ -1142,7 +1142,9 @@
    "Withdraw your offer? The rider will no longer see it.": "¿Retirar tu oferta? El pasajero ya no la verá.",
    "Offer withdrawn. You can send a new one while the invitation is open.": "Oferta retirada. Puedes enviar otra mientras la invitación siga abierta.",
    "The rider already accepted this offer. Release the ride instead.": "El pasajero ya aceptó esta oferta. Mejor libera el viaje.",
-   "This offer is no longer open": "Esta oferta ya no está abierta"
+   "This offer is no longer open": "Esta oferta ya no está abierta",
+   "sedan": "sedán",
+   "comfort": "confort"
   },
   "patterns": [
    [
@@ -1696,10 +1698,6 @@
    [
     "^Call (.+) to reach your (driver|rider)\\.$",
     "Llama al {1} para comunicarte con tu {2}."
-   ],
-   [
-    "^Driver (.+)$",
-    "Conductor {1}"
    ],
    [
     "^completed (.+)$",
