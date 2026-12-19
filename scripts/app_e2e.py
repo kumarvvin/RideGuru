@@ -436,10 +436,12 @@ def mobile_app(base):
 class Phone(Screen):
     """The React Native app's web build: role-based selectors, no ids."""
 
-    def __init__(self, browser, url, name):
+    def __init__(self, browser, url, name, where_to=False):
         self.name = name
         self.errors = []
         context = browser.new_context(viewport={"width": 390, "height": 844})
+        if not where_to:
+            context.add_init_script("try { localStorage.setItem('rg.mobile.book', 'places') } catch (e) {}")
         self.page = context.new_page()
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.goto(url)
@@ -1390,12 +1392,15 @@ def where_to(browser, log):
         web.page.route("https://photon.komoot.io/reverse**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
         web.page.context.grant_permissions(["geolocation"], origin=base)
         web.page.context.set_geolocation({"latitude": 29.7604, "longitude": -95.3698})
-        check("Where to?" in web.text(), "the booking screen opens on Where to?")
+        check("Where to?" in web.text() and web.page.locator("[data-where-open]").count() == 1, "the booking screen opens on Where to?")
         web.page.click('[data-here]')
         try:
-            web.page.wait_for_function("() => (document.querySelector('#where-pickup') || {}).value?.startsWith('Discovery Green')", timeout=8000)
+            web.page.wait_for_function("() => document.querySelector('[data-here]')?.textContent.includes('Discovery Green')", timeout=8000)
         except Exception:
-            raise JourneyFailed("current location becomes the pickup: " + web.page.input_value("#where-pickup"))
+            raise JourneyFailed("current location becomes the pickup: " + web.text()[:300])
+        web.page.click("[data-where-open]")
+        time.sleep(0.4)
+        check(web.page.input_value("#where-pickup").startswith("Discovery Green"), "search opens with the pickup filled in")
         web.page.fill("#where-pickup", "Katy Mi")
         time.sleep(1.2)
         web.page.click('[data-suggest^="Katy Mills"]')
@@ -1406,7 +1411,8 @@ def where_to(browser, log):
         time.sleep(1.5)
         price = web.page.locator("[data-book-now-price]").first.get_attribute("data-book-now-price")
         check(price and int(price) > 0, "a fixed price shows before booking")
-        check("Katy → IAH" in web.text() and web.page.locator("svg.sketch").count() == 1, "map and areas show")
+        check("Katy Mills → IAH airport" in web.text() and web.page.locator("svg.sketch").count() == 1
+              and web.page.locator(".car-row.on").count() == 1, "map, trip and the chosen car show: " + web.text()[:400])
         web.page.click("[data-where-book]")
         time.sleep(1.5)
         check("Booked at a fixed price" in web.toast(), web.toast())
@@ -1429,14 +1435,51 @@ def where_to(browser, log):
         web.tab("Trips")
         check("Katy Mills → IAH airport" in web.text(), "rider sees the trip by place: " + web.text()[:500])
         web.tab("Book")
-        check("Katy Mills" in web.text(), "recent places show as quick picks")
+        check("Katy Mills" in web.text() and web.page.locator(".place-row").count() >= 3, "airports and recent places show on the home screen")
         web.tap("Pick a test place instead")
         check(web.page.locator("#pickup").count() == 1, "the test-place form is one tap away")
         check(not web.errors, web.errors)
         log("first driver to accept got it; exact pickup only after assignment; recent places kept")
 
 
+
+def mobile_where_to(browser, log):
+    """Phone app: current location, search, map, prices, Book now."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-where-to", where_to=True)
+        phone.page.route("https://photon.komoot.io/api/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        phone.page.route("https://photon.komoot.io/reverse**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
+        phone.page.context.grant_permissions(["geolocation"])
+        phone.page.context.set_geolocation({"latitude": 29.7604, "longitude": -95.3698})
+        phone.be("Rider A")
+        phone.tab("Book")
+        check(phone.page.get_by_test_id("where-open").count() == 1, "phone opens on Where to?: " + phone.text()[:300])
+        phone.page.get_by_test_id("where-here").click()
+        for _ in range(20):
+            if "Pickup: Discovery Green" in phone.text():
+                break
+            time.sleep(0.4)
+        check("Pickup: Discovery Green" in phone.text(), "current location becomes the pickup: " + phone.text()[:300])
+        phone.page.get_by_test_id("where-open").click()
+        time.sleep(0.5)
+        phone.page.get_by_test_id("where-dropoff").fill("bush")
+        time.sleep(0.6)
+        phone.page.get_by_test_id("suggestion").first.click()
+        time.sleep(1.5)
+        check(phone.page.get_by_test_id("car-SEDAN").count() == 1 and phone.page.get_by_test_id("where-book").count() == 1,
+              "the ride screen shows the car and price: " + phone.text()[:500])
+        price = phone.page.get_by_test_id("book-now-price").first.inner_text()
+        phone.page.get_by_test_id("where-book").click()
+        time.sleep(1.5)
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["price_mode"] == "BOOK_NOW" and ride["pickup_point"]["label"].startswith("Discovery Green") and ride["airport"] == "IAH",
+              f"the phone booked from the current location: {ride.get('pickup_point')}")
+        check(not phone.errors, phone.errors)
+        log(f"phone rider booked Discovery Green → IAH at {price} from their current location")
+
+
 JOURNEYS = {
+    "mobile_where_to": mobile_where_to,
     "where_to": where_to,
     "flash_discounts": flash_discounts,
     "city_retry": city_retry,
