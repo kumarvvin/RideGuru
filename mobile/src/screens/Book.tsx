@@ -63,6 +63,7 @@ export function BookScreen() {
   const [fromPoint, setFromPoint] = useState<string | null>(null);
   const [toPoint, setToPoint] = useState<string | null>(null);
   const [pickup, setPickup] = useState(() => roundUp(120));
+  const [now, setNow] = useState(true);
   const [round, setRound] = useState(false);
   const [back, setBack] = useState(() => roundUp(8 * 60));
   const [vehicle, setVehicle] = useState("SEDAN");
@@ -83,19 +84,23 @@ export function BookScreen() {
   const destination = toPlaces.find((p) => p.id === toPoint)?.id ?? toPlaces[0]?.id;
   const vehicles = pilot ? Object.keys(DATA.capacity) : ["SEDAN"];
 
+  // Ride now (PAX-11): city rides only; pickup in about ten minutes.
+  const rideNow = service === "city" && now;
+  const pickupAt = () => (rideNow ? new Date(Math.ceil((Date.now() + 10 * 60000) / 60000) * 60000) : pickup);
   const problem = useMemo(() => {
     if (!est) return "That route isn't served yet. Choose another area.";
-    if (pickup.getTime() <= Date.now()) return "Choose a pickup time in the future.";
-    if (round && back.getTime() < pickup.getTime() + est[1] * 60000) return `The return must start after the first ride ends (about ${est[1]} min).`;
+    if (!rideNow && pickup.getTime() <= Date.now()) return "Choose a pickup time in the future.";
+    if (round && back.getTime() < pickupAt().getTime() + est[1] * 60000) return `The return must start after the first ride ends (about ${est[1]} min).`;
     if (round && back.getTime() > Date.now() + 30 * DAY_MS) return "Choose a return within 30 days.";
     if (bags > maxBags(vehicle, seats)) return `A ${VEHICLE_NAMES[vehicle]} fits ${maxBags(vehicle, seats)} bags with ${count(seats, "rider")}.`;
     if (wheelchair && !WHEELCHAIR_VEHICLES.includes(vehicle)) return "Wheelchair-accessible rides need an XL or SUV.";
     return null;
-  }, [est, pickup, round, back, bags, vehicle, seats, wheelchair]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [est, pickup, round, back, bags, vehicle, seats, wheelchair, rideNow]);
 
   async function submit() {
     const command: Record<string, unknown> = {
-      origin_id: origin, destination_id: destination, pickup_at: pickup.toISOString(),
+      origin_id: origin, destination_id: destination, pickup_at: pickupAt().toISOString(),
       return_at: round ? back.toISOString() : null, vehicle, seats, bags,
     };
     if (pilot && (child || wheelchair || stops.length)) {
@@ -150,7 +155,12 @@ export function BookScreen() {
       </Card>
 
       <Card>
-        <TimePicker label="Pickup" value={pickup} onChange={setPickup} />
+        {service === "city" ? (
+          <Segmented label="When" value={now ? "now" : "later"} onChange={(v) => setNow(v === "now")}
+            options={[["now", "Now"], ["later", "Schedule"]]} />
+        ) : null}
+        {rideNow ? <Muted>Pickup in about 10 minutes. Nearby drivers are invited right away.</Muted>
+          : <TimePicker label="Pickup" value={pickup} onChange={setPickup} />}
         <Segmented label="Trip type" value={round ? "round" : "one"} onChange={(v) => setRound(v === "round")}
           options={[["one", "One way"], ["round", "Round trip"]]} />
         {round ? <TimePicker label="Return pickup" value={back} onChange={setBack} days={30} /> : null}
@@ -195,7 +205,7 @@ export function BookScreen() {
       </Card>
 
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
-      <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : "Request offers"} onPress={submit} disabled={!!problem} />
+      <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
     </View>
   );

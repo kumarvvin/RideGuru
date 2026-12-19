@@ -2966,6 +2966,49 @@
         }
       }
     },
+    "/subscription": {
+      "get": {
+        "operationId": "getSubscription",
+        "summary": "The driver's subscription: per-trip fee capped daily, first 30 days free",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/trip-history": {
       "get": {
         "operationId": "getTripHistory",
@@ -3089,6 +3132,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "insurance_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
           "external_fee_cents": {
             "type": "integer",
             "minimum": 0
@@ -3106,6 +3153,16 @@
           },
           "synthetic": {
             "type": "boolean"
+          },
+          "suggested_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "driver_raise_cents": {
+            "type": "integer"
+          },
+          "fare_policy_version": {
+            "type": "string"
           }
         },
         "additionalProperties": true,
@@ -3366,6 +3423,119 @@
           "ride_id",
           "rating",
           "tags"
+        ]
+      },
+      "SubscriptionDay": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "trips": {
+            "type": "integer"
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "dues_cents": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "date",
+          "trips",
+          "free",
+          "dues_cents"
+        ]
+      },
+      "Subscription": {
+        "type": "object",
+        "properties": {
+          "per_trip_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "daily_cap_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "free_days": {
+            "type": "integer"
+          },
+          "member_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "free_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "today": {
+            "$ref": "#/components/schemas/SubscriptionDay"
+          },
+          "last_30_days": {
+            "type": "object",
+            "properties": {
+              "trips": {
+                "type": "integer"
+              },
+              "days_driven": {
+                "type": "integer"
+              },
+              "dues_cents": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "trips",
+              "days_driven",
+              "dues_cents"
+            ]
+          },
+          "recent_days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionDay"
+            }
+          },
+          "total_dues_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "per_trip_cents",
+          "daily_cap_cents",
+          "free_days",
+          "member_since",
+          "free_until",
+          "today",
+          "last_30_days",
+          "recent_days",
+          "total_dues_cents"
         ]
       },
       "Ride": {
@@ -3691,6 +3861,21 @@
               "driver_fare_cents",
               "expires_at"
             ]
+          },
+          "suggested_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fare_steps_cents": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         },
         "additionalProperties": true,

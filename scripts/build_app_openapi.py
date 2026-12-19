@@ -62,8 +62,9 @@ STOP = obj({"kind": enum("FOOD", "GROCERY", "RESTROOM"), "minutes": {"type": "in
 COMPONENTS = {
     "Error": obj({"error": S}),
     "Pricing": obj({"driver_fare_cents": CENTS, "driver_payout_cents": CENTS, "total_cents": CENTS},
-                   {"commission_cents": CENTS, "operating_fee_cents": CENTS, "external_fee_cents": CENTS,
-                    "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL}),
+                   {"commission_cents": CENTS, "operating_fee_cents": CENTS, "insurance_cents": CENTS, "external_fee_cents": CENTS,
+                    "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL,
+                    "suggested_fare_cents": CENTS, "driver_raise_cents": INT, "fare_policy_version": S}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
     "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
     "Experience": obj(optional={
@@ -79,6 +80,12 @@ COMPONENTS = {
                       {"airport": S, "direction": S, "generation": INT, "review_required": BOOL, "reason": nullable(S),
                        "summary": nullable(ref("FlightAdvisory"))}),
     "Feedback": obj({"ride_id": UUID, "rating": INT, "tags": array(S)}, {"id": UUID, "author_role": S, "created_at": TIME}),
+    "SubscriptionDay": obj({"date": S, "trips": INT, "free": BOOL, "dues_cents": CENTS}),
+    "Subscription": obj({"per_trip_cents": CENTS, "daily_cap_cents": CENTS, "free_days": INT,
+                         "member_since": nullable(S), "free_until": nullable(S), "today": ref("SubscriptionDay"),
+                         "last_30_days": obj({"trips": INT, "days_driven": INT, "dues_cents": CENTS}),
+                         "recent_days": array(ref("SubscriptionDay")), "total_dues_cents": CENTS},
+                        {"policy_version": S, "synthetic": BOOL}),
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
@@ -96,7 +103,8 @@ COMPONENTS = {
         {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "child_seats": INT, "wheelchair_accessible": BOOL, "stops": array(STOP),
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
-         "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME})}),
+         "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
+         "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS)}),
     "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
@@ -205,6 +213,7 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
 
     # Driver: onboarding and money (signed-in mode)
+    ("GET", "/subscription", D, BOTH, "The driver's subscription: per-trip fee capped daily, first 30 days free", None, ref("Subscription")),
     ("GET", "/onboarding", D, PILOT, "The driver's application", None, ANY),
     ("POST", "/onboarding", D, PILOT, "Submit test documents and vehicle details",
      obj({"request_id": KEY, "fixture": enum("VALID_TEST_DOCUMENTS"), "vehicle": VEHICLE,

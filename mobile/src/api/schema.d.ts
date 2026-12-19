@@ -653,6 +653,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The driver's subscription: per-trip fee capped daily, first 30 days free */
+        get: operations["getSubscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trip-history": {
         parameters: {
             query?: never;
@@ -702,11 +719,15 @@ export interface components {
             total_cents: number;
             commission_cents?: number;
             operating_fee_cents?: number;
+            insurance_cents?: number;
             external_fee_cents?: number;
             estimated_processing_cents?: number;
             tax_cents?: number;
             policy_version?: string;
             synthetic?: boolean;
+            suggested_fare_cents?: number;
+            driver_raise_cents?: number;
+            fare_policy_version?: string;
         } & {
             [key: string]: unknown;
         };
@@ -773,6 +794,35 @@ export interface components {
             author_role?: string;
             /** Format: date-time */
             created_at?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        SubscriptionDay: {
+            date: string;
+            trips: number;
+            free: boolean;
+            dues_cents: number;
+        } & {
+            [key: string]: unknown;
+        };
+        Subscription: {
+            per_trip_cents: number;
+            daily_cap_cents: number;
+            free_days: number;
+            member_since: string | null;
+            free_until: string | null;
+            today: components["schemas"]["SubscriptionDay"];
+            last_30_days: {
+                trips: number;
+                days_driven: number;
+                dues_cents: number;
+            } & {
+                [key: string]: unknown;
+            };
+            recent_days: components["schemas"]["SubscriptionDay"][];
+            total_dues_cents: number;
+            policy_version?: string;
+            synthetic?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -864,6 +914,9 @@ export interface components {
             } & {
                 [key: string]: unknown;
             };
+            suggested_fare_cents?: number;
+            max_fare_cents?: number;
+            fare_steps_cents?: number[];
         } & {
             [key: string]: unknown;
         };
@@ -2484,6 +2537,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
                 };
             };
             /** @description Error */

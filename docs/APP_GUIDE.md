@@ -22,14 +22,28 @@ Driver A and Driver B. The demo drivers are already approved and available.
 A full ride:
 
 1. **Rider A**: Book → choose **Airport** or **City ride**, the areas, the pickup and drop-off points
-   and the time → **Request offers**. **Round trip** books both legs in one request.
-2. **Driver A**: Today → type a price → **Send offer**.
+   and the time → **Request offers**. **Round trip** books both legs in one request. A city ride
+   starts on **Now** (pickup in about 10 minutes, **Find a driver now**); choose **Schedule** to
+   pick a time.
+2. **Driver A**: Today → tap the suggested fare or a +10/+20/+30% step (or type another amount, up to
+   30% above the suggestion) → **Send offer**.
 3. **Rider A**: Trips → **Accept**.
 4. **Driver A**: Rides → **Start driving to pickup** → **I've arrived**.
 5. **Rider A**: Trips → **The car matches. Show my PIN**.
 6. **Driver A**: type the PIN → **Start trip** (allowed from the pickup time) → **Complete trip**.
 
-To finish a ride quickly, book a pickup a few minutes from now.
+To finish a ride quickly, book a city ride **Now**.
+
+### Fair fares and the driver subscription (test policy `rideguru-fair-fares-v1`)
+
+- The app suggests a fare from the vehicle's rate card (sedan: $5 + $1.15 a mile + $0.35 a minute,
+  $24 minimum, a small peak-hour rise, $2 a stop). Drivers may ask for less, or up to 30% more.
+- There's no commission and no platform fee: the driver keeps the whole fare. The rider also pays
+  pass-through costs shown line by line: trip insurance ($3.00, sandbox), any airport fee and card
+  processing (2.9% + 30¢).
+- Drivers pay a flat subscription instead: $1.50 a completed trip, at most $10 a Houston day, nothing
+  on days without trips, and the first 30 days from the first completed trip are free. Earnings shows
+  today, the last 30 days and recent days. Nothing is charged in test mode.
 
 ## Real test accounts: signed-in mode
 

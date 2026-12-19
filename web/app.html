@@ -903,8 +903,10 @@ function renderBook() {
       f.stops.length < 2 ? h("button", { type: "button", class: "btn ghost", onclick: () => { f.stops.push({ kind: "FOOD", minutes: 15 }); redraw(); } }, "Add a stop on the way") : null,
       f.stops.length ? h("p", { class: "muted small" }, "Each stop adds its minutes plus about 10 minutes and 5 miles.") : null)) : null;
 
-  const submit = btn(f.round ? "Request offers for both rides" : "Request offers", "btn big", async () => {
-    const at = new Date(f.pickup);
+  // Ride now (PAX-11): a city ride picked up in about ten minutes, the time it takes a nearby driver to arrive.
+  const rideNow = city && f.when !== "LATER";
+  const submit = btn(f.round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers", "btn big", async () => {
+    const at = rideNow ? new Date(Math.ceil((Date.now() + 10 * 60000) / 60000) * 60000) : new Date(f.pickup);
     if (!(at > new Date())) throw new Error("Choose a pickup time in the future.");
     let back = null;
     if (f.round) {
@@ -954,7 +956,9 @@ function renderBook() {
       f.round = v;
       if (v && !f.back && f.pickup) f.back = localInput(new Date(f.pickup).getTime() + 2 * 86400000);
     }),
-    field("pickup", f.round ? "First pickup" : "Pickup time", timeInput),
+    city ? seg("When", [["NOW", "Now"], ["LATER", "Schedule"]], f.when === "LATER" ? "LATER" : "NOW", v => { f.when = v; }) : null,
+    rideNow ? h("p", { class: "muted small" }, "Pickup in about 10 minutes. Nearby drivers are invited right away.")
+      : field("pickup", f.round ? "First pickup" : "Pickup time", timeInput),
     f.round ? field("back", "Return pickup in " + to, backInput) : null,
     PILOT ? field("vehicle", "Vehicle", select("vehicle", Object.keys(CAPACITY), f.vehicle, v => { f.vehicle = v; },
       v => VEHICLE_NAMES[v] + " · up to " + CAPACITY[v].length + " riders")) : null,
@@ -1056,10 +1060,20 @@ function progress(r) {
 }
 
 function feeLine(p) {
-  const fees = p.operating_fee_cents + p.external_fee_cents + p.estimated_processing_cents + p.tax_cents;
-  return "Driver gets " + money(p.driver_payout_cents) + ". Fees " + money(fees) +
-    ": platform " + money(p.operating_fee_cents) + ", airport " + money(p.external_fee_cents) +
-    ", card " + money(p.estimated_processing_cents) + (p.tax_cents ? ", tax " + money(p.tax_cents) : "") + ".";
+  const insurance = p.insurance_cents || 0;
+  const fees = p.operating_fee_cents + insurance + p.external_fee_cents + p.estimated_processing_cents + p.tax_cents;
+  const parts = [];
+  if (p.operating_fee_cents) parts.push("platform " + money(p.operating_fee_cents));
+  if (insurance) parts.push("trip insurance " + money(insurance));
+  if (p.external_fee_cents) parts.push("airport " + money(p.external_fee_cents));
+  parts.push("card " + money(p.estimated_processing_cents));
+  if (p.tax_cents) parts.push("tax " + money(p.tax_cents));
+  let fare = "Driver keeps all " + money(p.driver_payout_cents);
+  if (p.suggested_fare_cents !== undefined) {
+    fare += p.driver_raise_cents > 0 ? " (suggested " + money(p.suggested_fare_cents) + " + " + money(p.driver_raise_cents) + ")"
+      : p.driver_raise_cents < 0 ? " (" + money(-p.driver_raise_cents) + " under the suggested fare)" : " (the suggested fare)";
+  }
+  return fare + ". Costs passed through at cost " + money(fees) + ": " + parts.join(", ") + ".";
 }
 
 function cancelButton(r) {
@@ -1276,14 +1290,11 @@ function invitationCard(i) {
   }
   const fieldId = "fare-" + i.invitation_id;
   const input = h("input", { id: fieldId, inputmode: "decimal", placeholder: "0.00", autocomplete: "off" });
-  const send = btn("Send offer", "btn", async () => {
-    const dollars = Number(input.value);
-    if (!input.value || !(dollars > 0) || dollars > 1000) throw new Error("Enter a price between $1 and $1,000.");
-    const cents = Math.round(dollars * 100);
+  const offer = async cents => {
     try {
-      const o = await api("/invitations/" + i.invitation_id + "/bid", { driver_fare_cents: cents }, "bid:" + i.invitation_id);
+      const o = await api("/invitations/" + i.invitation_id + "/bid", { driver_fare_cents: cents }, "bid:" + i.invitation_id + ":" + cents);
       state.sentOffers[i.invitation_id] = { cents, status: o.status };
-      toast(o.status === "REVIEW_REQUIRED" ? "Offer sent for a quick safety review." : "Offer sent. The rider pays " + money(o.pricing.total_cents) + " with fees.");
+      toast(o.status === "REVIEW_REQUIRED" ? "Offer sent for a quick safety review." : "Offer sent. The rider pays " + money(o.pricing.total_cents) + " with costs.");
     } catch (e) {
       if (/one active offer/i.test(e.message)) {
         state.sentOffers[i.invitation_id] = { cents: 0, status: "OFFERED" };
@@ -1292,10 +1303,23 @@ function invitationCard(i) {
       }
       throw e;
     }
+  };
+  const send = btn("Send offer", "btn", async () => {
+    const dollars = Number(input.value);
+    if (!input.value || !(dollars > 0) || dollars > 1000) throw new Error("Enter a price between $1 and $1,000.");
+    const cents = Math.round(dollars * 100);
+    if (i.max_fare_cents !== undefined && cents > i.max_fare_cents) throw new Error("The most you can ask is " + money(i.max_fare_cents) + ".");
+    await offer(cents);
   });
-  card.append(h("label", { for: fieldId, class: "small", style: "font-weight:600" }, "Your price (you keep all of it)"),
+  if (i.fare_steps_cents) {
+    const labels = ["Suggested", "+10%", "+20%", "+30%"];
+    card.append(h("p", { class: "small", style: "font-weight:600;margin:0" }, "Suggested fare " + money(i.suggested_fare_cents) + ". You keep all of it."),
+      h("div", { class: "grid2", role: "group", "aria-label": "Quick offers" },
+        i.fare_steps_cents.map((cents, n) => btn(labels[n] + " " + money(cents), n ? "btn ghost" : "btn", () => offer(cents)))));
+  }
+  card.append(h("label", { for: fieldId, class: "small", style: "font-weight:600" }, i.fare_steps_cents ? "Or another amount" : "Your price (you keep all of it)"),
     h("div", { class: "row", style: "gap:8px" }, h("div", { class: "money-in" }, h("b", {}, "$"), input), send),
-    h("p", { class: "muted small" }, "The rider sees your price plus platform, airport and card fees."));
+    h("p", { class: "muted small" }, "The rider sees your price plus trip insurance, airport and card costs, passed through at cost."));
   return card;
 }
 
@@ -1646,6 +1670,15 @@ async function renderEarnings() {
       h("div", { class: "stack" }, h("span", { class: "muted small" }, "Completed trips (test mode)"), h("b", { style: "font-size:28px" }, money(total))),
       h("span", { class: "chip" }, count(trips.length, "trip"))));
   }
+  const sub = await api("/subscription");
+  parts.push(h("div", { class: "card stack", style: "gap:6px" },
+    h("b", {}, "Your RideGuru subscription"),
+    h("span", { class: "small" }, "You keep every fare. " + money(sub.per_trip_cents) + " per trip, never more than " +
+      money(sub.daily_cap_cents) + " a day, nothing on days you don't drive."),
+    h("span", { class: "muted small" }, sub.member_since
+      ? (sub.today.free ? "Free until " + sub.free_until + ". " : "") + "Today: " + count(sub.today.trips, "trip") + ", " + money(sub.today.dues_cents) +
+        ". Last 30 days: " + money(sub.last_30_days.dues_cents) + " over " + count(sub.last_30_days.days_driven, "day") + "."
+      : "Your first " + sub.free_days + " days are free, starting with your first trip.")));
   const rated = PILOT ? new Set((await api("/feedback")).map(f => f.ride_id)) : new Set();
   parts.push(trips.length ? h("div", { class: "stack", style: "gap:8px" }, trips.map(t => h("div", { class: "past" },
     h("div", { class: "stack" }, h("b", {}, routeText(t)), h("span", { class: "muted small" }, when(t.completed_at || t.pickup_at))),
