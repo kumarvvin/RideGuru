@@ -9,6 +9,7 @@ import { Banner, Button, C, Card, Chip, Choices, Empty, H1, H2, Muted, Row, Segm
 import { Needs } from "./Trips";
 import { HelpButton, RateButton } from "./Help";
 import { ReturnPanel } from "./Return";
+import { FlashDriver } from "./Flash";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
 import { EarningsRate, NetBox } from "./Economics";
@@ -229,6 +230,7 @@ export function RidesScreen() {
         </Card>
       ))}
       {(anchors ?? []).length ? <H2>Ride back</H2> : null}
+      <FlashDriver anchors={anchors ?? []} />
       {(anchors ?? []).map((a) => <ReturnPanel key={a.id} anchor={a} />)}
     </View>
   );

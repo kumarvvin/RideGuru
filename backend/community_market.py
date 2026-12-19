@@ -123,9 +123,10 @@ def breakdown(fare, airport, suggested=None):
 from .trip_contact import TripContact  # noqa: E402
 from .trip_share import TripShare  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
+from .empty_legs import EmptyLegs  # noqa: E402
 
 
-class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -134,6 +135,7 @@ class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverS
         self._messages={}
         self._share_links={}
         self._share_groups={}
+        self._empty_legs={}
         self._trip_points={}
         self._invites={}
         self._offers={}
@@ -402,6 +404,7 @@ class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverS
         self._original_requests[ride["id"]]=deepcopy(requested)
         self._request_keys[(passenger,key)]=ride["id"]
         self._invite(ride)
+        self._match_empty_legs()
         self._event("REQUEST_CREATED",ride["id"],passenger)
         return self._request_view(ride)
 
@@ -457,6 +460,8 @@ class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverS
                 item["my_offer"]={"offer_id":o["id"],"status":o["status"],
                                   "driver_fare_cents":o["pricing"]["driver_fare_cents"],
                                   "expires_at":o["expires_at"].isoformat()}
+                if o.get("flash_listing"):
+                    item["my_offer"]["flash_discount_percent"]=o["pricing"]["flash_discount_percent"]
             result.append(item)
         return result
 
@@ -654,6 +659,7 @@ class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverS
         for r in self._requests.values():
             self._refresh_recovery(r)
         self._refresh_sharing()
+        self._refresh_empty_legs()
 
     def _receipt(self,r):
         return {k:r[k] for k in ("id","status","version","pickup_at","recovery_status","schedule_status","cancellation_fee_status") if k in r}
@@ -1133,6 +1139,15 @@ class CommunityMarket(SharedRides, TripContact, TripShare, PublicLedger, DriverS
                 return 200,self.return_anchors(uid)
             if path=="/return-plan" and role=="driver" and method=="POST":
                 return 200,self.return_plan(uid,body)
+            if path=="/empty-legs" and method=="GET":
+                return 200,self.empty_legs()
+            if path=="/empty-legs/mine" and role=="driver" and method=="GET":
+                return 200,self.my_empty_legs(uid)
+            if path=="/empty-legs" and role=="driver" and method=="POST":
+                return 201,self.post_empty_leg(uid,body)
+            leg=re.fullmatch(r"/empty-legs/([a-f0-9-]{36})/end",path)
+            if leg and role=="driver" and method=="POST":
+                return 200,self.end_empty_leg(uid,leg.group(1),body)
             if path=="/shared-trips" and role=="driver" and method=="GET":
                 return 200,self.shared_trips(uid)
             shared=re.fullmatch(r"/shared-trips/([a-f0-9-]{36})/take",path)

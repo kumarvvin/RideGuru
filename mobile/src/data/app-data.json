@@ -1177,7 +1177,24 @@
    "1st": "1.º",
    "2nd": "2.º",
    "3rd": "3.º",
-   "Shared trip": "Viaje compartido"
+   "Shared trip": "Viaje compartido",
+   "Driving home empty? Offer a flash discount": "¿Vuelves a casa sin pasajeros? Ofrece un descuento relámpago",
+   "Offer a flash discount": "Ofrecer un descuento relámpago",
+   "Heading to": "Voy hacia",
+   "Discount": "Descuento",
+   "Wait up to": "Esperar hasta",
+   "End listing": "Terminar la oferta",
+   "Listing ended. Open offers were withdrawn.": "Oferta terminada. Se retiraron las ofertas abiertas.",
+   "No matching riders yet.": "Aún no hay pasajeros que coincidan.",
+   "Paused: you can't take another ride right now.": "En pausa: ahora no puedes tomar otro viaje.",
+   "Use this": "Usar esta",
+   "This driver is heading back your way empty and offered a lower price.": "Este conductor regresa vacío hacia tu zona y ofreció un precio más bajo.",
+   "Taken": "Tomada",
+   "Ended": "Terminada",
+   "A rider took it. The ride is in your schedule.": "Un pasajero la tomó. El viaje está en tu agenda.",
+   "You ended this listing.": "Terminaste esta oferta.",
+   "This listing ran out.": "Esta oferta venció.",
+   "At the airport": "En el aeropuerto"
   },
   "patterns": [
    [
@@ -1835,6 +1852,62 @@
    [
     "^pick up (1st|2nd|3rd) of (\\d)$",
     "recoge al {1} de {2}"
+   ],
+   [
+    "^Riders booking from (.+) to your area see it\\. Anyone who books gets your offer at the lower price\\. You can end it any time\\.$",
+    "Los pasajeros que reservan desde {1} hacia tu zona la ven. Quien reserve recibe tu oferta al precio más bajo. Puedes terminarla cuando quieras."
+   ],
+   [
+    "^Listed\\. Riders going to (.+) get your offer at (\\d+)% off\\.$",
+    "Publicada. Los pasajeros que van a {1} reciben tu oferta con {2}% de descuento."
+   ],
+   [
+    "^Empty car leaving (.+) for (.+) · save (\\d+)%$",
+    "Auto vacío saliendo de {1} hacia {2} · ahorra {3}%"
+   ],
+   [
+    "^About (\\$[\\d,.]+) instead of (\\$[\\d,.]+)\\. Pickup from (.+), until (.+)\\.$",
+    "Unos {1} en lugar de {2}. Recogida desde las {3}, hasta las {4}."
+   ],
+   [
+    "^Book with a pickup before (.+) and this driver's offer comes to you\\.$",
+    "Reserva con recogida antes de las {1} y te llegará la oferta de este conductor."
+   ],
+   [
+    "^Flash discount · save (\\d+)%$",
+    "Descuento relámpago · ahorra {1}%"
+   ],
+   [
+    "^Flash discount · (.+) → (.+)$",
+    "Descuento relámpago · {1} → {2}"
+   ],
+   [
+    "^Flash discount \\((\\d+)%\\)$",
+    "Descuento relámpago ({1}%)"
+   ],
+   [
+    "^Usually (\\$[\\d,.]+)$",
+    "Normalmente {1}"
+   ],
+   [
+    "^(\\d+)% off$",
+    "{1}% menos"
+   ],
+   [
+    "^Pickups from (.+)\\.$",
+    "Recogidas desde las {1}."
+   ],
+   [
+    "^1 offer sent to riders\\.$",
+    "1 oferta enviada a pasajeros."
+   ],
+   [
+    "^(\\d+) offers sent to riders\\.$",
+    "{1} ofertas enviadas a pasajeros."
+   ],
+   [
+    "^You earn (\\$[\\d,.]+)\\.$",
+    "Ganas {1}."
    ]
   ]
  }

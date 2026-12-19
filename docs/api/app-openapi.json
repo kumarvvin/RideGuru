@@ -532,6 +532,267 @@
         }
       }
     },
+    "/empty-legs": {
+      "get": {
+        "operationId": "getEmptyLegs",
+        "summary": "Flash discounts: drivers heading home empty from an airport",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FlashListing"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postEmptyLegs",
+        "summary": "List your empty trip home at a discount, right after an airport drop-off",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "anchor_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "zone": {
+                    "type": "string"
+                  },
+                  "discount_percent": {
+                    "type": "integer",
+                    "enum": [
+                      10,
+                      20,
+                      30
+                    ]
+                  },
+                  "wait_min": {
+                    "type": "integer",
+                    "enum": [
+                      30,
+                      45,
+                      60
+                    ]
+                  },
+                  "at_airport": {
+                    "const": true
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "anchor_id",
+                  "zone",
+                  "discount_percent",
+                  "wait_min",
+                  "at_airport"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFlashListing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/empty-legs/mine": {
+      "get": {
+        "operationId": "getEmptyLegsMine",
+        "summary": "Your recent flash listings",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyFlashListing"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/empty-legs/{id}/end": {
+      "post": {
+        "operationId": "postEmptyLegsByIdEnd",
+        "summary": "End your flash listing",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFlashListing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/feedback": {
       "get": {
         "operationId": "getFeedback",
@@ -4260,6 +4521,13 @@
           },
           "fare_policy_version": {
             "type": "string"
+          },
+          "flash_discount_percent": {
+            "type": "integer"
+          },
+          "regular_total_cents": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": true,
@@ -4789,6 +5057,130 @@
           "extra_minutes",
           "driver_total_cents",
           "solo_fare_cents"
+        ]
+      },
+      "FlashListing": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "discount_percent": {
+            "type": "integer"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "earliest_pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "regular_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "flash_total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "vehicle": {
+            "type": "string",
+            "enum": [
+              "SEDAN",
+              "XL",
+              "SUV"
+            ]
+          },
+          "max_seats": {
+            "type": "integer"
+          },
+          "max_bags": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "listing_id",
+          "airport",
+          "zone",
+          "discount_percent",
+          "until",
+          "earliest_pickup_at",
+          "regular_total_cents",
+          "flash_total_cents"
+        ]
+      },
+      "MyFlashListing": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "discount_percent": {
+            "type": "integer"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "TAKEN",
+              "ENDED",
+              "EXPIRED"
+            ]
+          },
+          "offers_sent": {
+            "type": "integer"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "earliest_pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "taken_ride_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "driver_fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "listing_id",
+          "airport",
+          "zone",
+          "discount_percent",
+          "until",
+          "status",
+          "offers_sent"
         ]
       },
       "TripLink": {
