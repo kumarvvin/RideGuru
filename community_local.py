@@ -18,6 +18,7 @@ market = CommunityMarket() if db_path==":memory:" else SQLiteMarket(db_path)
 PAGES = {
     "/": ("community.html", "text/html; charset=utf-8"),
     "/app": ("app.html", "text/html; charset=utf-8"),
+    "/costs": ("costs.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/app-icon.svg": ("app-icon.svg", "image/svg+xml"),
 }

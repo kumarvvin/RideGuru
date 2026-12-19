@@ -1013,6 +1013,23 @@ def trip_contact(browser, log):
         log("messages both ways, number hidden, test call with a proxy number")
 
 
+def public_ledger(browser, log):
+    """The public cost page: reachable from the app, shows costs, dues coverage and bounties without signing in."""
+    with server(pilot=False) as base:
+        app = Screen(browser, base, "ledger")
+        app.page.click("#who")
+        app.page.click("[data-costs]")
+        app.page.wait_for_selector("[data-coverage]")
+        shown = app.page.inner_text("main")
+        check(app.page.url.endswith("/costs"), "opened from the app")
+        check("Where the money goes" in shown and "Monthly costs" in shown and "Open bounties" in shown, shown[:300])
+        check(app.page.locator("[data-status]").get_attribute("data-status") in ("FUNDED", "AT_RISK", "UNDERFUNDED"), "status shown")
+        check("example budget" in shown, "example budget is labelled")
+        check(len(app.page.locator("table").nth(1).locator("tbody tr").all()) >= 3, "bounties listed")
+        check(not app.errors, app.errors)
+        log("public cost page opened from the app: coverage, costs and bounties")
+
+
 JOURNEYS = {
     "city_retry": city_retry,
     "demo_ride": demo_ride,
@@ -1029,6 +1046,7 @@ JOURNEYS = {
     "spanish": spanish,
     "phone_sign_in": phone_sign_in,
     "trip_contact": trip_contact,
+    "public_ledger": public_ledger,
 }
 
 
