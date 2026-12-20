@@ -32,7 +32,7 @@ python community_local.py            # quick demo, port 8081
 
 # 2. App
 cd mobile
-npm install
+npm install                          # mobile/.npmrc accepts a dev-tool peer warning (TypeScript 6)
 ```
 
 **In a browser (fastest):**
