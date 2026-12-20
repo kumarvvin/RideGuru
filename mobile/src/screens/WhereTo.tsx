@@ -13,6 +13,7 @@ import { TripMap } from "./Tracking";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { PayChoice, type PayWith } from "./Pay";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
+import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
 import { TimePicker } from "./Book";
 
@@ -106,6 +107,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [later, setLater] = useState(false);
   const [payWith, setPayWith] = useState<PayWith>("EITHER");
   const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
+  const [flight, setFlight] = useState<FlightPick>(newFlight);
   const [laterAt, setLaterAt] = useState(() => new Date(Math.ceil((Date.now() + 60 * 60000) / (15 * 60000)) * 15 * 60000));
   const [vehicle, setVehicle] = useState("SEDAN");
   const [mode, setMode] = useState<"BOOK_NOW" | "OFFERS">("BOOK_NOW");
@@ -261,11 +263,13 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
 
   async function book() {
     if (!pick) return;
+    if (!pilot && quote?.direction === "FROM_AIRPORT" && !flight.found && !flight.landed) { toast("Add your flight first: we track it for your pickup.", true); return; }
     const command = {
       origin: { lat: pickup!.lat, lon: pickup!.lon, label: pickup!.label },
       destination: { lat: dropoff!.lat, lon: dropoff!.lon, label: dropoff!.label },
       pickup_at: pickupAt().toISOString(), return_at: null, vehicle: pick.vehicle, seats, bags, price_mode: how,
       pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
+      ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}),
     };
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
@@ -335,6 +339,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           {how === "OFFERS" && !pilot ? <ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={false} /> : null}
           {pilot ? null : <PayChoice value={payWith} onChange={setPayWith} />}
           {pilot ? null : <DriverChoice value={driverPick} onChange={setDriverPick} />}
+          {!pilot && quote?.direction === "FROM_AIRPORT" ? <FlightBox value={flight} onChange={setFlight} airport={quote.airport ?? "IAH"}
+            setPickup={(d) => { setLater(true); setLaterAt(d); }} /> : null}
           <Row>
             <Stepper label="Riders" value={seats} min={1} max={pick.seats} unit={["rider", "riders"]} onChange={(n) => { setSeats(n); setBags(Math.min(bags, maxBags(pick.vehicle, n))); }} />
             <Stepper label="Bags" value={bags} min={0} max={maxBags(pick.vehicle, seats)} unit={["bag", "bags"]} onChange={setBags} />

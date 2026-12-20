@@ -1636,6 +1636,88 @@
         }
       }
     },
+    "/flights/lookup": {
+      "post": {
+        "operationId": "postFlightsLookup",
+        "summary": "Look up a flight: scheduled and expected arrival, terminal, and the pickup it suggests",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "airline": {
+                    "type": "string"
+                  },
+                  "number": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "airport": {
+                    "type": "string",
+                    "enum": [
+                      "IAH",
+                      "HOU"
+                    ]
+                  },
+                  "international": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "airline",
+                  "number",
+                  "date",
+                  "airport",
+                  "international"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightLookup"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/invitations": {
       "get": {
         "operationId": "getInvitations",
@@ -2144,6 +2226,29 @@
                     "enum": [
                       "ONLY",
                       "FIRST"
+                    ]
+                  },
+                  "flight": {
+                    "type": "object",
+                    "properties": {
+                      "airline": {
+                        "type": "string"
+                      },
+                      "number": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string"
+                      },
+                      "international": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "airline",
+                      "number",
+                      "date"
                     ]
                   }
                 },
@@ -3626,6 +3731,111 @@
         },
         "responses": {
           "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/flight-change": {
+      "post": {
+        "operationId": "postRequestsByIdFlightChange",
+        "summary": "Give the new flight after a cancellation or rebooking",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version you last saw. A stale version is refused (409)."
+                  },
+                  "flight": {
+                    "type": "object",
+                    "properties": {
+                      "airline": {
+                        "type": "string"
+                      },
+                      "number": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string"
+                      },
+                      "international": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "airline",
+                      "number",
+                      "date"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "flight"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "OK",
             "content": {
               "application/json": {
@@ -7705,6 +7915,13 @@
           "zone": {
             "type": "string"
           },
+          "flight": {
+            "$ref": "#/components/schemas/Flight"
+          },
+          "flight_ready_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "airport": {
             "anyOf": [
               {
@@ -8136,6 +8353,9 @@
               "IN_APP",
               "DIRECT"
             ]
+          },
+          "flight": {
+            "$ref": "#/components/schemas/Flight"
           }
         },
         "additionalProperties": true,
@@ -8606,6 +8826,16 @@
           },
           "conflict": {
             "type": "boolean"
+          },
+          "flight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": true,
@@ -8931,6 +9161,160 @@
           "dispute",
           "decided_by",
           "decided_at"
+        ]
+      },
+      "Flight": {
+        "type": "object",
+        "properties": {
+          "airline": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "terminal": {
+            "type": "string"
+          },
+          "scheduled_arrival": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "estimated_arrival": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "DELAYED",
+              "EARLY",
+              "IN_AIR",
+              "LANDED",
+              "AT_GATE",
+              "CANCELLED",
+              "DIVERTED"
+            ]
+          },
+          "walk_minutes": {
+            "type": "integer"
+          },
+          "international": {
+            "type": "boolean"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tracked": {
+            "type": "boolean"
+          },
+          "ready_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "early_ready_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "moved_from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clash": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "airline",
+          "number",
+          "date",
+          "airport",
+          "terminal",
+          "scheduled_arrival",
+          "estimated_arrival",
+          "status",
+          "walk_minutes",
+          "international",
+          "checked_at",
+          "tracked",
+          "ready_at"
+        ]
+      },
+      "FlightLookup": {
+        "type": "object",
+        "properties": {
+          "airline": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "airport": {
+            "type": "string"
+          },
+          "terminal": {
+            "type": "string"
+          },
+          "scheduled_arrival": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "estimated_arrival": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "DELAYED",
+              "EARLY",
+              "IN_AIR",
+              "LANDED",
+              "AT_GATE",
+              "CANCELLED",
+              "DIVERTED"
+            ]
+          },
+          "walk_minutes": {
+            "type": "integer"
+          },
+          "international": {
+            "type": "boolean"
+          },
+          "suggested_pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "airline",
+          "number",
+          "date",
+          "airport",
+          "terminal",
+          "scheduled_arrival",
+          "estimated_arrival",
+          "status",
+          "walk_minutes",
+          "international",
+          "suggested_pickup_at",
+          "provider"
         ]
       },
       "Availability": {

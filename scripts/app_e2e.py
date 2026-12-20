@@ -1893,7 +1893,71 @@ def mobile_driver_verification(browser, log):
         log("phone: license + green card scanned, approved automatically")
 
 
+def flight_tracking(browser, log):
+    """Airport pickups follow the flight: lookup at booking, a late flight moves the pickup and the driver is told."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "flights")
+        web.as_demo("Rider A")
+        web.tap("From airport")
+        time.sleep(0.4)
+        check(web.page.locator("[data-flight-box]").count() == 1, "an airport pickup asks for the flight")
+        web.tap("Request offers")
+        check("Add your flight first" in web.toast(), "the flight is required: " + web.toast())
+        web.page.fill("#flight-number", "206")
+        web.tap("Look up flight")
+        time.sleep(1.2)
+        found = web.page.locator("[data-flight-found]")
+        check(found.count() == 1 and "RG 206" in found.inner_text() and "Delayed" in found.inner_text(), "lookup shows the delay: " + web.text()[:600])
+        web.tap("Request offers")
+        check("Ride requested" in web.toast(), web.toast())
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["flight"]["number"] == "206" and ride["flight"]["tracked"], "the ride keeps the flight")
+        log("rider: RG 206 looked up (an hour late), pickup set after the real arrival")
+
+        # Booked at the scheduled time by another rider: the tracker moves it and the driver sees why.
+        found = demo_post(base, "rider-b", "/flights/lookup", {"airline": "RG", "number": "106", "date": ride["flight"]["date"], "airport": "IAH", "international": False})
+        scheduled_ready = (datetime.fromisoformat(found["scheduled_arrival"]) + timedelta(minutes=20)).isoformat()
+        made = demo_post(base, "rider-b", "/itineraries", {"request_id": "flight-move-01", "origin_id": "v1-iah-0", "destination_id": "v1-katy-0",
+                         "pickup_at": scheduled_ready, "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1,
+                         "flight": {"airline": "RG", "number": "106", "date": found["date"]}})
+        rid = made["ride_ids"][0]
+        moved = next(r for r in demo_get(base, "rider-b", "/requests") if r["id"] == rid)
+        check(moved["flight"]["moved_from"] == scheduled_ready and moved["pickup_at"] > scheduled_ready, f"pickup moved for the late flight: {moved['pickup_at']}")
+        web.as_demo("Rider B")
+        web.tab("Trips")
+        check(web.page.locator("[data-flight-moved]").count() == 1, "the rider is told the pickup moved: " + web.text()[:600])
+        web.as_demo("Driver A")
+        check("RG 106" in web.text() and web.page.locator("[data-flight='DELAYED']").count() >= 1, "the driver's invitation shows the flight: " + web.text()[:600])
+        check(not web.errors, web.errors)
+        log("late flight: RG 106 pickup moved an hour; rider told; driver sees the flight on the invitation")
+
+
+def mobile_flight_tracking(browser, log):
+    """Phone app: an airport pickup needs the flight; the lookup sets the pickup after the real arrival."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-flight")
+        phone.be("Rider A")
+        phone.tab("Book")
+        phone.page.get_by_role("radio", name="From the airport").click()
+        time.sleep(0.6)
+        check("Add your flight first" in phone.text(), "the phone asks for the flight: " + phone.text()[:400])
+        phone.page.get_by_test_id("flight-number").fill("306")
+        phone.page.get_by_test_id("flight-lookup").click()
+        time.sleep(1.5)
+        check("RG 306" in phone.text() and "Delayed" in phone.text(), "lookup on the phone: " + phone.text()[:500])
+        phone.page.get_by_test_id("request-offers").click()
+        time.sleep(1.5)
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["flight"]["number"] == "306" and ride["pickup_at"] >= ride["flight"]["ready_at"][:19], f"booked with the flight: {ride['pickup_at']}")
+        phone.tab("Trips")
+        check("RG 306" in phone.text(), "Trips shows the flight: " + phone.text()[:400])
+        check(not phone.errors, phone.errors)
+        log("phone: RG 306 looked up (late), booked with the pickup after the real arrival")
+
+
 JOURNEYS = {
+    "mobile_flight_tracking": mobile_flight_tracking,
+    "flight_tracking": flight_tracking,
     "mobile_driver_verification": mobile_driver_verification,
     "driver_verification": driver_verification,
     "mobile_own_rides": mobile_own_rides,

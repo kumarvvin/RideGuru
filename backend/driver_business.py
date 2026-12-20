@@ -478,7 +478,8 @@ class DriverBusiness:
                 "buffer_end": (end + timedelta(minutes=rules["buffer_minutes"])).isoformat(),
                 "label": label, "rider_id": r["passenger"], "status": r["status"],
                 "fare_cents": p.get("driver_fare_cents") or r.get("book_now_fare_cents"),
-                "own": r.get("preferred_driver_id") == r.get("driver") or kind == "REQUEST"}
+                "own": r.get("preferred_driver_id") == r.get("driver") or kind == "REQUEST",
+                "flight": (r["flight"]["airline"] + " " + r["flight"]["number"] + " · " + r["flight"]["status"].replace("_", " ").lower()) if r.get("flight") else None}
 
     def _mark_drives(self, todays, mine, rules):
         by_id = {r["id"]: r for r in self._requests.values()}

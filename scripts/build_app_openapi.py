@@ -56,6 +56,8 @@ def obj(required=None, optional=None, extra=True):
     return out
 
 
+FLIGHT_STATUS = enum("SCHEDULED", "DELAYED", "EARLY", "IN_AIR", "LANDED", "AT_GATE", "CANCELLED", "DIVERTED")
+FLIGHT_IN = obj({"airline": S, "number": S, "date": S}, {"international": BOOL}, extra=False)
 DOC_KIND = enum("DRIVERS_LICENSE", "US_PASSPORT", "US_PASSPORT_CARD", "GREEN_CARD", "EAD", "EAD_RENEWAL_RECEIPT")
 WORK_STATUS = enum("US_CITIZEN", "PERMANENT_RESIDENT", "WORK_PERMIT")
 ANY_OBJ = {"type": "object"}
@@ -134,7 +136,7 @@ COMPONENTS = {
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
-        {"airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+        {"flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
          "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
@@ -155,7 +157,7 @@ COMPONENTS = {
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
          "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS),
-         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT")}),
+         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT"), "flight": ref("Flight")}),
     "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")},
                  {"direct_methods": array(DIRECT_METHOD)}),
     "PaymentSettings": obj({"collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "version": INT}, {"policy_version": S}),
@@ -175,7 +177,7 @@ COMPONENTS = {
                         {"rider_id": S}),
     "CalendarItem": obj({"kind": enum("RIDE", "DONE", "REQUEST", "PROPOSAL", "BLOCK"), "id": UUID, "start": TIME, "end": TIME, "label": S},
                         {"buffer_end": TIME, "rider_id": S, "status": S, "fare_cents": nullable(CENTS), "own": BOOL,
-                         "invitation_id": UUID, "drive_minutes_before": nullable(INT), "conflict": BOOL}),
+                         "invitation_id": UUID, "drive_minutes_before": nullable(INT), "conflict": BOOL, "flight": nullable(S)}),
     "Calendar": obj({"enabled": BOOL, "booking_days": INT, "max_rides_per_day": INT, "buffer_minutes": INT,
                      "days": array(obj({"date": S, "working": BOOL, "rides": INT, "items": array(ref("CalendarItem"))},
                                        {"hours": nullable(array(S))}))}),
@@ -188,6 +190,11 @@ COMPONENTS = {
                          "notice": nullable(obj({"sent_at": TIME, "reason": S}, {"final_decision_after": TIME, "by": S})),
                          "dispute": nullable(obj({"message": S, "at": TIME})), "decided_by": nullable(S), "decided_at": nullable(TIME)},
                         {"fixture": BOOL}),
+    "Flight": obj({"airline": S, "number": S, "date": S, "airport": S, "terminal": S, "scheduled_arrival": TIME, "estimated_arrival": TIME,
+                   "status": FLIGHT_STATUS, "walk_minutes": INT, "international": BOOL, "checked_at": TIME, "tracked": BOOL, "ready_at": TIME},
+                  {"early_ready_at": TIME, "moved_from": TIME, "clash": BOOL}),
+    "FlightLookup": obj({"airline": S, "number": S, "date": S, "airport": S, "terminal": S, "scheduled_arrival": TIME, "estimated_arrival": TIME,
+                         "status": FLIGHT_STATUS, "walk_minutes": INT, "international": BOOL, "suggested_pickup_at": TIME, "provider": S}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
                         {"origin_zone": S, "estimated_airport_arrival": TIME}),
@@ -224,7 +231,7 @@ OPS = [
           "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
          {"origin_id": S, "destination_id": S, "origin": POINT, "destination": POINT,
           "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "pay_with": PAY_WITH,
-          "driver_id": S, "driver_policy": enum("ONLY", "FIRST")}, extra=False),
+          "driver_id": S, "driver_policy": enum("ONLY", "FIRST"), "flight": FLIGHT_IN}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),
@@ -236,6 +243,11 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
     # Shared rides (quick demo; signed-in mode refuses opting in until per-rider payment holds exist)
+    # Flight tracking for airport pickups (quick demo; test flights are airline RG)
+    ("POST", "/flights/lookup", R, BOTH, "Look up a flight: scheduled and expected arrival, terminal, and the pickup it suggests",
+     obj({"airline": S, "number": S, "date": S, "airport": enum("IAH", "HOU"), "international": BOOL}, extra=False), ref("FlightLookup")),
+    ("POST", "/requests/{id}/flight-change", R, BOTH, "Give the new flight after a cancellation or rebooking",
+     obj({"request_id": KEY, "expected_version": VERSION, "flight": FLIGHT_IN}, extra=False), ANY),
     # Driver verification (quick demo): license, citizenship or work authorization, expiry
     ("GET", "/verification", D, BOTH, "Your verification: documents, checks, what's still needed, reminders", None, ref("Verification")),
     ("POST", "/verification/work-status", D, BOTH, "U.S. citizen, permanent resident, or work permit",
