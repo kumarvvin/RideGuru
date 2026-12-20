@@ -127,7 +127,13 @@ Stop the server, then delete `.rideguru/community.sqlite3` (demo) or `.rideguru/
 
 ## Where to? Book from any address or your current location
 
-The **Book** tab opens on **Where to?**, like other ride apps:
+The **Book** tab opens on **Where to?** in both the web app and the phone app, like other ride apps:
+a big **Where to?** button with **Now / Later**, your pickup ("use my current location"), four ways to
+ride (**Ride**, **Airport**, **Reserve**, **Share & save**), and **Places**: the airports (with any flash
+discount from a driver heading home empty) and your recent places. Tapping one opens the search or
+goes straight to choosing a car; choosing a ride shows the map, the cars with their prices, and one
+button at the bottom.
+
 
 1. **Pickup:** tap **Use my current location**, or type an address or place. Phone browsers share
    their location only with secure (https) pages; on a phone, start the relay with `--https`

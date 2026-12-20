@@ -1223,7 +1223,19 @@
    "We couldn't confirm the booking. Check Trips before trying again.": "No pudimos confirmar la reserva. Revisa Viajes antes de intentarlo de nuevo.",
    "Fixed price · the first driver to accept gets this ride": "Precio fijo · el primer conductor que acepte se queda con este viaje",
    "You keep all of it. The rider's address shows once the ride is yours.": "Te quedas con todo. La dirección del pasajero aparece cuando el viaje es tuyo.",
-   "Drop-off": "Destino"
+   "Drop-off": "Destino",
+   "Airport pickup or drop-off": "Recogida o llegada al aeropuerto",
+   "‹ Back": "‹ Atrás",
+   "Change places": "Cambiar lugares",
+   "Personal": "Uso personal",
+   "Test payments only": "Solo pagos de prueba",
+   "Pickup: use my current location": "Recogida: usar mi ubicación actual",
+   "Ways to ride": "Formas de viajar",
+   "Ride": "Viaje",
+   "Reserve": "Reservar",
+   "Share & save": "Comparte y ahorra",
+   "Places": "Lugares",
+   "This phone can't share its location here. Type your pickup instead.": "Este teléfono no puede compartir su ubicación aquí. Escribe tu punto de recogida."
   },
   "patterns": [
    [
@@ -1965,6 +1977,26 @@
    [
     "^(IAH|HOU) airport$",
     "aeropuerto {1}"
+   ],
+   [
+    "^Pickup: (.+)$",
+    "Recogida: {1}"
+   ],
+   [
+    "^↘ Empty car leaving (.+) for (.+) · save (\\d+)%$",
+    "↘ Auto vacío saliendo de {1} hacia {2} · ahorra {3}%"
+   ],
+   [
+    "^↘ A driver heading to (.+) offers (\\d+)% off\\. Choose Get offers to receive it\\.$",
+    "↘ Un conductor que va a {1} ofrece {2}% de descuento. Elige Recibir ofertas para recibirla."
+   ],
+   [
+    "^(Bush Intercontinental Airport|Hobby Airport) \\((IAH|HOU)\\)$",
+    "{1} ({2})"
+   ],
+   [
+    "^Offers ≤ (\\$[\\d,.]+)$",
+    "Ofertas ≤ {1}"
    ]
   ]
  }

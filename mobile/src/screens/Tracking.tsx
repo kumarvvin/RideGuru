@@ -7,7 +7,7 @@ import { Image, View, type LayoutChangeEvent } from "react-native";
 import type { Api, Ride } from "../api/client";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
-import { ends, isAirport } from "../format";
+import { ends, isAirport, shortLabel } from "../format";
 import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, routeAt, streetMapOn, type LatLon } from "../geo";
 import { Button, C, Muted, Text } from "../ui";
 
@@ -16,15 +16,23 @@ type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | nul
 
 const H = 190;
 
+/** A place on the map: an area name ("Katy", "IAH") or an exact point. */
+export type MapEnd = string | { lat: number; lon: number; label: string; area?: string | null };
+
 /** The trip on a map: OpenStreetMap streets when turned on, otherwise a plain background. */
-export function TripMap({ from, to, marks = {} }: { from: string; to: string; marks?: Marks }) {
+export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd; to: MapEnd; marks?: Marks }) {
   const [W, setW] = useState(340);
   const onLayout = (e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width) || 340);
-  const A = POINTS[from], B = POINTS[to];
+  const pointOf = (e: MapEnd): LatLon | undefined => typeof e === "string" ? POINTS[e] : [e.lat, e.lon];
+  const nameOf = (e: MapEnd) => typeof e === "string" ? e : shortLabel(e.label);
+  const areaOf = (e: MapEnd) => typeof e === "string" ? e : e.area || "";
+  const exact = typeof fromEnd !== "string";
+  const A = pointOf(fromEnd), B = pointOf(toEnd);
+  const from = nameOf(fromEnd), to = nameOf(toEnd);
   if (!A || !B) return null;
   const pad = 30;
   const pts = [A, B, marks.car, marks.person].filter(Boolean) as LatLon[];
-  let z = 13;
+  let z = exact ? 15 : 13;
   let box = [0, 0, 0, 0];
   for (; z > 7; z--) {
     const xy = pts.map((p) => mercator(p, z));
@@ -75,8 +83,8 @@ export function TripMap({ from, to, marks = {} }: { from: string; to: string; ma
       {dots.map((p, i) => dot(p, 9, C.white, "w" + i))}
       {dots.map((p, i) => dot(p, 5, "#2457c5", "r" + i))}
       {approach.map((p, i) => dot(p, 4, "#007761", "a" + i))}
-      {end(a, from, true)}
-      {end(b, to, false)}
+      {end(a, areaOf(fromEnd), true)}
+      {end(b, areaOf(toEnd), false)}
       {label(a, from)}
       {label(b, to)}
       {person ? dot(person, 12, "#7a3cc3", "person") : null}
