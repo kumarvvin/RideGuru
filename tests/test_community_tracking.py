@@ -98,7 +98,7 @@ class TripTracking(unittest.TestCase):
                 return 200, {}
             def fail(*args):
                 raise sqlite3.OperationalError("simulated full disk")
-            with patch.object(store, "save", fail):
+            with patch.object(store, "_save_changes", fail):
                 with self.assertRaises(sqlite3.OperationalError):
                     store._execute("/requests/ride/location-snapshot", operation)
                 self.assertFalse(buffer.view("ride", "d", "p", self.now)["sharing"])

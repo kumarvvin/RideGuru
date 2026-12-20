@@ -66,7 +66,8 @@ class SupportDesk:
         return {k:deepcopy(row[k]) for k in ("id","ride_id","author_role","rating","tags","created_at","synthetic")}
 
     def feedback_list(self,uid,role):
-        return [self._feedback_view(row) for row in self._feedback.values()
+        past = [v for _, v in self._archived().entities("_feedback", person=None if role == "reviewer" else uid)]
+        return [self._feedback_view(row) for row in past + list(self._feedback.values())
                 if role=="reviewer" or row["author"]==uid]
 
     def submit_feedback(self,uid,role,rid,body):

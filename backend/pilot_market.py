@@ -408,7 +408,8 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
 
     def driver_wallet(self,uid):
         rows=[{"ride_id":p["ride_id"],"driver_earnings_cents":p["quote"]["driver_payout_cents"],
-               "state":p["state"],"payout_status":p["payout_status"]} for p in self._payments.values() if p.get("driver")==uid]
+               "state":p["state"],"payout_status":p["payout_status"]}
+              for p in [v for _,v in self._archived().entities("_payments",person=uid)]+list(self._payments.values()) if p.get("driver")==uid]
         for r in rows:
             r["refund_hold"]=self._refund_requests.get(r["ride_id"],{}).get("status")=="REQUESTED"
         return {"rides":rows,"available_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="AVAILABLE" and not r["refund_hold"]),
@@ -416,8 +417,10 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
                 "simulated_paid_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="SIMULATED_PAID"),"synthetic":True}
 
     def finance_desk(self):
-        return [{**finance.rider_view(p),"refund_request":deepcopy(self._refund_requests.get(rid))}
-                for rid,p in self._payments.items()]
+        past=self._archived()
+        refunds=dict(past.entities("_refund_requests"))
+        return [{**finance.rider_view(p),"refund_request":deepcopy(self._refund_requests.get(rid,refunds.get(rid)))}
+                for rid,p in past.entities("_payments")+list(self._payments.items())]
 
     def pilot_dispatch(self,method,path,token,body):
         if path=="/health" and method=="GET":return 200,{"status":"ok","mode":"authenticated-local-pilot","synthetic":True}
@@ -518,7 +521,8 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         if path=="/onboarding-queue" and role=="reviewer" and method=="GET":return 200,deepcopy(list(self._onboarding.values()))
         if path=="/wallet" and role=="driver" and method=="GET":return 200,self.driver_wallet(uid)
         if path=="/finance-desk" and role=="reviewer" and method=="GET":return 200,self.finance_desk()
-        if path=="/finance-journal" and role=="reviewer" and method=="GET":return 200,deepcopy(list(self._journal.values()))
+        if path=="/finance-journal" and role=="reviewer" and method=="GET":
+            return 200,deepcopy([v for _,v in self._archived().entities("_journal")]+list(self._journal.values()))
         m=re.fullmatch(r"/onboarding/([a-z0-9-]{1,80})/decision",path)
         if m and role=="reviewer" and method=="POST":return self.onboarding_decide(uid,m.group(1),body)
         m=re.fullmatch(r"/requests/([a-f0-9-]{36})/(location|location-consent|location-snapshot|route-preview)",path)

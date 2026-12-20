@@ -61,6 +61,6 @@ class DriverSubscriptions:
     def subscription(self, uid):
         if self._role(uid) != "driver":
             raise Problem(404, "Endpoint unavailable")
-        stamps = [r["completed_at"] for r in self._requests.values()
+        stamps = [r["completed_at"] for r in self._archived().rides(driver=uid, status="COMPLETED") + list(self._requests.values())
                   if r.get("driver") == uid and r["status"] == "COMPLETED" and r.get("completed_at")]
         return statement(stamps, self.clock().astimezone(HOUSTON).date())

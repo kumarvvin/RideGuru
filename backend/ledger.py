@@ -8,7 +8,7 @@ The budget lines and bounties below are EXAMPLES for the test version, to be
 replaced by the owner with real quotes and paid invoices. Income is computed
 from the test rides on this server with the driver subscription policy.
 """
-from datetime import timedelta
+from datetime import date, timedelta
 
 from .subscriptions import DAILY_CAP_CENTS, FREE_DAYS, HOUSTON, PER_TRIP_CENTS, dues_for, local_day
 
@@ -49,6 +49,12 @@ class PublicLedger:
         today = now.astimezone(HOUSTON).date()
         since = today - timedelta(days=29)
         per_driver = {}
+        archive = self._archived()
+        for driver, day, n in archive.completed_counts(since.isoformat()):
+            day = date.fromisoformat(day)
+            if day <= today:
+                per_driver.setdefault(driver, {}).setdefault(day, 0)
+                per_driver[driver][day] += n
         for r in self._requests.values():
             if r["status"] == "COMPLETED" and r.get("driver") and r.get("completed_at"):
                 day = local_day(r["completed_at"])
@@ -56,7 +62,7 @@ class PublicLedger:
                     per_driver.setdefault(r["driver"], {}).setdefault(day, 0)
                     per_driver[r["driver"]][day] += 1
         # The first 30 days after a driver's first trip are free.
-        firsts = {}
+        firsts = {d: date.fromisoformat(day) for d, day in archive.first_days().items()}
         for r in self._requests.values():
             if r["status"] == "COMPLETED" and r.get("driver") and r.get("completed_at"):
                 day = local_day(r["completed_at"])

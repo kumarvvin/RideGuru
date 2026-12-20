@@ -192,6 +192,9 @@ def load(db,m):
     for iid,n,rid,a,b in db.execute(
             "SELECT itinerary_id,leg,ride_id,origin_id,destination_id FROM itinerary_legs ORDER BY leg"):
         owner,row = indexed[iid]
+        if rid not in m._requests:   # archived (finished long ago): keep the itinerary's record only
+            row["rides"][n-1]=rid
+            continue
         if n>len(row["rides"]) or m._requests[rid]["passenger"]!=owner:
             raise RuntimeError("Invalid itinerary ownership or sequence")
         ride = m._requests[rid]
@@ -199,7 +202,7 @@ def load(db,m):
                     else corridor(PLACES[a],PLACES[b]))
         if any(ride.get(k)!=v for k,v in expected.items()):
             raise RuntimeError("Ride and itinerary disagree")
-        if n==2:
+        if n==2 and row["rides"][0] in m._requests:
             first=m._trip_points.get(row["rides"][0])
             if not first or (a,b)!=(first["destination_id"],first["origin_id"]):
                 raise RuntimeError("Invalid return route")

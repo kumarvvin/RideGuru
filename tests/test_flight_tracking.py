@@ -78,7 +78,10 @@ class FlightTests(unittest.TestCase):
         self.assign(rid)
         first = self.ride(rid)
         self.assertEqual(first["flight"]["status"], "SCHEDULED")
+        # Known an hour from now, but the first scheduled check is 3 hours before landing.
         self.now += timedelta(hours=1, minutes=10)
+        self.assertEqual(self.ride(rid)["flight"]["status"], "SCHEDULED")
+        self.now += timedelta(hours=1)
         later = self.ride(rid)
         self.assertEqual(later["flight"]["status"], "DELAYED")
         self.assertEqual(datetime.fromisoformat(later["pickup_at"]) - datetime.fromisoformat(first["pickup_at"]), timedelta(hours=1))
@@ -107,7 +110,7 @@ class FlightTests(unittest.TestCase):
         iid = next(i["id"] for i in self.m._invites.values() if i["request"] == later and i["driver"] == "driver-a" and i["active"])
         offer = self.call("driver-a", "POST", f"/invitations/{iid}/bid", {"request_id": "bid-next-ride1", "driver_fare_cents": 7000})
         self.call("rider-b", "POST", f"/requests/{later}/accept", {"offer_id": offer["offer_id"]})
-        self.now += timedelta(hours=1, minutes=10)
+        self.now += timedelta(hours=2, minutes=10)   # inside the 3-hour checking window
         moved = self.ride(rid)
         self.assertTrue(moved["flight"]["clash"])
         self.assertEqual(self.refused("driver-a", "POST", f"/requests/{rid}/ack-pickup",
@@ -116,7 +119,7 @@ class FlightTests(unittest.TestCase):
     def test_a_cancelled_flight_holds_the_ride_until_the_new_flight(self):
         rid = self.book("508")  # cancelled; known an hour from now
         self.assign(rid)
-        self.now += timedelta(hours=1, minutes=10)
+        self.now += timedelta(hours=2, minutes=10)   # inside the 3-hour checking window
         held = self.ride(rid)
         self.assertEqual(held["flight"]["status"], "CANCELLED")
         self.assertTrue(self.m._flight_hold(rid))
@@ -125,6 +128,26 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(new["status"], "ASSIGNED")
         changed = self.ride(rid)
         self.assertEqual((changed["flight"]["number"], changed["flight"]["status"]), ("600", "SCHEDULED"))
+
+    def test_the_flight_service_is_asked_on_a_schedule_not_every_request(self):
+        rid = self.book("506")  # 5 hours out, an hour late
+        self.assign(rid)
+        calls = []
+        real = self.m.FLIGHT_PROVIDER.status
+        self.m.FLIGHT_PROVIDER.status = lambda f, now: calls.append(now) or real(f, now)
+        try:
+            for _ in range(8 * 60):          # 8 hours, a request every minute
+                self.now += timedelta(minutes=1)
+                self.ride(rid)
+        finally:
+            self.m.FLIGHT_PROVIDER.status = real
+        f = self.m._requests[rid]["flight"]
+        self.assertEqual(f["status"], "AT_GATE")
+        self.assertIsNone(f["next_check_at"])   # tracking stops at the gate
+        # 3 h before landing, every 30 min, every 15 min in the last hour: about a dozen lookups, not 480.
+        self.assertLessEqual(len(calls), 14, calls)
+        self.assertGreaterEqual(len(calls), 6)
+        self.assertGreaterEqual(min(calls), datetime.fromisoformat(f["scheduled_arrival"]) - timedelta(hours=3))
 
     def test_no_show_waits_for_the_flight(self):
         rid = self.book("200")

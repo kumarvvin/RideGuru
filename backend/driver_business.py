@@ -204,7 +204,8 @@ class DriverBusiness:
 
     # ---------- customers ----------
     def _customer_view(self, c, owner_view):
-        rides = [r for r in self._requests.values() if r.get("driver") == c["driver"] and r["passenger"] == c["rider"]]
+        rides = self._archived().rides(driver=c["driver"], passenger=c["rider"]) + [
+            r for r in self._requests.values() if r.get("driver") == c["driver"] and r["passenger"] == c["rider"]]
         done = [r for r in rides if r["status"] == "COMPLETED"]
         view = {"rider_id": c["rider"], "joined_at": c["joined_at"], "rides": len(done),
                 "upcoming": sum(1 for r in rides if r["status"] in LIVE),

@@ -86,6 +86,13 @@ def label(path):
 class StaffConsole:
     """Mixed into CommunityMarket. Needs _requests, _cases, _events, _profiles, _availability."""
 
+    def _audit_for(self, subjects):
+        """Audit events about these subjects: stored ones (SQLite) plus this request's."""
+        query = getattr(self, "_audit_query", None)
+        stored = query(sorted(subjects)) if query else []
+        seen = {e["event_id"] for e in stored}
+        return stored + [e for e in self._events if e.get("subject") in subjects and e["event_id"] not in seen]
+
     STAFF_DEFAULTS = DEMO_STAFF
 
     # ---- roles and permissions ----
@@ -187,7 +194,7 @@ class StaffConsole:
         in_app = [r for r in done if r["locked_pricing"]["collection"] == "IN_APP"]
         direct = [r for r in done if r["locked_pricing"]["collection"] == "DIRECT"]
         paid = [r for r in in_app if r.get("collection_status") == "PAID"]
-        return {
+        live = {
             "in_app_paid_cents": sum(r["locked_pricing"]["total_cents"] for r in paid),
             "app_fees_cents": sum(r["locked_pricing"].get("app_fee_cents", 0) for r in paid),
             "unpaid_in_app_rides": len(in_app) - len(paid),
@@ -195,11 +202,13 @@ class StaffConsole:
             "unconfirmed_direct_rides": sum(1 for r in direct if r.get("collection_status") != "COLLECTED"),
             "owed_to_coop_cents": sum(r["locked_pricing"].get("owed_to_coop_cents", 0) for r in direct),
         }
+        past = self._archived().money()
+        return {k: v + past.get(k, 0) for k, v in live.items()}
 
     def admin_overview(self, uid):
         caps = self.staff_caps(uid)
         rides = list(self._requests.values())
-        by_status = {}
+        by_status = dict(self._archived().status_counts())
         for r in rides:
             by_status[r["status"]] = by_status.get(r["status"], 0) + 1
         now = self.clock()
@@ -239,8 +248,10 @@ class StaffConsole:
                 "safety_review_required": bool(r.get("safety_review_required"))}
 
     def admin_rides(self):
-        rows = sorted(self._requests.values(), key=lambda r: r["pickup_at"], reverse=True)[:LIST_LIMIT]
-        return [self._ride_row(r) for r in rows]
+        past = self._archived().rides(limit=LIST_LIMIT)
+        rows = sorted(list(self._requests.values()) + past, key=lambda r: r["pickup_at"], reverse=True)[:LIST_LIMIT]
+        with self._with_history(past):
+            return [self._ride_row(self._requests.get(r["id"], r)) for r in rows]
 
     def admin_ride(self, uid, rid):
         r = self._requests.get(rid)
@@ -251,7 +262,7 @@ class StaffConsole:
         view["rider"] = r["passenger"]
         cases = [c for c in self._cases.values() if c["ride_id"] == rid]
         subjects = {rid} | {c["id"] for c in cases} | {o["id"] for o in self._offers.values() if o.get("request") == rid}
-        timeline = [e for e in self._events if e.get("subject") in subjects]
+        timeline = self._audit_for(subjects)
         out = {"ride": view, "row": self._ride_row(r), "timeline": deepcopy(timeline[-100:]),
                "offers": sum(1 for o in self._offers.values() if o.get("request") == rid)}
         if "cases.read" in caps:
@@ -271,18 +282,24 @@ class StaffConsole:
             row["completed"] += r["status"] == "COMPLETED"
             row["cancelled"] += r["status"] in ("CANCELLED", "EXPIRED")
             row["active"] += r["status"] in OPEN_STATES + LIVE_STATES
+        past = self._archived().people()
+        for rid_, counts in past["riders"].items():
+            row = riders.setdefault(rid_, {"id": rid_, "rides": 0, "completed": 0, "cancelled": 0, "active": 0})
+            for k in ("rides", "completed", "cancelled"):
+                row[k] += counts[k]
         drivers = {}
-        for d in set(self._profiles) | {r["driver"] for r in rides if r.get("driver")}:
+        for d in set(self._profiles) | {r["driver"] for r in rides if r.get("driver")} | set(past["drivers"]):
             done = [r for r in rides if r.get("driver") == d and r["status"] == "COMPLETED"]
             a = self._availability.get(d, {})
             settings = getattr(self, "_pay_settings", {}).get(d)
+            old = past["drivers"].get(d, {"completed": 0, "payout_cents": 0, "owed_to_coop_cents": 0})
             row = {"id": d, "available": bool(a.get("available")) and a.get("until", "") > self.clock().isoformat(),
-                   "completed": len(done), "active": sum(1 for r in rides if r.get("driver") == d and r["status"] in LIVE_STATES),
+                   "completed": len(done) + old["completed"], "active": sum(1 for r in rides if r.get("driver") == d and r["status"] in LIVE_STATES),
                    "eligible": not self._driver_issues(d), "issues": self._driver_issues(d),
                    "collect": (settings or {}).get("collect", "EITHER")}
             if "payments.read" in caps:
-                row["payout_cents"] = sum((r.get("locked_pricing") or {}).get("driver_payout_cents", 0) for r in done)
-                row["owed_to_coop_cents"] = sum((r.get("locked_pricing") or {}).get("owed_to_coop_cents", 0) for r in done)
+                row["payout_cents"] = sum((r.get("locked_pricing") or {}).get("driver_payout_cents", 0) for r in done) + old["payout_cents"]
+                row["owed_to_coop_cents"] = sum((r.get("locked_pricing") or {}).get("owed_to_coop_cents", 0) for r in done) + old["owed_to_coop_cents"]
             drivers[d] = row
         return {"riders": sorted(riders.values(), key=lambda x: x["id"]), "drivers": sorted(drivers.values(), key=lambda x: x["id"])}
 

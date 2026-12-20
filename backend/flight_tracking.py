@@ -26,6 +26,25 @@ from .community_market import fields, get_enum
 HOUSTON = ZoneInfo("America/Chicago")
 WALK_DOMESTIC, WALK_INTERNATIONAL = 20, 60
 MOVE_AT = timedelta(minutes=15)
+# When to ask the flight service again. Flight times rarely change by the minute, and real
+# services charge per lookup: from 3 hours before landing, every 30 minutes; every 15 minutes
+# in the last hour (the driver is leaving); stop at the gate, on cancellation, or 3 hours late.
+CHECK_FROM = timedelta(hours=3)
+CHECK_EVERY = timedelta(minutes=30)
+CHECK_LAST_HOUR = timedelta(minutes=15)
+STOP_AFTER = timedelta(hours=3)
+
+
+def next_flight_check(f, now):
+    """ISO time of the next lookup for this flight, or None when tracking is done."""
+    if f["status"] in ("AT_GATE", "CANCELLED", "DIVERTED"):
+        return None
+    arrival = dt(f["estimated_arrival"])
+    if now > arrival + STOP_AFTER:
+        return None
+    if arrival - now > CHECK_FROM:
+        return (arrival - CHECK_FROM).isoformat()
+    return (now + (CHECK_EVERY if arrival - now > timedelta(hours=1) else CHECK_LAST_HOUR)).isoformat()
 REVEAL = timedelta(hours=4)   # simulated delays are known about 4 hours before arrival
 BLOCK = timedelta(hours=3)    # simulated flight time
 GATE = timedelta(minutes=10)  # landing to gate
@@ -113,7 +132,9 @@ class FlightTracking:
                           ready.astimezone(HOUSTON).strftime("%I:%M %p").lstrip("0") + " or later")
         ride_details["flight"] = {**found, "international": international, "walk_minutes": walk,
                                   "status": "SCHEDULED", "estimated_arrival": found["scheduled_arrival"],
-                                  "checked_at": self.clock().isoformat(), "tracked": direction == "FROM_AIRPORT"}
+                                  "checked_at": self.clock().isoformat(), "tracked": direction == "FROM_AIRPORT",
+                                  # first tracking check: now if it lands within 3 hours, else 3 hours before
+                                  "next_check_at": max(self.clock(), dt(found["scheduled_arrival"]) - CHECK_FROM).isoformat()}
 
     def _flight_view(self, ride):
         f = ride.get("flight")
@@ -144,9 +165,13 @@ class FlightTracking:
             f = r.get("flight")
             if not f or not f["tracked"] or r["status"] not in TRACKED:
                 continue
+            due = f.get("next_check_at", now.isoformat())
+            if due is None or now < dt(due):
+                continue   # not time to ask the flight service yet (or tracking finished)
             state, est = self.FLIGHT_PROVIDER.status(f, now)
             changed = state != f["status"] or est.isoformat() != f["estimated_arrival"]
             f.update(status=state, estimated_arrival=est.isoformat(), checked_at=now.isoformat())
+            f["next_check_at"] = next_flight_check(f, now)
             if not changed:
                 continue
             self._event("FLIGHT_STATUS_" + state, r["id"], "FLIGHT_TRACKER")
