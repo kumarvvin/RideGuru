@@ -60,6 +60,9 @@ def one_ride(m, clock, n):
     call(m, driver, "POST", f"/requests/{rid}/start", {"request_id": f"start-key-{n:06d}", "expected_version": ver(), "pin": pin})
     clock.now += timedelta(minutes=50)
     call(m, driver, "POST", f"/requests/{rid}/complete", {"request_id": f"end-key-{n:06d}", "expected_version": ver()})
+    # The rider pays in the app (the default way to pay).
+    call(m, driver, "POST", f"/requests/{rid}/request-payment", {"request_id": f"ask-key-{n:06d}"})
+    call(m, rider, "POST", f"/requests/{rid}/pay", {"request_id": f"pay-key-{n:06d}"})
     clock.now += timedelta(minutes=5)
 
 
