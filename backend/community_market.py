@@ -165,9 +165,10 @@ from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
 from .payment_choice import PaymentChoice  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
+from .driver_business import DriverBusiness  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -179,6 +180,10 @@ class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRide
         self._empty_legs={}
         self._pay_settings={}
         self._staff={}
+        self._businesses={}
+        self._customers={}
+        self._proposals={}
+        self._blocks={}
         self._staff_audit={}
         self._trip_points={}
         self._invites={}
@@ -230,8 +235,11 @@ class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRide
     def _available(self, driver, ride):
         if not self._collection_ok(driver, ride):
             return False  # this driver only takes the other way of paying
+        if not self._business_ok(driver, ride):
+            return False  # the owner's business rules (marketplace, blocks, hours, day limit)
         consent=self._availability.get(driver,{})
-        if not consent.get("available") or dt(consent["until"])<=self.clock() or dt(consent["until"])<dt(ride["pickup_at"])+timedelta(minutes=ride["duration_min"]):
+        offline=not consent.get("available") or dt(consent["until"])<=self.clock() or dt(consent["until"])<dt(ride["pickup_at"])+timedelta(minutes=ride["duration_min"])
+        if offline and not self._owner_booked(driver, ride):
             return False
         if driver in self._released.get(ride["id"],set()):
             return False
@@ -282,7 +290,8 @@ class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRide
                 o["status"]="CLOSED"
 
     def _invitation_candidates(self, ride, round_number):
-        return [d for d in sorted(self._profiles) if self._available(d,ride)]
+        candidates=[d for d in sorted(self._profiles) if self._available(d,ride)]
+        return self._business_candidates(ride, round_number, candidates)
 
     def _invite(self, ride, reset=True):
         now=self.clock()
@@ -408,7 +417,7 @@ class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRide
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
-    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None):
+    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None):
         """route (from itineraries, never from the client body): exact points and their estimate."""
         destination = None
         if isinstance(body, dict) and body.get("direction") == "CITY":
@@ -436,6 +445,8 @@ class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRide
             details["price_mode"] = "BOOK_NOW"
         if pay_with is not None:
             details["pay_with"] = pay_with
+        if preferred is not None:
+            details["preferred_driver_id"], details["preferred_policy"] = preferred
         requested=dict(airport=airport,zone=zone,direction=direction,pickup_at=pickup.isoformat(),
                        distance_miles10=miles+details.get("stop_extra_miles10",0),
                        duration_min=minutes+details.get("stop_extra_minutes",0),**deepcopy(details))
@@ -1225,6 +1236,9 @@ class CommunityMarket(StaffConsole, PaymentChoice, Quotes, EmptyLegs, SharedRide
                 return 200,self.payment_settings(uid,body if method=="POST" else None)
             if path=="/collections" and role=="driver" and method=="GET":
                 return 200,self.collections(uid)
+            routed=self._business_route(uid,role,method,path,body)
+            if routed is not None:
+                return routed
             if path=="/empty-legs" and method=="GET":
                 return 200,self.empty_legs()
             if path=="/empty-legs/mine" and role=="driver" and method=="GET":

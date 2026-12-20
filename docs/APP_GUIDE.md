@@ -156,6 +156,28 @@ and invitations keep working. **Pick a test place instead** opens the earlier fo
 This is the first feature that stores real places. Before anyone other than you tests it, RideGuru
 needs a written rule on who can see addresses and how long they're kept.
 
+## Driver businesses: your own customers (quick demo)
+
+A driver with regular clients runs them through RideGuru:
+
+1. **Driver → Calendar → Turn on My business.** Name the business and set the booking rules:
+   how far ahead customers can book (up to 7 days), shortest notice, buffer after each ride, most
+   rides a day, working days and hours, and whether co-op rides may fill the gaps
+   (**Fill my gaps**) or not (**Own rides only**). The calendar shows the business code, like
+   `RG-BC328C`.
+2. **Rider → Account → My drivers.** Type the code and tap **Add** (on the phone: Trips → My
+   drivers).
+3. **Rider books that driver.** On the booking screen pick the driver under **Driver**, then
+   **Then any driver** (the driver gets 10 minutes first) or **Only this driver**.
+4. **The driver enters a ride for a customer who called.** Calendar → **Add a ride for a
+   customer**. The rider sees "… booked a ride for you" in Trips and taps **Confirm**; the ride is
+   booked with the driver at the driver's price.
+5. **Calendar:** Day, Week and List views of the next 7 days, with the drive between rides,
+   requests waiting for the driver, rides waiting for the rider and blocked time. **Block time**
+   keeps customers out of a slot. **Customers** keeps a private note for each customer.
+
+Signed-in mode doesn't have driver businesses yet.
+
 ## Admin console for the co-op team
 
 Open **http://127.0.0.1:8081/admin**. In the quick demo, pick a team member at the bottom left;

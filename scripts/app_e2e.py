@@ -1698,7 +1698,127 @@ def admin_console(browser, log):
         log("support read a ride, safety closed the report, an admin changed a role, the auditor saw all 3 changes")
 
 
+def own_rides(browser, log):
+    """A driver runs their own business: customers join by code, book them directly, and confirm rides the driver enters."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "own-rides")
+        web.as_demo("Driver A")
+        web.tab("Calendar")
+        check(web.page.locator("[data-business-off]").count() == 1, "the calendar invites the driver to turn on My business")
+        # Every day, all day, so the journey runs whatever day and hour it is.
+        web.page.locator("[data-business-form] .chips button:has-text('Sun')").click()
+        time.sleep(0.4)
+        for field, value in (("#biz-start", "00:00"), ("#biz-end", "23:59")):
+            web.page.fill(field, value)
+            web.page.dispatch_event(field, "change")
+        web.page.fill("#biz-name", "Katy Airport Cars")
+        web.tap("Turn on My business")
+        time.sleep(1.2)
+        code = web.page.locator("[data-invite-code]").inner_text().strip()
+        check(code.startswith("RG-"), "invite code shown: " + code)
+
+        # A regular customer adds the driver with the code.
+        web.as_demo("Rider A")
+        web.tab("Account")
+        web.page.fill("#driver-code", code)
+        web.page.locator("[data-my-drivers] button:has-text('Add')").click()
+        time.sleep(1.2)
+        check("Driver added" in web.toast() and web.page.locator("[data-my-driver='driver-a']").count() == 1, web.toast())
+
+        # They book that driver directly from the Book screen.
+        web.tab("Book")
+        web.set_time("#pickup", 4 * 60)
+        web.page.select_option("#book-driver", "driver-a")
+        time.sleep(0.4)
+        web.page.locator("[data-driver-choice] .seg button:has-text('Only this driver')").click()
+        time.sleep(0.4)
+        web.tap("Request offers")
+        check("Ride requested" in web.toast(), web.toast())
+        invited = demo_get(base, "driver-a", "/invitations")
+        check(len(invited) == 1 and not demo_get(base, "driver-b", "/invitations"), "only the chosen driver is asked")
+
+        # The owner sees it on the calendar, then enters a ride for the same customer.
+        web.as_demo("Driver A")
+        web.tab("Calendar")
+        check(web.page.locator("[data-cal-item='REQUEST']").count() == 1, "the request is on the calendar: " + web.text()[:500])
+        web.page.click("#add-ride summary")
+        web.page.select_option("#add-from", "IAH")
+        time.sleep(0.4)
+        web.page.select_option("#add-to", "Katy")
+        time.sleep(0.4)
+        tomorrow = (datetime.now() + timedelta(days=1)).replace(hour=15, minute=0, second=0, microsecond=0)
+        web.page.fill("#add-at", tomorrow.strftime("%Y-%m-%dT%H:%M"))
+        web.page.dispatch_event("#add-at", "change")
+        web.tap("Send to customer")
+        check("Sent" in web.toast(), web.toast())
+
+        # The customer confirms it from Trips; it's booked with the owner at once.
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        card = web.page.locator("[data-proposal]")
+        check(card.count() == 1 and "Katy Airport Cars booked a ride for you" in card.inner_text(), web.text()[:500])
+        card.get_by_role("button", name="Confirm").click()
+        time.sleep(1.2)
+        check("Confirmed" in web.toast(), web.toast())
+        rides = demo_get(base, "rider-a", "/requests")
+        check(any(r["status"] == "ASSIGNED" for r in rides), "the entered ride is booked with the owner")
+
+        web.as_demo("Driver A")
+        web.tab("Calendar")
+        web.page.locator(".seg button:has-text('Week')").click()
+        time.sleep(1.0)
+        check(web.page.locator("[data-cal-week] .cal-chip").count() == 2, "the week shows both rides: " + web.text()[:600])
+        web.page.locator(".seg button:has-text('List')").click()
+        time.sleep(1.0)
+        check(web.page.locator("[data-cal-item='RIDE']").count() == 1 and "Confirmed" in web.text(), "the list shows the booked ride")
+        check(not web.errors, web.errors)
+        log(f"own business: customer joined with {code}, booked the driver directly, and confirmed a ride the driver entered")
+
+
+def mobile_own_rides(browser, log):
+    """Phone app: a driver turns on My business, a rider adds them by code and confirms a ride the driver entered."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-own")
+        phone.be("Driver A")
+        phone.tab("Calendar")
+        phone.page.get_by_test_id("biz-name").fill("Katy Airport Cars")
+        phone.page.get_by_test_id("biz-start").fill("00:00")
+        phone.page.get_by_test_id("biz-end").fill("23:59")
+        phone.page.get_by_test_id("day-Sun").click()
+        phone.page.get_by_test_id("save-business").click()
+        time.sleep(1.5)
+        code = demo_get(base, "driver-a", "/business")["invite_code"]
+        check(demo_get(base, "driver-a", "/business")["enabled"] and code in phone.text(), "phone turned on My business: " + phone.text()[:400])
+
+        phone.be("Rider A")
+        phone.tab("Trips")
+        phone.page.get_by_test_id("driver-code").fill(code)
+        phone.page.get_by_test_id("add-driver").click()
+        time.sleep(1.5)
+        check(demo_get(base, "rider-a", "/my-drivers")[0]["business_name"] == "Katy Airport Cars", "the rider added the driver on the phone")
+
+        phone.be("Driver A")
+        phone.tab("Calendar")
+        tomorrow = (datetime.now() + timedelta(days=1)).replace(hour=15, minute=0, second=0, microsecond=0)
+        phone.page.get_by_test_id("add-at").fill(tomorrow.strftime("%Y-%m-%dT%H:%M"))
+        phone.page.get_by_test_id("send-ride").click()
+        time.sleep(1.5)
+        proposal = demo_get(base, "rider-a", "/ride-proposals")
+        check(len(proposal) == 1 and proposal[0]["status"] == "PROPOSED", f"the driver entered a ride: {proposal}")
+
+        phone.be("Rider A")
+        phone.tab("Trips")
+        check("Katy Airport Cars booked a ride for you" in phone.text(), "the rider sees it: " + phone.text()[:400])
+        phone.page.get_by_test_id("confirm-" + proposal[0]["id"]).click()
+        time.sleep(1.5)
+        check(any(r["status"] == "ASSIGNED" for r in demo_get(base, "rider-a", "/requests")), "confirmed on the phone and booked with the owner")
+        check(not phone.errors, phone.errors)
+        log("phone: My business on, customer added by code, owner-entered ride confirmed and booked")
+
+
 JOURNEYS = {
+    "mobile_own_rides": mobile_own_rides,
+    "own_rides": own_rides,
     "admin_console": admin_console,
     "mobile_pay_options": mobile_pay_options,
     "pay_options": pay_options,

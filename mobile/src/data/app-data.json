@@ -1277,7 +1277,81 @@
    "Payment to collect": "Pagos por cobrar",
    "The co-op team works in the admin console: rides, safety reports, dispatch, money, team roles and the audit log.": "El equipo de la cooperativa trabaja en la consola de administración: viajes, reportes de seguridad, despacho, dinero, roles del equipo y el registro de auditoría.",
    "Open the admin console": "Abrir la consola de administración",
-   "Older operations console (driver approvals, finance)": "Consola de operaciones anterior (aprobación de conductores, finanzas)"
+   "Older operations console (driver approvals, finance)": "Consola de operaciones anterior (aprobación de conductores, finanzas)",
+   "Calendar": "Calendario",
+   "Any driver": "Cualquier conductor",
+   "If they can't take it": "Si no puede tomarlo",
+   "Then any driver": "Luego cualquier conductor",
+   "Only this driver": "Solo este conductor",
+   "My drivers": "Mis conductores",
+   "Loading…": "Cargando…",
+   "Driver's code": "Código del conductor",
+   "Book a driver you know directly. Ask them for their code.": "Reserva directamente con un conductor que conoces. Pídele su código.",
+   "Leave": "Salir",
+   "Add": "Agregar",
+   "Driver added. Pick them when you book.": "Conductor agregado. Elígelo al reservar.",
+   "Confirm": "Confirmar",
+   "Decline": "Rechazar",
+   "Confirmed. Your driver is booked.": "Confirmado. Tu conductor está reservado.",
+   "Declined.": "Rechazado.",
+   "Business name": "Nombre del negocio",
+   "e.g. Katy Airport Cars": "p. ej. Katy Airport Cars",
+   "Book up to (days ahead)": "Reservas hasta (días antes)",
+   "Shortest notice (minutes)": "Aviso mínimo (minutos)",
+   "Buffer after each ride (minutes)": "Margen después de cada viaje (minutos)",
+   "Most rides in a day": "Máximo de viajes por día",
+   "Start": "Inicio",
+   "End": "Fin",
+   "Working days": "Días de trabajo",
+   "Co-op rides": "Viajes de la cooperativa",
+   "Fill my gaps": "Llenar mis huecos",
+   "Own rides only": "Solo mis viajes",
+   "Only your customers and the rides you enter. No co-op rides.": "Solo tus clientes y los viajes que agregas. Sin viajes de la cooperativa.",
+   "Your customers first. Co-op rides are offered only when they fit around your bookings.": "Primero tus clientes. Los viajes de la cooperativa se ofrecen solo si caben entre tus reservas.",
+   "Save": "Guardar",
+   "Turn on My business": "Activar Mi negocio",
+   "Saved.": "Guardado.",
+   "My business is on. Share your code with your customers.": "Mi negocio está activo. Comparte tu código con tus clientes.",
+   "Request": "Solicitud",
+   "Blocked": "Bloqueado",
+   "Not enough time to get here from the ride before.": "No hay tiempo suficiente para llegar desde el viaje anterior.",
+   "Answer in Today": "Responder en Hoy",
+   "Remove block": "Quitar bloqueo",
+   "Block removed.": "Bloqueo quitado.",
+   "Withdraw": "Retirar",
+   "Withdrawn.": "Retirado.",
+   "Add a ride for a customer": "Agregar un viaje para un cliente",
+   "Customer": "Cliente",
+   "Your fare in dollars (blank = rate card)": "Tu tarifa en dólares (en blanco = tarifa publicada)",
+   "Your customer gets the ride to confirm. It's booked when they say yes.": "Tu cliente recibe el viaje para confirmarlo. Queda reservado cuando dice que sí.",
+   "Send to customer": "Enviar al cliente",
+   "Sent. It appears on your calendar when your customer confirms.": "Enviado. Aparece en tu calendario cuando tu cliente confirme.",
+   "Add customers first: share your code.": "Primero agrega clientes: comparte tu código.",
+   "Block time": "Bloquear tiempo",
+   "Day": "Día",
+   "Note, e.g. lunch": "Nota, p. ej. almuerzo",
+   "Block it": "Bloquear",
+   "Blocked. Customers can't book that time.": "Bloqueado. Los clientes no pueden reservar ese horario.",
+   "Run your own business here": "Maneja tu propio negocio aquí",
+   "Your customers book you directly with your code, you add rides for people who call, and RideGuru keeps the calendar, the insurance and the receipts. No commission.": "Tus clientes te reservan directamente con tu código, tú agregas viajes para quien te llama, y RideGuru lleva el calendario, el seguro y los recibos. Sin comisión.",
+   "Own rides only.": "Solo mis viajes.",
+   "Co-op rides fill your gaps.": "Los viajes de la cooperativa llenan tus huecos.",
+   "Calendar view": "Vista del calendario",
+   "Week": "Semana",
+   "List": "Lista",
+   "Day off": "Día libre",
+   "Nothing booked this day.": "Nada reservado este día.",
+   "Nothing in the next 7 days.": "Nada en los próximos 7 días.",
+   "Rides you entered": "Viajes que agregaste",
+   "Confirmed": "Confirmado",
+   "Declined": "Rechazado",
+   "Withdrawn": "Retirado",
+   "No answer": "Sin respuesta",
+   "Customers": "Clientes",
+   "Private note, e.g. two large bags": "Nota privada, p. ej. dos maletas grandes",
+   "Note": "Nota",
+   "Note saved. Only you see it.": "Nota guardada. Solo tú la ves.",
+   "Business settings": "Configuración del negocio"
   },
   "patterns": [
    [
@@ -2131,6 +2205,50 @@
    [
     "^Request payment · (\\$[\\d,.]+)$",
     "Pedir pago · {1}"
+   ],
+   [
+    "^Books up to (\\d+) days? ahead\\.$",
+    "Reserva hasta {1} días antes."
+   ],
+   [
+    "^(\\d+) rides? together$",
+    "{1} viajes juntos"
+   ],
+   [
+    "^(.+) booked a ride for you$",
+    "{1} reservó un viaje para ti"
+   ],
+   [
+    "^(.+) · driver's fare (\\$[\\d,.]+)$",
+    "{1} · tarifa del conductor {2}"
+   ],
+   [
+    "^🚗 (\\d+) min drive$",
+    "🚗 {1} min de manejo"
+   ],
+   [
+    "^Fare (\\$[\\d,.]+)$",
+    "Tarifa {1}"
+   ],
+   [
+    "^Customers add you with this code\\. (\\d+) customers?\\. (.*)$",
+    "Los clientes te agregan con este código. {1} clientes. {2}"
+   ],
+   [
+    "^Working (\\S+)–(\\S+) · (\\d+) of (\\d+) rides$",
+    "Trabajando {1}–{2} · {3} de {4} viajes"
+   ],
+   [
+    "^No customers yet\\. Share your code (.+)\\.$",
+    "Aún no tienes clientes. Comparte tu código {1}."
+   ],
+   [
+    "^(\\d+) rides?$",
+    "{1} viajes"
+   ],
+   [
+    "^Role changed for (.+)\\.$",
+    "Rol cambiado para {1}."
    ]
   ]
  }

@@ -13,6 +13,7 @@ import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
 import { RiderPay, payLine } from "./Pay";
 import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
+import { MyDriversCard, ProposalCards } from "./Business";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -160,6 +161,7 @@ export function TripsScreen() {
   return (
     <View style={{ gap: 16 }}>
       <H1>Trips</H1>
+      {pilot ? null : <ProposalCards />}
       {error ? <Banner kind="warn">{error}</Banner> : null}
       {data && !rides.length ? <Empty>No trips yet. Book a ride to get offers from nearby drivers.</Empty> : null}
       {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} plan={planFor(r)} />)}
@@ -188,6 +190,7 @@ export function TripsScreen() {
           ) : null}
         </Card>
       ))}
+      {pilot ? null : <MyDriversCard />}
     </View>
   );
 }

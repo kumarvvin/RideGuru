@@ -56,6 +56,7 @@ def obj(required=None, optional=None, extra=True):
     return out
 
 
+MARKETPLACE = enum("OWN_ONLY", "FILL_GAPS")
 VEHICLE = enum("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 NUM = {"type": "number"}
 PAY_WITH = enum("IN_APP", "DIRECT", "EITHER")
@@ -158,6 +159,24 @@ COMPONENTS = {
     "Collections": obj({"direct_rides": INT, "collected_directly_cents": CENTS, "owed_to_coop_cents": CENTS,
                         "unconfirmed_direct_rides": INT, "in_app_rides": INT, "in_app_payout_cents": CENTS,
                         "app_fees_cents": CENTS, "unpaid_in_app_rides": INT, "app_fee_percent": INT}, {"policy_version": S}),
+    "Business": obj({"driver_id": S, "invite_code": S, "enabled": BOOL, "customers": INT, "name": nullable(S),
+                     "booking_days": INT, "notice_minutes": INT, "buffer_minutes": INT, "max_rides_per_day": INT,
+                     "marketplace": MARKETPLACE, "workdays": array(INT), "start": S, "end": S, "version": INT}),
+    "Customer": obj({"rider_id": S, "joined_at": TIME, "rides": INT, "upcoming": INT, "version": INT},
+                    {"last_ride_at": nullable(TIME), "note": S, "tags": array(S)}),
+    "MyDriver": obj({"driver_id": S, "business_name": S, "booking_days": INT, "notice_minutes": INT, "joined_at": TIME, "rides": INT}),
+    "RideProposal": obj({"id": UUID, "status": enum("PROPOSED", "CONFIRMED", "DECLINED", "WITHDRAWN", "EXPIRED"),
+                         "origin_id": S, "destination_id": S, "origin_label": S, "destination_label": S, "pickup_at": TIME,
+                         "vehicle": S, "seats": INT, "bags": INT, "fare_cents": CENTS, "suggested_cents": CENTS,
+                         "expires_at": TIME, "ride_ids": array(UUID), "driver_id": S, "business_name": S, "version": INT},
+                        {"rider_id": S}),
+    "CalendarItem": obj({"kind": enum("RIDE", "DONE", "REQUEST", "PROPOSAL", "BLOCK"), "id": UUID, "start": TIME, "end": TIME, "label": S},
+                        {"buffer_end": TIME, "rider_id": S, "status": S, "fare_cents": nullable(CENTS), "own": BOOL,
+                         "invitation_id": UUID, "drive_minutes_before": nullable(INT), "conflict": BOOL}),
+    "Calendar": obj({"enabled": BOOL, "booking_days": INT, "max_rides_per_day": INT, "buffer_minutes": INT,
+                     "days": array(obj({"date": S, "working": BOOL, "rides": INT, "items": array(ref("CalendarItem"))},
+                                       {"hours": nullable(array(S))}))}),
+    "Block": obj({"id": UUID, "start": TIME, "end": TIME, "note": S}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
                         {"origin_zone": S, "estimated_airport_arrival": TIME}),
@@ -193,7 +212,8 @@ OPS = [
      obj({"request_id": KEY, "pickup_at": TIME, "return_at": nullable(TIME),
           "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
          {"origin_id": S, "destination_id": S, "origin": POINT, "destination": POINT,
-          "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "pay_with": PAY_WITH}, extra=False),
+          "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "pay_with": PAY_WITH,
+          "driver_id": S, "driver_policy": enum("ONLY", "FIRST")}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),
@@ -205,6 +225,30 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
     # Shared rides (quick demo; signed-in mode refuses opting in until per-rider payment holds exist)
+    # Driver businesses: own customers, bookings and calendar (quick demo)
+    ("GET", "/business", D, BOTH, "Your business: settings, booking rules and invite code", None, ref("Business")),
+    ("POST", "/business", D, BOTH, "Turn on or change your business and booking rules",
+     obj({"request_id": KEY, "name": S, "booking_days": INT, "notice_minutes": INT, "buffer_minutes": INT,
+          "max_rides_per_day": INT, "marketplace": MARKETPLACE, "workdays": array(INT), "start": S, "end": S,
+          "expected_version": INT}, extra=False), ref("Business")),
+    ("GET", "/business/customers", D, BOTH, "Your customers", None, array(ref("Customer"))),
+    ("POST", "/business/customers/{id}/note", D, BOTH, "Your private note and tags for a customer",
+     obj({"request_id": KEY, "note": S, "tags": array(S), "expected_version": INT}, extra=False), ref("Customer")),
+    ("GET", "/business/calendar", D, BOTH, "The next 7 days: rides, requests for you, rides waiting for a rider's OK, blocked time", None, ref("Calendar")),
+    ("POST", "/business/blocks", D, BOTH, "Block time on your calendar",
+     obj({"request_id": KEY, "start": TIME, "end": TIME, "note": S}, extra=False), ref("Block")),
+    ("POST", "/business/blocks/{id}/remove", D, BOTH, "Remove a block", obj({"request_id": KEY}, extra=False), ANY),
+    ("GET", "/business/rides", D, BOTH, "Rides you entered for customers", None, array(ref("RideProposal"))),
+    ("POST", "/business/rides", D, BOTH, "Enter a ride for one of your customers; they confirm it",
+     obj({"request_id": KEY, "rider_id": S, "origin_id": S, "destination_id": S, "pickup_at": TIME,
+          "vehicle": VEHICLE, "seats": INT, "bags": INT, "fare_cents": nullable(CENTS)}, extra=False), ref("RideProposal")),
+    ("POST", "/business/rides/{id}/withdraw", D, BOTH, "Withdraw a ride the rider hasn't confirmed", obj({"request_id": KEY}, extra=False), ref("RideProposal")),
+    ("GET", "/my-drivers", R, BOTH, "Drivers you book directly", None, array(ref("MyDriver"))),
+    ("POST", "/my-drivers", R, BOTH, "Add a driver with their code", obj({"request_id": KEY, "code": S}, extra=False), array(ref("MyDriver"))),
+    ("POST", "/my-drivers/{id}/leave", R, BOTH, "Stop being this driver's customer", obj({"request_id": KEY}, extra=False), array(ref("MyDriver"))),
+    ("GET", "/ride-proposals", R, BOTH, "Rides your drivers entered for you", None, array(ref("RideProposal"))),
+    ("POST", "/ride-proposals/{id}/confirm", R, BOTH, "Confirm a ride your driver entered", obj({"request_id": KEY}, extra=False), ref("RideProposal")),
+    ("POST", "/ride-proposals/{id}/decline", R, BOTH, "Decline a ride your driver entered", obj({"request_id": KEY}, extra=False), ref("RideProposal")),
     # How a ride is paid: in the app (5% fee) or straight to the driver (PAY-01)
     ("GET", "/payment-settings", D, BOTH, "How you get paid: in the app, directly, or either", None, ref("PaymentSettings")),
     ("POST", "/payment-settings", D, BOTH, "Change how you get paid",
