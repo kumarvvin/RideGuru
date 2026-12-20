@@ -6119,6 +6119,289 @@
         }
       }
     },
+    "/verification": {
+      "get": {
+        "operationId": "getVerification",
+        "summary": "Your verification: documents, checks, what's still needed, reminders",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verification/dispute": {
+      "post": {
+        "operationId": "postVerificationDispute",
+        "summary": "Answer a notice about your background check",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verification/scan": {
+      "post": {
+        "operationId": "postVerificationScan",
+        "summary": "Send a scan from the app's camera (test mode: a SAMPLE scan with a test scenario)",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "document": {
+                    "type": "string",
+                    "enum": [
+                      "DRIVERS_LICENSE",
+                      "US_PASSPORT",
+                      "US_PASSPORT_CARD",
+                      "GREEN_CARD",
+                      "EAD",
+                      "EAD_RENEWAL_RECEIPT"
+                    ]
+                  },
+                  "scenario": {
+                    "type": "string",
+                    "enum": [
+                      "CLEAN",
+                      "BARCODE_MISMATCH",
+                      "RECORDS_NO_MATCH",
+                      "FACE_NO_MATCH",
+                      "BACKGROUND_RECORD",
+                      "UNREADABLE"
+                    ]
+                  },
+                  "expires_on": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "document",
+                  "scenario",
+                  "expires_on"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verification/work-status": {
+      "post": {
+        "operationId": "postVerificationWorkStatus",
+        "summary": "U.S. citizen, permanent resident, or work permit",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "work_status": {
+                    "type": "string",
+                    "enum": [
+                      "US_CITIZEN",
+                      "PERMANENT_RESIDENT",
+                      "WORK_PERMIT"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "work_status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/wallet": {
       "get": {
         "operationId": "getWallet",
@@ -8427,6 +8710,227 @@
           "start",
           "end",
           "note"
+        ]
+      },
+      "VerificationDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DRIVERS_LICENSE",
+              "US_PASSPORT",
+              "US_PASSPORT_CARD",
+              "GREEN_CARD",
+              "EAD",
+              "EAD_RENEWAL_RECEIPT"
+            ]
+          },
+          "scenario": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "object"
+          },
+          "expires_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number_last4": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "SAMPLE"
+            ]
+          },
+          "scanned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "kind",
+          "scenario",
+          "checks",
+          "expires_on",
+          "number_last4",
+          "source",
+          "scanned_at"
+        ]
+      },
+      "Verification": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_STARTED",
+              "CHECKING",
+              "NEEDS_REVIEW",
+              "ACTIVE",
+              "PAUSED",
+              "NOT_APPROVED"
+            ]
+          },
+          "work_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "US_CITIZEN",
+                  "PERMANENT_RESIDENT",
+                  "WORK_PERMIT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "documents": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerificationDocument"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason_text": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reminders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sent_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "final_decision_after": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "by": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "sent_at",
+                  "reason"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dispute": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "message",
+                  "at"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fixture": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "status",
+          "work_status",
+          "documents",
+          "reasons",
+          "reason_text",
+          "reminders",
+          "needs",
+          "version",
+          "notice",
+          "dispute",
+          "decided_by",
+          "decided_at"
         ]
       },
       "Availability": {

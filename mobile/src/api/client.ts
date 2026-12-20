@@ -25,6 +25,7 @@ export const DEMO_IDENTITIES: { id: string; label: string; role: Role }[] = [
   { id: "rider-b", label: "Rider B", role: "rider" },
   { id: "driver-a", label: "Driver A", role: "driver" },
   { id: "driver-b", label: "Driver B", role: "driver" },
+  { id: "driver-unverified", label: "New driver (not verified)", role: "driver" },
 ];
 
 export function roleOf(c: Connection): Role | null {

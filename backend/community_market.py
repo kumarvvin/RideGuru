@@ -61,6 +61,7 @@ DEMO_ACTORS = {
     "staff-safety": ("staff-safety", "reviewer"),
     "staff-ops": ("staff-ops", "reviewer"),
     "staff-treasurer": ("staff-treasurer", "reviewer"),
+    "staff-membership": ("staff-membership", "reviewer"),
     "staff-auditor": ("staff-auditor", "reviewer"),
 }
 
@@ -166,9 +167,10 @@ from .quotes import Quotes  # noqa: E402
 from .payment_choice import PaymentChoice  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
+from .driver_verification import DriverVerification  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -184,6 +186,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, Empty
         self._customers={}
         self._proposals={}
         self._blocks={}
+        self._verifications={}
         self._staff_audit={}
         self._trip_points={}
         self._invites={}
@@ -233,6 +236,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, Empty
         return rides
 
     def _available(self, driver, ride):
+        if not self._verified(driver):
+            return False  # license and work authorization must be current
         if not self._collection_ok(driver, ride):
             return False  # this driver only takes the other way of paying
         if not self._business_ok(driver, ride):
@@ -262,6 +267,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, Empty
             return deepcopy(prior[1])
         self._admit_action(driver,"availability")
         if driver not in self._profiles:raise Problem(403,"Approved synthetic profile required")
+        if body["available"] is True and not self._verified(driver):raise Problem(403,"Finish verification first: license and work authorization")
         if type(body["available"]) is not bool:raise Problem(400,"Boolean availability required")
         if integer(body["expected_version"],0,1000000,"expected_version")!=current["version"]:
             raise Problem(409,"Availability changed; refresh")
@@ -735,6 +741,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, Empty
 
     def _refresh(self):
         self._renew_demo_fixtures()
+        if self.VERIFICATION:
+            self.check_all_expiry()
         self._expire_market()
         for driver in self._profiles:
             self._recheck(driver)
@@ -1236,6 +1244,10 @@ class CommunityMarket(StaffConsole, DriverBusiness, PaymentChoice, Quotes, Empty
                 return 200,self.payment_settings(uid,body if method=="POST" else None)
             if path=="/collections" and role=="driver" and method=="GET":
                 return 200,self.collections(uid)
+            if role=="driver" and path=="/verification" and method=="GET":return 200,self.verification(uid)
+            if role=="driver" and path=="/verification/scan" and method=="POST":return 200,self.scan(uid,body)
+            if role=="driver" and path=="/verification/work-status" and method=="POST":return 200,self.set_work_status(uid,body)
+            if role=="driver" and path=="/verification/dispute" and method=="POST":return 200,self.dispute(uid,body)
             routed=self._business_route(uid,role,method,path,body)
             if routed is not None:
                 return routed

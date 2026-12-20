@@ -300,6 +300,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     # so it stays in the quick demo until payment holds exist (payments lane).
     BOOK_NOW_ALLOWED = False
     BUSINESS = False  # driver businesses are quick-demo only for now
+    VERIFICATION = False  # signed-in drivers go through onboarding review until identity work lands
     PAYMENT_CHOICE = False  # signed-in checkout stays as is until real payments support the choice
     QUOTE_VEHICLES = ("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 

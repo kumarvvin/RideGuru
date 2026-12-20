@@ -156,6 +156,31 @@ and invitations keep working. **Pick a test place instead** opens the earlier fo
 This is the first feature that stores real places. Before anyone other than you tests it, RideGuru
 needs a written rule on who can see addresses and how long they're kept.
 
+## Driver verification (quick demo)
+
+Pick **New driver (not verified)** in the demo identities. Until verified, Today shows only
+**Get verified to drive**:
+
+1. **Scan your driver's license.** In a real build this is the app's own camera: the front, a
+   short tilt for the hologram, the barcode on the back and a selfie. There is no photo upload.
+   In test mode, pick a **test scenario** (everything matches, barcode doesn't match, state
+   records don't match, selfie doesn't match, background record, blurry scan) and the end date.
+2. **Citizenship or work permit.** A driver's license doesn't prove citizenship, so:
+   - **U.S. citizen:** scan a U.S. passport or passport card.
+   - **Permanent resident:** scan the green card. It isn't checked again when the card expires.
+   - **Work permit:** scan the EAD with its end date. A person always checks it, reminders come 60,
+     30 and 7 days before the end date, and on the end date the driver is paused. A renewal
+     receipt can extend it once a person checks it.
+3. **Clean checks are approved automatically.** Anything else goes to the **Membership** team in
+   the admin console (**Driver checks**). A background record needs **Send notice** first; the
+   driver can respond in the app, and **Don't approve** is refused until 5 business days have
+   passed.
+
+An expired license or work permit pauses the driver: they can't go online, and booked rides go
+back out to other drivers. Scanning a current document brings them back. Driver A (U.S. citizen)
+and Driver B (permanent resident) start verified with SAMPLE documents. No real document is read
+anywhere; signed-in mode still uses the onboarding review.
+
 ## Driver businesses: your own customers (quick demo)
 
 A driver with regular clients runs them through RideGuru:

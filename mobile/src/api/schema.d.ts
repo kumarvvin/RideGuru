@@ -1273,6 +1273,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your verification: documents, checks, what's still needed, reminders */
+        get: operations["getVerification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verification/dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer a notice about your background check */
+        post: operations["postVerificationDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verification/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a scan from the app's camera (test mode: a SAMPLE scan with a test scenario) */
+        post: operations["postVerificationScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verification/work-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** U.S. citizen, permanent resident, or work permit */
+        post: operations["postVerificationWorkStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/wallet": {
         parameters: {
             query?: never;
@@ -1921,6 +1989,58 @@ export interface components {
             /** Format: date-time */
             end: string;
             note: string;
+        } & {
+            [key: string]: unknown;
+        };
+        VerificationDocument: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "DRIVERS_LICENSE" | "US_PASSPORT" | "US_PASSPORT_CARD" | "GREEN_CARD" | "EAD" | "EAD_RENEWAL_RECEIPT";
+            scenario: string;
+            checks: Record<string, never>;
+            expires_on: string | null;
+            number_last4: string;
+            /** @enum {string} */
+            source: "SAMPLE";
+            /** Format: date-time */
+            scanned_at: string;
+            approved?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        Verification: {
+            /** @enum {string} */
+            status: "NOT_STARTED" | "CHECKING" | "NEEDS_REVIEW" | "ACTIVE" | "PAUSED" | "NOT_APPROVED";
+            work_status: ("US_CITIZEN" | "PERMANENT_RESIDENT" | "WORK_PERMIT") | null;
+            documents: {
+                [key: string]: components["schemas"]["VerificationDocument"];
+            };
+            reasons: string[];
+            reason_text: string[];
+            reminders: string[];
+            needs: string[];
+            version: number;
+            notice: ({
+                /** Format: date-time */
+                sent_at: string;
+                reason: string;
+                /** Format: date-time */
+                final_decision_after?: string;
+                by?: string;
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            dispute: ({
+                message: string;
+                /** Format: date-time */
+                at: string;
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            decided_by: string | null;
+            decided_at: string | null;
+            fixture?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -5149,6 +5269,151 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ride"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verification"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVerificationDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    message: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verification"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVerificationScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    document: "DRIVERS_LICENSE" | "US_PASSPORT" | "US_PASSPORT_CARD" | "GREEN_CARD" | "EAD" | "EAD_RENEWAL_RECEIPT";
+                    /** @enum {string} */
+                    scenario: "CLEAN" | "BARCODE_MISMATCH" | "RECORDS_NO_MATCH" | "FACE_NO_MATCH" | "BACKGROUND_RECORD" | "UNREADABLE";
+                    expires_on: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verification"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVerificationWorkStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    work_status: "US_CITIZEN" | "PERMANENT_RESIDENT" | "WORK_PERMIT";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verification"];
                 };
             };
             /** @description Error */
