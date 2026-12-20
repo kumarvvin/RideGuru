@@ -19,6 +19,7 @@ market = CommunityMarket() if db_path==":memory:" else SQLiteMarket(db_path)
 PAGES = {
     "/": ("community.html", "text/html; charset=utf-8"),
     "/app": ("app.html", "text/html; charset=utf-8"),
+    "/admin": ("admin.html", "text/html; charset=utf-8"),
     "/costs": ("costs.html", "text/html; charset=utf-8"),
     "/rates": ("rates.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -79,7 +80,10 @@ if __name__=="__main__":
     def worker():
         while not stop.wait(seconds):
             try:
-                market.dispatch("POST","/dispatch-cycle",DEMO_ACTORS["reviewer"],{})
+                # The scheduler isn't a team member: it doesn't go in the team's audit log.
+                if hasattr(market,"tick"):market.tick()
+                else:
+                    with market._lock:market._refresh();market.dispatch_cycle()
             except Exception:
                 logging.exception("Local dispatch maintenance failed; next tick will retry")
     thread=Thread(target=worker,daemon=True) if seconds else None

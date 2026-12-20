@@ -660,7 +660,10 @@
     "Request payment": "Pedir pago",
     "💳 Paid in the app · 5% fee": "💳 Pagado en la app · cargo de 5%",
     "No commission.": "Sin comisión.",
-    "Payment to collect": "Pagos por cobrar"
+    "Payment to collect": "Pagos por cobrar",
+    "The co-op team works in the admin console: rides, safety reports, dispatch, money, team roles and the audit log.": "El equipo de la cooperativa trabaja en la consola de administración: viajes, reportes de seguridad, despacho, dinero, roles del equipo y el registro de auditoría.",
+    "Open the admin console": "Abrir la consola de administración",
+    "Older operations console (driver approvals, finance)": "Consola de operaciones anterior (aprobación de conductores, finanzas)"
   },
   "patterns": [
     [

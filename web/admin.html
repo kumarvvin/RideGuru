@@ -1,0 +1,466 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131e38">
+<link rel="icon" href="/app-icon.svg" type="image/svg+xml">
+<title>RideGuru admin console</title>
+<style>
+:root {
+  --ink: #131e38; --ink-2: #26345a; --muted: #55607a; --line: #dce2ef; --soft: #eef1f7; --bg: #f5f7fb;
+  --accent: #ffca48; --info-bg: #e8f0ff; --info: #163a8a; --ok-bg: #e6f4ec; --ok: #1a6b43;
+  --warn-bg: #fff6dc; --warn: #5c4a12; --danger: #a12d2d; --radius: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+aside { background: var(--ink); color: #fff; padding: 18px 14px; display: flex; flex-direction: column; gap: 6px; }
+aside .brand { font-weight: 800; font-size: 18px; padding: 4px 10px 14px; }
+aside .brand small { display: block; font-weight: 500; font-size: 12px; opacity: .75; }
+aside nav button { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 0; background: transparent;
+  color: #dfe5f3; padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+aside nav button[aria-current="page"] { background: var(--ink-2); color: #fff; }
+aside nav .count { background: var(--accent); color: var(--ink); border-radius: 999px; padding: 0 8px; font-size: 12px; }
+aside .who { margin-top: auto; background: var(--ink-2); border-radius: 12px; padding: 12px; font-size: 13px; }
+aside .who select { width: 100%; margin-top: 8px; padding: 8px; border-radius: 8px; border: 0; color: var(--ink); }
+main { padding: 24px 28px 60px; max-width: 1180px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 0 0 10px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.tile span { display: block; color: var(--muted); font-size: 13px; }
+.tile b { font-size: 26px; }
+.tile.hot { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--soft); }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: #fafbfe; }
+.chip { display: inline-flex; align-items: center; white-space: nowrap; padding: 3px 8px; border-radius: 8px; background: var(--soft); font-size: 12px; font-weight: 600; }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.info { background: var(--info-bg); color: var(--info); }
+.chip.bad { background: #fbe9e9; color: var(--danger); }
+.btn { border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 700; background: var(--accent); color: var(--ink); }
+.btn.ghost { background: var(--soft); }
+.btn.dark { background: var(--ink); color: #fff; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.filters button { border: 0; background: var(--soft); border-radius: 999px; padding: 6px 12px; font-weight: 600; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+input[type=search], input[type=text], input[type=password], select.in { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; }
+.banner { border-radius: 12px; padding: 10px 12px; background: var(--info-bg); color: var(--info); }
+.banner.warn { background: var(--warn-bg); color: var(--warn); }
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(520px, 100vw); background: #fff; border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgba(19,30,56,.15); padding: 20px; overflow: auto; }
+.drawer[hidden] { display: none; }
+.timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+.timeline li { padding: 4px 0 8px 12px; position: relative; font-size: 13px; }
+.timeline li::before { content: ""; position: absolute; left: -6px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-2); }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; }
+.toast[hidden] { display: none; }
+.empty { padding: 22px; text-align: center; color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
+.caps { display: flex; flex-wrap: wrap; gap: 4px; }
+.signin { max-width: 380px; margin: 12vh auto; }
+@media (max-width: 760px) { .shell { grid-template-columns: 1fr; } aside { flex-direction: row; flex-wrap: wrap; } aside .who { margin: 0; width: 100%; } main { padding: 16px; } }
+</style>
+</head>
+<body>
+<div class="shell" id="shell" hidden>
+  <aside>
+    <div class="brand">RideGuru <small>Co-op admin console · test data</small></div>
+    <nav id="nav" aria-label="Sections"></nav>
+    <div class="who" id="who"></div>
+  </aside>
+  <main id="view"></main>
+</div>
+<div id="signin"></div>
+<section class="drawer" id="drawer" hidden aria-label="Ride details"></section>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const PILOT = document.body.dataset.pilot === "true";
+const TEAM = [
+  ["reviewer", "Operations lead"], ["staff-admin", "Co-op admin"], ["staff-support", "Support agent"],
+  ["staff-safety", "Safety reviewer"], ["staff-ops", "Dispatch and operations"], ["staff-treasurer", "Treasurer"],
+  ["staff-auditor", "Auditor"],
+];
+const STATUS = {
+  REQUESTED: ["Waiting for a driver", "warn"], RECOVERY_PENDING: ["Finding a new driver", "bad"], ASSIGNED: ["Driver booked", "info"],
+  IN_PROGRESS: ["On the way", "info"], COMPLETED: ["Completed", "ok"], CANCELLED: ["Cancelled", ""], EXPIRED: ["No driver", ""],
+};
+const KIND = { SAFETY_CASE: "Safety report", RECOVERY: "Driver cancelled", NO_DRIVER: "No driver yet", UNPAID: "Not paid in the app" };
+const view = document.getElementById("view");
+const drawer = document.getElementById("drawer");
+const state = { actor: read("rg.staff") || "staff-support", token: null, me: null, section: "overview", filter: "ALL", q: "" };
+try { state.token = sessionStorage.getItem("rg.staff.token"); } catch (e) { /* private mode */ }
+
+function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function write(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) node.append(kid instanceof Node ? kid : String(kid));
+  return node;
+}
+const money = c => c === null || c === undefined ? "—" : "$" + (c / 100).toFixed(2);
+const when = iso => iso ? new Date(iso).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+const short = id => id ? String(id).slice(0, 8) : "—";
+const CAPS = {
+  "rides.read": "See rides", "people.read": "See riders and drivers", "cases.read": "Read safety reports", "cases.decide": "Close safety reports",
+  "payments.read": "See payments", "ops.read": "See dispatch", "dispatch.run": "Run dispatch", "recovery.act": "Replace drivers",
+  "offers.review": "Review low offers", "finance.read": "See finance", "finance.decide": "Approve finance", "staff.manage": "Change team roles",
+  "audit.read": "Read the audit log",
+};
+const name = id => TEAM.some(t => t[0] === id) ? TEAM.find(t => t[0] === id)[1] + " (test)" : !id ? "—" : id.replace(/^(rider|driver|staff)-/, (m, p) => ({ rider: "Rider ", driver: "Driver ", staff: "" })[p]).replace(/\b([a-z])$/, c => c.toUpperCase());
+const can = cap => !!state.me && state.me.capabilities.includes(cap);
+const key = () => "adm-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+function chip(text, kind) { return h("span", { class: "chip" + (kind ? " " + kind : "") }, text); }
+function statusChip(s) { const [t, k] = STATUS[s] || [s, ""]; return chip(t, k); }
+function route(r) {
+  const from = r.direction === "FROM_AIRPORT" ? r.airport : r.zone;
+  const to = r.direction === "TO_AIRPORT" ? r.airport : r.destination_zone || r.zone;
+  return (from || "?") + " → " + (to || "?");
+}
+function toast(text) {
+  const t = document.getElementById("toast");
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, 3200);
+}
+
+async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (!PILOT) headers["X-Demo-Actor"] = state.actor;
+  else if (state.token) headers.Authorization = "Bearer " + state.token;
+  const res = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && PILOT) { signOut(); throw new Error("Please sign in again."); }
+  if (!res.ok) throw new Error(data.error || "Something went wrong (" + res.status + ")");
+  return data;
+}
+function act(fn, done) {
+  return async () => {
+    try { await fn(); if (done) toast(done); } catch (e) { toast(e.message); }
+    render();
+  };
+}
+
+// ---------- Sections ----------
+const SECTIONS = [
+  ["overview", "Overview", () => true],
+  ["rides", "Rides", () => can("rides.read")],
+  ["safety", "Safety", () => can("cases.read")],
+  ["ops", "Dispatch", () => can("ops.read") || can("offers.review") || can("dispatch.run")],
+  ["people", "Riders and drivers", () => can("people.read")],
+  ["money", "Money", () => can("payments.read")],
+  ["team", "Team and roles", () => true],
+  ["audit", "Audit log", () => can("audit.read")],
+];
+
+async function render() {
+  if (PILOT && !state.token) return renderSignIn();
+  document.getElementById("signin").replaceChildren();
+  document.getElementById("shell").hidden = false;
+  try {
+    state.me = await api("/admin/me");
+  } catch (e) {
+    view.replaceChildren(h("div", { class: "banner warn" }, e.message));
+    renderWho();
+    return;
+  }
+  const allowed = SECTIONS.filter(s => s[2]());
+  if (!allowed.some(s => s[0] === state.section)) state.section = "overview";
+  const overview = await api("/admin/overview").catch(() => null);
+  document.getElementById("nav").replaceChildren(...allowed.map(([id, label]) => h("button", {
+    type: "button", "aria-current": id === state.section ? "page" : null, "data-section": id,
+    onclick: () => { state.section = id; closeDrawer(); render(); },
+  }, label, id === "overview" && overview && overview.attention.length ? h("span", { class: "count" }, overview.attention.length) : null)));
+  renderWho();
+  const builders = { overview: () => renderOverview(overview), rides: renderRides, safety: renderSafety, ops: renderOps,
+    people: renderPeople, money: () => renderMoney(overview), team: renderTeam, audit: renderAudit };
+  try {
+    view.replaceChildren(...await builders[state.section]());
+  } catch (e) {
+    view.replaceChildren(h("div", { class: "banner warn" }, e.message));
+  }
+}
+
+function renderWho() {
+  const box = document.getElementById("who");
+  const me = state.me;
+  box.replaceChildren(
+    h("div", {}, h("b", {}, me ? me.title : "No team role"), h("div", { class: "small", style: "opacity:.8" }, me ? name(me.id) : "")),
+    PILOT ? h("button", { type: "button", class: "btn ghost", style: "margin-top:8px;width:100%", onclick: signOut }, "Sign out")
+      : h("select", { "aria-label": "Demo team member", id: "staff-pick", onchange: e => { state.actor = e.target.value; write("rg.staff", state.actor); closeDrawer(); render(); } },
+        TEAM.map(([id, label]) => h("option", { value: id, selected: id === state.actor ? "" : null }, label))));
+}
+
+function renderOverview(o) {
+  if (!o) return [h("h1", {}, "Overview")];
+  const n = s => o.rides_by_status[s] || 0;
+  const parts = [
+    h("h1", {}, "Overview"),
+    h("p", { class: "muted" }, state.me.about),
+    h("div", { class: "tiles" },
+      tile("Waiting for a driver", n("REQUESTED"), n("REQUESTED") > 0),
+      tile("Finding a new driver", n("RECOVERY_PENDING"), n("RECOVERY_PENDING") > 0),
+      tile("Booked or on the way", n("ASSIGNED") + n("IN_PROGRESS")),
+      tile("Completed", n("COMPLETED")),
+      tile("Drivers online", o.drivers_online),
+      tile("Open safety reports", o.open_cases, o.open_cases > 0)),
+  ];
+  if (o.money) parts.push(h("h2", { style: "margin-top:20px" }, "Money"), moneyTiles(o.money));
+  parts.push(h("h2", { style: "margin-top:20px" }, "Needs attention"));
+  parts.push(o.attention.length ? h("table", { "data-attention": o.attention.length },
+    h("tr", {}, h("th", {}, "What"), h("th", {}, "Ride"), h("th", {}, "Status"), h("th", {}, "Since")),
+    o.attention.map(a => h("tr", { class: can("rides.read") ? "click" : "", onclick: () => can("rides.read") && openRide(a.ride_id) },
+      h("td", {}, h("b", {}, KIND[a.kind] || a.kind), a.category ? h("div", { class: "small muted" }, a.category.replace(/_/g, " ").toLowerCase()) : null),
+      h("td", {}, short(a.ride_id)), h("td", {}, chip(a.status.replace(/_/g, " ").toLowerCase(), "warn")), h("td", {}, when(a.since)))))
+    : h("div", { class: "empty" }, "Nothing needs attention right now."));
+  return parts;
+}
+function tile(label, value, hot) { return h("div", { class: "tile" + (hot ? " hot" : "") }, h("span", {}, label), h("b", {}, value)); }
+function moneyTiles(m) {
+  return h("div", { class: "tiles", "data-money": "1" },
+    tile("Paid in the app", money(m.in_app_paid_cents)),
+    tile("Card fees kept (5%)", money(m.app_fees_cents)),
+    tile("Not paid in the app yet", m.unpaid_in_app_rides, m.unpaid_in_app_rides > 0),
+    tile("Paid to drivers directly", money(m.direct_collected_cents)),
+    tile("Direct rides not marked paid", m.unconfirmed_direct_rides, m.unconfirmed_direct_rides > 0),
+    tile("Drivers owe the co-op", money(m.owed_to_coop_cents)));
+}
+
+async function renderRides() {
+  const rows = await api("/admin/rides");
+  const groups = { ALL: () => true, WAITING: r => ["REQUESTED", "RECOVERY_PENDING"].includes(r.status),
+    LIVE: r => ["ASSIGNED", "IN_PROGRESS"].includes(r.status), DONE: r => r.status === "COMPLETED", ENDED: r => ["CANCELLED", "EXPIRED"].includes(r.status) };
+  const q = state.q.trim().toLowerCase();
+  const shown = rows.filter(groups[state.filter]).filter(r => !q || [r.id, r.rider, r.driver, route(r)].some(v => v && String(v).toLowerCase().includes(q)));
+  const search = h("input", { type: "search", placeholder: "Ride ID, rider, driver or area", "aria-label": "Search rides", value: state.q, id: "ride-search" });
+  search.addEventListener("input", () => { state.q = search.value; clearTimeout(renderRides.t); renderRides.t = setTimeout(render, 250); });
+  return [
+    h("h1", {}, "Rides"),
+    h("div", { class: "row", style: "margin-bottom:12px" },
+      h("div", { class: "filters", role: "group", "aria-label": "Show" },
+        [["ALL", "All"], ["WAITING", "Waiting"], ["LIVE", "Live"], ["DONE", "Completed"], ["ENDED", "Cancelled"]].map(([v, t]) =>
+          h("button", { type: "button", "aria-pressed": String(state.filter === v), onclick: () => { state.filter = v; render(); } }, t))),
+      search),
+    shown.length ? h("table", { "data-rides": shown.length },
+      h("tr", {}, h("th", {}, "Ride"), h("th", {}, "Route"), h("th", {}, "Pickup"), h("th", {}, "Rider · driver"), h("th", {}, "Status"), h("th", {}, "Payment")),
+      shown.map(r => h("tr", { class: "click", "data-ride": r.id, onclick: () => openRide(r.id) },
+        h("td", {}, short(r.id)), h("td", {}, route(r)), h("td", {}, when(r.pickup_at)),
+        h("td", {}, name(r.rider), h("div", { class: "small muted" }, r.driver ? name(r.driver) : "no driver yet")),
+        h("td", {}, statusChip(r.status), r.safety_review_required ? h("div", {}, chip("Safety review", "bad")) : null),
+        h("td", {}, payChip(r)))))
+      : h("div", { class: "empty" }, "No rides match."),
+  ];
+}
+function payChip(r) {
+  if (!r.collection) return h("span", { class: "muted small" }, r.total_cents ? money(r.total_cents) : "—");
+  const done = r.collection_status === "PAID" || r.collection_status === "COLLECTED";
+  return h("span", {}, money(r.total_cents), " ", chip(r.collection === "DIRECT" ? "Direct" : "In app", done ? "ok" : r.status === "COMPLETED" ? "warn" : ""));
+}
+
+async function openRide(id) {
+  const d = await api("/admin/rides/" + id).catch(e => { toast(e.message); return null; });
+  if (!d) return;
+  const r = d.ride, row = d.row, p = r.locked_pricing;
+  const lines = [];
+  if (p) {
+    lines.push(["Driver's fare", money(p.driver_fare_cents)], ["Rider total", money(p.total_cents)], ["Driver gets", money(p.driver_payout_cents)]);
+    if (p.app_fee_cents) lines.push(["Card fee kept (" + p.app_fee_percent + "%)", money(p.app_fee_cents)]);
+    if (p.owed_to_coop_cents) lines.push(["Driver owes the co-op", money(p.owed_to_coop_cents)]);
+    if (p.collection) lines.push(["Paid", (p.collection === "DIRECT" ? "Directly to the driver" : "In the app") + " · " +
+      ({ PAID: "paid", COLLECTED: "collected" + (r.collected_method ? " (" + r.collected_method.toLowerCase().replace("_", " ") + ")" : ""), REQUESTED: "requested" }[r.collection_status] || "not yet")]);
+  }
+  drawer.replaceChildren(
+    h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Ride " + short(r.id)), h("button", { type: "button", class: "btn ghost", onclick: closeDrawer }, "Close")),
+    h("div", { class: "stack", style: "margin-top:12px", "data-ride-detail": r.id },
+      h("div", { class: "row" }, h("b", {}, route(row)), statusChip(r.status)),
+      h("div", { class: "small muted" }, "Pickup " + when(r.pickup_at) + (r.pickup_point ? " · " + r.pickup_point.label : "") +
+        (r.dropoff_point ? " → " + r.dropoff_point.label : "")),
+      h("div", {}, "Rider: ", h("b", {}, name(r.rider)), " · Driver: ", h("b", {}, r.driver ? name(r.driver) : "none yet"),
+        " · ", d.offers, d.offers === 1 ? " offer" : " offers"),
+      r.dispatch_status ? h("div", { class: "banner" + (r.dispatch_status === "SUPPORT_REQUIRED" ? " warn" : "") }, "Dispatch: " + r.dispatch_status.replace(/_/g, " ").toLowerCase()) : null,
+      lines.length ? h("table", {}, lines.map(([a, b]) => h("tr", {}, h("td", {}, a), h("td", { style: "text-align:right" }, b)))) : null,
+      d.cases && d.cases.length ? h("div", { class: "stack" }, h("h2", {}, "Safety reports"), d.cases.map(caseCard)) : null,
+      h("h2", {}, "Timeline"),
+      d.timeline.length ? h("ul", { class: "timeline" }, d.timeline.map(e => h("li", {}, h("b", {}, e.type.replace(/_/g, " ").toLowerCase()),
+        h("div", { class: "muted" }, when(e.at) + " · " + name(e.actor))))) : h("p", { class: "muted small" }, "No events yet.")));
+  drawer.hidden = false;
+}
+function closeDrawer() { drawer.hidden = true; }
+
+function caseCard(c) {
+  const decide = (decision, reason, done) => act(() => api("/safety-cases/" + c.id + "/decision",
+    { request_id: key(), expected_version: c.version, decision, reason }), done);
+  return h("div", { class: "card stack", "data-case": c.id, style: "gap:8px" },
+    h("div", { class: "row" }, h("b", {}, (c.category || "").replace(/_/g, " ").toLowerCase()), chip(c.status.toLowerCase(), c.status === "RESOLVED" ? "ok" : "warn")),
+    h("div", { class: "small muted" }, "Ride " + short(c.ride_id) + " · reported " + when(c.created_at) + " by the " + (c.reporter_role === "driver" ? "driver" : "rider")),
+    can("cases.decide") && c.status === "OPEN" ? h("button", { type: "button", class: "btn", onclick: decide("ACKNOWLEDGE", "REVIEW_IN_PROGRESS", "Marked as being reviewed.") }, "Start review") : null,
+    can("cases.decide") && c.status === "ACKNOWLEDGED" ? h("button", { type: "button", class: "btn dark", onclick: decide("RESOLVE", "SYNTHETIC_CHECK_COMPLETE", "Report closed.") }, "Close report") : null);
+}
+
+async function renderSafety() {
+  const cases = await api("/safety-cases");
+  const open = cases.filter(c => c.status !== "RESOLVED");
+  return [h("h1", {}, "Safety reports"),
+    can("cases.decide") ? null : h("p", { class: "muted" }, "You can read reports. A safety reviewer starts and closes them."),
+    open.length ? h("div", { class: "stack" }, open.map(caseCard)) : h("div", { class: "empty" }, "No open safety reports."),
+    cases.length > open.length ? h("p", { class: "muted small" }, (cases.length - open.length) + " closed.") : null];
+}
+
+async function renderOps() {
+  const parts = [h("h1", {}, "Dispatch")];
+  if (can("dispatch.run")) parts.push(h("div", { class: "card row" }, h("div", {}, h("b", {}, "Run dispatch now"),
+    h("div", { class: "small muted" }, "Invites the next drivers for waiting rides and expires old offers. It also runs on its own every 30 seconds.")),
+    h("button", { type: "button", class: "btn", "data-run-dispatch": "1", onclick: act(() => api("/dispatch-cycle", {}), "Dispatch ran.") }, "Run now")));
+  if (can("offers.review")) {
+    const reviews = await api("/reviews");
+    parts.push(h("h2", { style: "margin-top:20px" }, "Low offers waiting for review"));
+    parts.push(reviews.length ? h("div", { class: "stack" }, reviews.map(reviewCard)) : h("div", { class: "empty" }, "No offers to review."));
+  }
+  if (can("ops.read")) {
+    const desk = await api("/recovery-desk");
+    parts.push(h("h2", { style: "margin-top:20px" }, "Open and live rides"));
+    parts.push(desk.length ? h("table", {}, h("tr", {}, h("th", {}, "Ride"), h("th", {}, "Pickup"), h("th", {}, "Status"), h("th", {}, "Dispatch")),
+      desk.map(r => h("tr", { class: can("rides.read") ? "click" : "", onclick: () => can("rides.read") && openRide(r.id) },
+        h("td", {}, short(r.id)), h("td", {}, when(r.pickup_at)), h("td", {}, statusChip(r.status)),
+        h("td", { class: "small" }, r.dispatch_status ? r.dispatch_status.replace(/_/g, " ").toLowerCase() + " · round " + (r.dispatch_rounds || 0) : "—"))))
+      : h("div", { class: "empty" }, "No open rides."));
+  }
+  return parts;
+}
+function reviewCard(o) {
+  const reason = h("input", { type: "text", placeholder: "Reason (at least 8 characters)", "aria-label": "Review reason", style: "flex:1;min-width:200px" });
+  const decide = decision => act(async () => {
+    if (reason.value.trim().length < 8) throw new Error("Give a reason of at least 8 characters.");
+    await api("/reviews/" + o.offer_id + "/decision", { decision, reason: reason.value.trim() });
+  }, decision === "APPROVE" ? "Offer approved." : "Offer rejected.");
+  return h("div", { class: "card stack", style: "gap:8px", "data-review": o.offer_id },
+    h("div", { class: "row" }, h("b", {}, money(o.pricing && o.pricing.driver_fare_cents) + " from " + name(o.driver_label || o.driver)),
+      h("span", { class: "small muted" }, "expires " + when(o.expires_at))),
+    h("div", { class: "row" }, reason, h("button", { type: "button", class: "btn", onclick: decide("APPROVE") }, "Approve"),
+      h("button", { type: "button", class: "btn ghost", onclick: decide("REJECT") }, "Reject")));
+}
+
+async function renderPeople() {
+  const p = await api("/admin/people");
+  const pay = can("payments.read");
+  return [h("h1", {}, "Riders and drivers"),
+    h("h2", {}, "Drivers"),
+    p.drivers.length ? h("table", { "data-drivers": p.drivers.length },
+      h("tr", {}, h("th", {}, "Driver"), h("th", {}, "Online"), h("th", {}, "Can drive"), h("th", {}, "Trips"), h("th", {}, "Gets paid"),
+        pay ? h("th", {}, "Earned") : null, pay ? h("th", {}, "Owes the co-op") : null),
+      p.drivers.map(d => h("tr", {}, h("td", {}, h("b", {}, name(d.id))), h("td", {}, d.available ? chip("Online", "ok") : chip("Offline")),
+        h("td", {}, d.eligible ? chip("Yes", "ok") : chip(d.issues.join(", ").replace(/_/g, " ").toLowerCase() || "No", "bad")),
+        h("td", {}, d.completed + (d.active ? " · " + d.active + " live" : "")),
+        h("td", {}, { IN_APP: "In the app", DIRECT: "Directly", EITHER: "Either" }[d.collect] || d.collect),
+        pay ? h("td", {}, money(d.payout_cents)) : null, pay ? h("td", {}, money(d.owed_to_coop_cents)) : null)))
+      : h("div", { class: "empty" }, "No drivers yet."),
+    h("h2", { style: "margin-top:20px" }, "Riders"),
+    p.riders.length ? h("table", {}, h("tr", {}, h("th", {}, "Rider"), h("th", {}, "Rides"), h("th", {}, "Completed"), h("th", {}, "Cancelled or no driver"), h("th", {}, "Active")),
+      p.riders.map(r => h("tr", {}, h("td", {}, h("b", {}, name(r.id))), h("td", {}, r.rides), h("td", {}, r.completed), h("td", {}, r.cancelled), h("td", {}, r.active))))
+      : h("div", { class: "empty" }, "No riders have booked yet.")];
+}
+
+async function renderMoney(o) {
+  const p = await api("/admin/people");
+  return [h("h1", {}, "Money"),
+    h("p", { class: "muted" }, "No commission. In-app payments keep 5% for card costs. Direct-pay drivers keep the fare and owe the co-op the trip insurance and airport fees, added to their subscription bill. Test money only."),
+    o && o.money ? moneyTiles(o.money) : null,
+    h("h2", { style: "margin-top:20px" }, "By driver"),
+    h("table", {}, h("tr", {}, h("th", {}, "Driver"), h("th", {}, "Gets paid"), h("th", {}, "Trips"), h("th", {}, "Earned"), h("th", {}, "Owes the co-op")),
+      p.drivers.map(d => h("tr", {}, h("td", {}, name(d.id)), h("td", {}, { IN_APP: "In the app", DIRECT: "Directly", EITHER: "Either" }[d.collect]),
+        h("td", {}, d.completed), h("td", {}, money(d.payout_cents)), h("td", {}, money(d.owed_to_coop_cents))))),
+    h("p", { class: "small muted" }, "Finance decisions and the journal for signed-in mode are still in the older operations console at /.")];
+}
+
+async function renderTeam() {
+  const staff = await api("/admin/staff");
+  const manage = can("staff.manage");
+  const roles = state.me.roles;
+  return [h("h1", {}, "Team and roles"),
+    h("p", { class: "muted" }, manage ? "Change what each person can do. Every change needs a reason and goes in the audit log."
+      : "Who is on the team. A co-op admin changes roles."),
+    h("table", { "data-team": staff.length },
+      h("tr", {}, h("th", {}, "Person"), h("th", {}, "Role"), h("th", {}, "Last change"), manage ? h("th", {}, "Change role") : null),
+      staff.map(s => {
+        const pick = h("select", { class: "in", "aria-label": "New role for " + name(s.id) },
+          roles.filter(r => r.role !== "LEAD").map(r => h("option", { value: r.role, selected: r.role === s.staff_role ? "" : null }, r.title)));
+        const reason = h("input", { type: "text", placeholder: "Reason", "aria-label": "Reason for " + name(s.id), style: "width:160px" });
+        const editable = manage && s.id !== state.me.id && s.staff_role !== "LEAD";
+        return h("tr", { "data-member": s.id },
+          h("td", {}, h("b", {}, name(s.id)), s.id === state.me.id ? h("div", { class: "small muted" }, "you") : null),
+          h("td", {}, s.title),
+          h("td", { class: "small" }, s.updated_by ? name(s.updated_by) + " · " + when(s.updated_at) : "—", s.reason ? h("div", { class: "muted" }, "“" + s.reason + "”") : null),
+          manage ? h("td", {}, editable ? h("div", { class: "filters" }, pick, reason,
+            h("button", { type: "button", class: "btn", onclick: act(() => api("/admin/staff/" + s.id,
+              { request_id: key(), role: pick.value, reason: reason.value, expected_version: s.version }), "Role changed for " + name(s.id) + ".") }, "Save"))
+            : h("span", { class: "small muted" }, s.id === state.me.id ? "Another admin changes yours" : "Set at setup")) : null);
+      })),
+    h("h2", { style: "margin-top:24px" }, "What each role can do"),
+    h("table", {}, h("tr", {}, h("th", {}, "Role"), h("th", {}, "For"), h("th", {}, "Can")),
+      roles.map(r => h("tr", {}, h("td", {}, h("b", {}, r.title)), h("td", { class: "small" }, r.about),
+        h("td", {}, h("div", { class: "caps" }, r.capabilities.map(c => chip(CAPS[c] || c))))))),
+    h("p", { class: "small muted" }, "Anything a role isn't given is refused. Roles follow Namma Yatri's dashboard model: a role bundles permissions and each screen asks for one.")];
+}
+
+async function renderAudit() {
+  const rows = await api("/admin/audit");
+  return [h("h1", {}, "Audit log"),
+    h("p", { class: "muted" }, "Every change the team makes. The auditor reads it; nobody can edit it."),
+    rows.length ? h("table", { "data-audit": rows.length }, h("tr", {}, h("th", {}, "When"), h("th", {}, "Who"), h("th", {}, "What"), h("th", {}, "Details")),
+      rows.map(e => h("tr", {}, h("td", { class: "small" }, when(e.at)), h("td", {}, name(e.actor), h("div", { class: "small muted" }, e.actor_role.toLowerCase())),
+        h("td", {}, e.action.replace(/[.-]/g, " ")),
+        h("td", { class: "small" }, e.target ? (e.target.length > 20 ? short(e.target) : name(e.target)) : "", e.before || e.after ? " · " + (e.before || "—") + " → " + (e.after || "—") : "",
+          e.reason ? h("div", { class: "muted" }, e.reason) : null))))
+      : h("div", { class: "empty" }, "No changes yet.")];
+}
+
+// ---------- Signed-in mode ----------
+function renderSignIn() {
+  document.getElementById("shell").hidden = true;
+  const user = h("input", { type: "text", id: "username", autocomplete: "username", "aria-label": "Username" });
+  const pass = h("input", { type: "password", id: "password", autocomplete: "current-password", "aria-label": "Password" });
+  const go = async e => {
+    e.preventDefault();
+    try {
+      const s = await api("/auth/login", { username: user.value, password: pass.value });
+      if (s.account.role !== "reviewer") throw new Error("This console is for the co-op team. Use the app at /app.");
+      state.token = s.token;
+      try { sessionStorage.setItem("rg.staff.token", s.token); } catch (err) { /* private mode */ }
+      render();
+    } catch (err) { toast(err.message); }
+  };
+  document.getElementById("signin").replaceChildren(h("form", { class: "card stack signin", onsubmit: go },
+    h("h1", {}, "Admin console"), h("p", { class: "muted" }, "Sign in with a team (reviewer) test account."),
+    h("label", { class: "stack", style: "gap:4px" }, "Username", user), h("label", { class: "stack", style: "gap:4px" }, "Password", pass),
+    h("button", { type: "submit", class: "btn dark" }, "Sign in")));
+}
+function signOut() {
+  if (state.token) api("/auth/logout", {}).catch(() => {});
+  state.token = null;
+  try { sessionStorage.removeItem("rg.staff.token"); } catch (e) { /* ignore */ }
+  render();
+}
+
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+render();
+</script>
+</body>
+</html>

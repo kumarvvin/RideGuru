@@ -156,6 +156,29 @@ and invitations keep working. **Pick a test place instead** opens the earlier fo
 This is the first feature that stores real places. Before anyone other than you tests it, RideGuru
 needs a written rule on who can see addresses and how long they're kept.
 
+## Admin console for the co-op team
+
+Open **http://127.0.0.1:8081/admin**. In the quick demo, pick a team member at the bottom left;
+in signed-in mode (port 8082) sign in with a reviewer test account (those are operations leads).
+
+| Role | For | Can |
+| --- | --- | --- |
+| Operations lead | Setting up the co-op | Everything, including the older console at `/` |
+| Co-op admin | Who is on the team | Read everything, change team roles, read the audit log |
+| Support agent | Answering riders and drivers | Look up rides, people, payments and safety reports |
+| Safety reviewer | Safety reports | Read and close safety reports |
+| Dispatch and operations | Keeping rides moving | Run dispatch, review low offers, replace drivers |
+| Treasurer | Money | In-app payments, card fees, what drivers owe the co-op |
+| Auditor | Elected by members | Read everything, including the audit log; change nothing |
+
+Sections: **Overview** (rides by status, drivers online, open safety reports, money, and a "needs
+attention" list), **Rides** (search and filter; open a ride for its timeline and payment),
+**Safety**, **Dispatch**, **Riders and drivers**, **Money**, **Team and roles** and **Audit log**.
+Each role sees only its sections, and the server refuses anything the role isn't given. An admin
+changes someone's role with a reason; nobody can change their own role. Every team action goes
+in the audit log with who, what, before, after and why. The model follows Namma Yatri's provider
+dashboard: roles bundle permissions and every screen asks for one.
+
 ## Paying the driver directly or in the app (quick demo)
 
 Some drivers can't take card payments. Each driver chooses on **Today → How you get paid**:

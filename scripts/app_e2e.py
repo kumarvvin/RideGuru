@@ -1625,7 +1625,81 @@ def mobile_pay_options(browser, log):
         log("phone: bookings-only driver collected cash at drop-off; the rider saw the confirmation")
 
 
+def admin_console(browser, log):
+    """Co-op team console: each role sees its own sections, safety closes a report, an admin changes a role, the auditor reads the log."""
+    with server(pilot=False) as base:
+        pickup = datetime.now(timezone.utc) + timedelta(hours=3)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "adm-itin-001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/safety-report", {"request_id": "adm-case-001", "category": "OTHER"})
+        context = browser.new_context(viewport={"width": 1280, "height": 860})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(base + "/admin")
+        page.wait_for_selector("#staff-pick")
+
+        def be(staff):
+            page.select_option("#staff-pick", staff)
+            time.sleep(1.2)
+
+        def section(name):
+            page.click(f'nav button[data-section="{name}"]')
+            time.sleep(1.0)
+
+        def nav():
+            return [b.get_attribute("data-section") for b in page.locator("nav button").all()]
+
+        def toast():
+            box = page.locator("#toast")
+            return box.inner_text() if box.is_visible() else ""
+
+        be("staff-support")
+        check("Support agent" in page.inner_text("aside") and "audit" not in nav() and "rides" in nav(), f"support sections: {nav()}")
+        check(page.locator("[data-attention]").count() == 1 and "Safety report" in page.inner_text("main"), "the overview flags the safety report")
+        section("rides")
+        page.click(f'tr[data-ride="{ride["id"]}"]')
+        time.sleep(1.0)
+        detail = page.locator(f'[data-ride-detail="{ride["id"]}"]')
+        check(detail.count() == 1 and "Rider A" in detail.inner_text() and "Katy" in detail.inner_text(), "support opens the ride")
+        page.keyboard.press("Escape")
+        section("safety")
+        check(page.get_by_role("button", name="Start review").count() == 0, "support can read reports but not decide")
+
+        be("staff-safety")
+        section("safety")
+        page.get_by_role("button", name="Start review").click()
+        time.sleep(1.2)
+        check("being reviewed" in toast(), toast())
+        page.get_by_role("button", name="Close report").click()
+        time.sleep(1.2)
+        check("No open safety reports" in page.inner_text("main"), "the report is closed")
+
+        be("staff-admin")
+        section("team")
+        row = page.locator('tr[data-member="staff-support"]')
+        row.locator("select").select_option("TREASURER")
+        row.locator("input").fill("Month-end cover")
+        row.get_by_role("button", name="Save").click()
+        time.sleep(1.2)
+        check("Role changed" in toast() and "Treasurer" in page.locator('tr[data-member="staff-support"]').inner_text(), toast())
+
+        be("staff-auditor")
+        check("team" in nav() and "audit" in nav(), f"auditor sections: {nav()}")
+        section("audit")
+        text = page.inner_text("main")
+        check(page.locator("[data-audit]").get_attribute("data-audit") == "3" and "Month-end cover" in text and "SUPPORT → TREASURER" in text,
+              "the auditor sees every change: " + str(page.locator("[data-audit]").get_attribute("data-audit")) + " " + text.replace("\n", " / ")[:700])
+        section("team")
+        check(page.get_by_role("button", name="Save").count() == 0, "the auditor can't change roles")
+        check(not errors, errors)
+        context.close()
+        log("support read a ride, safety closed the report, an admin changed a role, the auditor saw all 3 changes")
+
+
 JOURNEYS = {
+    "admin_console": admin_console,
     "mobile_pay_options": mobile_pay_options,
     "pay_options": pay_options,
     "mobile_where_to": mobile_where_to,
