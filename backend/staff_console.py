@@ -86,6 +86,13 @@ def label(path):
 class StaffConsole:
     """Mixed into CommunityMarket. Needs _requests, _cases, _events, _profiles, _availability."""
 
+    def _audit_for(self, subjects):
+        """Audit events about these subjects: stored ones (SQLite) plus this request's."""
+        query = getattr(self, "_audit_query", None)
+        stored = query(sorted(subjects)) if query else []
+        seen = {e["event_id"] for e in stored}
+        return stored + [e for e in self._events if e.get("subject") in subjects and e["event_id"] not in seen]
+
     STAFF_DEFAULTS = DEMO_STAFF
 
     # ---- roles and permissions ----
@@ -251,7 +258,7 @@ class StaffConsole:
         view["rider"] = r["passenger"]
         cases = [c for c in self._cases.values() if c["ride_id"] == rid]
         subjects = {rid} | {c["id"] for c in cases} | {o["id"] for o in self._offers.values() if o.get("request") == rid}
-        timeline = [e for e in self._events if e.get("subject") in subjects]
+        timeline = self._audit_for(subjects)
         out = {"ride": view, "row": self._ride_row(r), "timeline": deepcopy(timeline[-100:]),
                "offers": sum(1 for o in self._offers.values() if o.get("request") == rid)}
         if "cases.read" in caps:

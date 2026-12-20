@@ -3,12 +3,21 @@
 
 One writer transaction covers authorization, schedule checks, mutation, audit and
 outbox. Atomicity also holds between independent local server processes.
+
+Speed: the market stays in memory between requests. A generation counter in the
+database says whether another process (or a direct load/save) changed anything;
+only then is everything reloaded. Saving compares each entity with a snapshot of
+what is stored and writes only those that changed. Any failure drops the cache,
+so the next request starts again from what is committed.
+RIDEGURU_STORE_VERIFY=1 also does a full comparison after every save (tests).
 """
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 import json
+import os
 import sqlite3
+import threading
 
 from .community_market import CommunityMarket
 from .pilot_market import PilotMarket, PILOT_MAPS
@@ -31,6 +40,17 @@ def encode(value):
 def _unsupported(value):
     raise TypeError(f"Unsupported storage value: {type(value).__name__}")
 
+VERIFY = os.environ.get("RIDEGURU_STORE_VERIFY") == "1"
+
+
+class _Cache:
+    """The live market, what the database holds for it, and the generation it matches."""
+
+    def __init__(self, m, rows, snapshot, generation):
+        self.m, self.rows, self.snapshot, self.generation = m, rows, snapshot, generation
+        self.next_position = max((row[4] for row in rows.values()), default=-1) + 1
+
+
 def decoded(bucket, payload):
     value = json.loads(payload)
     if bucket in ("_invites", "_offers"):
@@ -47,6 +67,8 @@ class SQLiteMarket:
         self.maps=MAPS+(PILOT_MAPS if mode=="pilot" else ())
         self.factory=PilotMarket if mode=="pilot" else CommunityMarket
         self.location_buffer=LocationBuffer(allow_device_gps) if mode=="pilot" else None
+        self._cache = None
+        self._lock = threading.Lock()
         self.path = Path(path).resolve()
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.clock = clock
@@ -87,6 +109,10 @@ class SQLiteMarket:
                 db.execute(f"PRAGMA user_version={target_version}")
             else:
                 itineraries.verify_catalog(db)
+            db.execute("""CREATE TABLE IF NOT EXISTS store_generation(
+                          id INTEGER PRIMARY KEY CHECK(id=1), n INTEGER NOT NULL)""")
+            db.execute("INSERT OR IGNORE INTO store_generation VALUES(1,0)")
+            db.execute("CREATE INDEX IF NOT EXISTS audit_subject ON audit(json_extract(payload,'$.subject'))")
         if self.path.is_file():
             self.path.chmod(0o600)
 
@@ -105,7 +131,7 @@ class SQLiteMarket:
         finally:
             db.close()
 
-    def load(self, db):
+    def load(self, db, events=True):
         m = self.factory(self.clock)
         if self.mode=="pilot":m.location_buffer=self.location_buffer
         for bucket in self.maps:
@@ -118,29 +144,38 @@ class SQLiteMarket:
             getattr(m, bucket)[k] = decoded(bucket, payload)
             old[(bucket,key)] = (payload,owner,ride_id,status,position)
         itineraries.load(db,m)
-        m._events = [json.loads(row[0]) for row in db.execute("SELECT payload FROM audit ORDER BY seq")]
+        m._events = [json.loads(row[0]) for row in db.execute("SELECT payload FROM audit ORDER BY seq")] if events else []
         return m, old, len(m._events)
 
-    def save(self, db, m, old, event_count):
+    @staticmethod
+    def _row(m, bucket, key, value):
+        """(payload, owner, ride_id, status) as stored for one entity."""
+        owner = ride_id = status = None
+        if bucket in ("_requests","_invites","_offers"):
+            owner = value.get("passenger") or value.get("driver")
+            ride_id = value.get("request") or value.get("id")
+            status = value.get("status") or ("ACTIVE" if value["active"] else "CLOSED")
+        if bucket in ("_feedback","_support_cases"):
+            owner=value.get("author") or value.get("reporter")
+            ride_id=value["ride_id"];status=value.get("status")
+        if bucket=="_inbox":
+            owner=value["recipient"];ride_id=value.get("ride_id");status=value["kind"]
+        if bucket=="_flight_plans":
+            ride_id=key;owner=m._requests[key]["passenger"]
+        if bucket=="_return_watches":
+            owner=key;status="ENABLED" if value["enabled"] else "STOPPED"
+        return (encode(value),owner,ride_id,status)
+
+    def _full_rows(self, m):
         current = {}
         for bucket in self.maps:
             for index,(key,value) in enumerate(getattr(m,bucket).items()):
                 k = encode(key) if bucket in TUPLE_KEYS else key
-                owner = ride_id = status = None
-                if bucket in ("_requests","_invites","_offers"):
-                    owner = value.get("passenger") or value.get("driver")
-                    ride_id = value.get("request") or value.get("id")
-                    status = value.get("status") or ("ACTIVE" if value["active"] else "CLOSED")
-                if bucket in ("_feedback","_support_cases"):
-                    owner=value.get("author") or value.get("reporter")
-                    ride_id=value["ride_id"];status=value.get("status")
-                if bucket=="_inbox":
-                    owner=value["recipient"];ride_id=value.get("ride_id");status=value["kind"]
-                if bucket=="_flight_plans":
-                    ride_id=key;owner=m._requests[key]["passenger"]
-                if bucket=="_return_watches":
-                    owner=key;status="ENABLED" if value["enabled"] else "STOPPED"
-                current[(bucket,k)] = (encode(value),owner,ride_id,status,index)
+                current[(bucket,k)] = (*self._row(m,bucket,key,value),index)
+        return current
+
+    def save(self, db, m, old, event_count):
+        current = self._full_rows(m)
         for bucket,key in old.keys() - current.keys():
             db.execute("DELETE FROM entities WHERE bucket=? AND entity_key=?", (bucket,key))
         for (bucket,key),row in current.items():
@@ -150,10 +185,81 @@ class SQLiteMarket:
                     payload=excluded.payload,owner=excluded.owner,ride_id=excluded.ride_id,
                     status=excluded.status,position=excluded.position""", (bucket,key,*row))
         itineraries.save(db,m)
-        for event in m._events[event_count:]:
+        self._insert_events(db, m._events[event_count:])
+        self._bump(db)
+
+    def _insert_events(self, db, events):
+        for event in events:
             db.execute("INSERT INTO audit(event_id,payload) VALUES(?,?)", (event["event_id"],encode(event)))
             db.execute("INSERT INTO outbox(event_id,kind,created_at) VALUES(?,?,?)",
                        (event["event_id"],event["type"],event["at"]))
+
+    def _bump(self, db):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='store_generation'").fetchone():
+            db.execute("UPDATE store_generation SET n=n+1 WHERE id=1")
+        self._cache = None
+
+    def _generation(self, db):
+        return db.execute("SELECT n FROM store_generation WHERE id=1").fetchone()[0]
+
+    def _current(self, db):
+        """The cached market if the database hasn't changed since, otherwise a fresh load."""
+        generation = self._generation(db)
+        if self._cache is None or self._cache.generation != generation:
+            m, rows, _ = self.load(db, events=False)
+            snapshot = {bucket: {} for bucket in self.maps}
+            for (bucket, key), row in rows.items():
+                k = tuple(json.loads(key)) if bucket in TUPLE_KEYS else key
+                snapshot[bucket][k] = decoded(bucket, row[0])
+            m._persisted_itineraries = set(m._itineraries)
+            self._cache = _Cache(m, rows, snapshot, generation)
+        return self._cache
+
+    def _save_changes(self, db, c):
+        """Write only entities that differ from the snapshot of what is stored."""
+        m, wrote = c.m, False
+        for bucket in self.maps:
+            live, snap = getattr(m, bucket), c.snapshot.setdefault(bucket, {})
+            for key, value in live.items():
+                if key in snap and snap[key] == value:
+                    continue
+                k = encode(key) if bucket in TUPLE_KEYS else key
+                row = self._row(m, bucket, key, value)
+                old = c.rows.get((bucket, k))
+                if old is None or old[:4] != row:
+                    position = old[4] if old else c.next_position
+                    if old is None:
+                        c.next_position += 1
+                    db.execute("""INSERT INTO entities(bucket,entity_key,payload,owner,ride_id,status,position)
+                        VALUES(?,?,?,?,?,?,?) ON CONFLICT(bucket,entity_key) DO UPDATE SET
+                        payload=excluded.payload,owner=excluded.owner,ride_id=excluded.ride_id,
+                        status=excluded.status,position=excluded.position""", (bucket, k, *row, position))
+                    c.rows[(bucket, k)] = (*row, position)
+                    wrote = True
+                snap[key] = decoded(bucket, row[0])
+            for key in [key for key in snap if key not in live]:
+                k = encode(key) if bucket in TUPLE_KEYS else key
+                db.execute("DELETE FROM entities WHERE bucket=? AND entity_key=?", (bucket, k))
+                c.rows.pop((bucket, k), None)
+                del snap[key]
+                wrote = True
+        if m._itineraries.keys() - m._persisted_itineraries:
+            itineraries.save(db, m)
+            m._persisted_itineraries = set(m._itineraries)
+            wrote = True
+        if m._events:
+            self._insert_events(db, m._events)
+            m._events = []
+            wrote = True
+        if VERIFY:
+            full = {key: row[:4] for key, row in self._full_rows(m).items()}
+            stored = {key: row[:4] for key, row in c.rows.items()}
+            if full != stored:
+                missed = sorted(str(k) for k in full.keys() ^ stored.keys() | {k for k in full.keys() & stored.keys() if full[k] != stored[k]})
+                raise AssertionError(f"Store snapshot missed changes: {missed[:5]}")
+        if wrote:
+            db.execute("UPDATE store_generation SET n=n+1 WHERE id=1")
+            c.generation += 1
 
     def drain(self, db):
         """Local mock sink only; no network, customer message or payment."""
@@ -167,19 +273,36 @@ class SQLiteMarket:
 
     def _execute(self,path,operation):
         tracking=self.location_buffer.transaction() if self.location_buffer else nullcontext()
-        with tracking, self.transaction() as db:
-            m,old,count=self.load(db)
-            status,result=operation(m)
-            if self.mode=="pilot" and status<400 and path!="/health":m.reconcile_notices()
-            self.save(db,m,old,count)
-            if path=="/health":result["persistence"]="sqlite"
-            if status<400 and path in ("/ops-status","/dispatch-cycle"):
-                if path=="/dispatch-cycle":result["local_deliveries"]=self.drain(db)
-                result["outbox_pending"]=db.execute("SELECT count(*) FROM outbox WHERE delivered_at IS NULL").fetchone()[0]
-                result["outbox_delivered"]=db.execute("SELECT count(*) FROM local_sink").fetchone()[0]
-                result["audit_events"]=db.execute("SELECT count(*) FROM audit").fetchone()[0]
-                result["persistence"]="sqlite"
-            return status,result
+        committed=False
+        try:
+            with self._lock, tracking, self.transaction() as db:
+                c=self._current(db)
+                m=c.m
+                m._audit_query=lambda subjects,db=db:[json.loads(p) for (p,) in db.execute(
+                    "SELECT payload FROM audit WHERE json_extract(payload,'$.subject') IN (%s) ORDER BY seq"
+                    % ",".join("?"*len(subjects)),list(subjects))] if subjects else []
+                try:
+                    status,result=operation(m)
+                    if self.mode=="pilot" and status<400 and path!="/health":m.reconcile_notices()
+                    self._save_changes(db,c)
+                finally:
+                    m._audit_query=None
+                out=self._tail(db,path,status,result)
+            committed=True
+            return out
+        finally:
+            if not committed:
+                self._cache=None
+
+    def _tail(self,db,path,status,result):
+        if path=="/health":result["persistence"]="sqlite"
+        if status<400 and path in ("/ops-status","/dispatch-cycle"):
+            if path=="/dispatch-cycle":result["local_deliveries"]=self.drain(db)
+            result["outbox_pending"]=db.execute("SELECT count(*) FROM outbox WHERE delivered_at IS NULL").fetchone()[0]
+            result["outbox_delivered"]=db.execute("SELECT count(*) FROM local_sink").fetchone()[0]
+            result["audit_events"]=db.execute("SELECT count(*) FROM audit").fetchone()[0]
+            result["persistence"]="sqlite"
+        return status,result
 
     def dispatch(self, method, path, actor, body):
         if self.mode!="demo":raise Problem(403,"Pilot requires authenticated sessions")

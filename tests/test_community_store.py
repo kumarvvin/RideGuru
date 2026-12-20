@@ -92,11 +92,12 @@ class DurableMarketTests(unittest.TestCase):
         self.assertEqual(len(self.call("rider-a","GET","/requests")),1)
 
     def test_rollback_after_all_writes_and_outbox_insert(self):
-        save=self.market.save
+        # Requests save through _save_changes (only what changed); fail right after it writes.
+        save=self.market._save_changes
         def crash(*args):
             save(*args)
             raise RuntimeError("injected failure")
-        with patch.object(self.market,"save",side_effect=crash):
+        with patch.object(self.market,"_save_changes",side_effect=crash):
             with self.assertRaises(RuntimeError):self.create()
         self.market=self.reopen()
         self.assertEqual(self.call("rider-a","GET","/requests"),[])
