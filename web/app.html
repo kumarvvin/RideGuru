@@ -184,7 +184,7 @@ p { margin: 0; line-height: 1.45; }
 .pin-in { width: 100%; min-height: 56px; border: 2px solid var(--ink); border-radius: 12px; text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 8px; }
 nav.tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   max-width: 480px; margin: 0 auto;
   padding-bottom: env(safe-area-inset-bottom);
   background: #fff; border-top: 1px solid var(--line);
@@ -3436,7 +3436,7 @@ function renderAccount() {
     h("p", { class: "muted small" }, "RideGuru test version. Rides, drivers and payments are simulated."));
 }
 
-let rendering = false;
+let rendering = false, renderAgain = false;
 async function render() {
   document.getElementById("who").textContent = tr(myName());
   if (PILOT && !state.session) return renderSignIn();
@@ -3451,8 +3451,10 @@ async function render() {
   }, label)));
   if (state.tab === "book") return renderBook();
   if (state.tab === "account") return renderAccount();
-  if (rendering) return;
+  // A tap during a slow redraw is not lost: redraw again once this one ends.
+  if (rendering) { renderAgain = true; return; }
   rendering = true;
+  renderAgain = false;
   const tab = state.tab;
   const actor = me();
   try {
@@ -3486,6 +3488,7 @@ async function render() {
       h("button", { type: "button", class: "btn ghost", onclick: render }, "Try again"));
   } finally {
     rendering = false;
+    if (renderAgain) { renderAgain = false; render(); }
   }
 }
 
