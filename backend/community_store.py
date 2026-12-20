@@ -50,8 +50,11 @@ VERIFY = os.environ.get("RIDEGURU_STORE_VERIFY") == "1"
 ARCHIVE_AFTER = timedelta(hours=int(os.environ.get("RIDEGURU_ARCHIVE_AFTER_HOURS", "48")))
 ARCHIVE_EVERY = timedelta(minutes=10)
 # A read may skip the market's maintenance pass (expiry, re-checking invitations, recovery) when
-# the last full pass changed nothing and ran less than this long ago. Writes and the tick always run it.
-QUIET_FOR = timedelta(seconds=3)
+# the last full pass changed nothing and ran less than this long ago. Off (0): a skipped pass can
+# leave a rider or driver holding a ride version that the next pass changes (e.g. at pickup time),
+# and their next tap is refused as "Ride changed". Reduce read volume instead (one "anything new?"
+# check) and keep maintenance cheap (dispatch invites a batch of drivers, not all of them).
+QUIET_FOR = timedelta(0)
 # Buckets whose entries belong to rides. Anything else that mentions a ride keeps it live.
 PER_RIDE = ("_invites", "_offers", "_action_keys", "_released", "_original_requests", "_request_keys",
             "_bid_keys", "_dispatch_state", "_journeys", "_messages", "_share_links", "_proposals",
