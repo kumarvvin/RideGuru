@@ -41,12 +41,18 @@ def corridor(origin, destination):
 def submit(market, rider, command):
     base = {"request_id","pickup_at","return_at","vehicle","seats","bags"}
     by_id, by_point = base|{"origin_id","destination_id"}, base|{"origin","destination"}
-    keys = set(command) - {"experience","price_mode"} if isinstance(command,dict) else None
+    keys = set(command) - {"experience","price_mode","pay_with"} if isinstance(command,dict) else None
     if keys not in (by_id, by_point):
         raise Problem(400,"Invalid itinerary fields")
     mode = command.get("price_mode","OFFERS")
     if mode not in ("OFFERS","BOOK_NOW"):
         raise Problem(400,"price_mode must be OFFERS or BOOK_NOW")
+    pay_with = command.get("pay_with")
+    if pay_with is not None:
+        if pay_with not in ("IN_APP","DIRECT","EITHER"):
+            raise Problem(400,"pay_with must be IN_APP, DIRECT or EITHER")
+        if not getattr(market, "PAYMENT_CHOICE", True) and pay_with != "IN_APP":
+            raise Problem(409,"Paying the driver directly is in the quick demo for now")
     if mode == "BOOK_NOW" and not getattr(market, "BOOK_NOW_ALLOWED", True):
         raise Problem(409,"Book now is in the quick demo for now; use Get offers")
     key = command["request_id"]
@@ -95,7 +101,7 @@ def submit(market, rider, command):
             raise Problem(400,"Return must follow the modeled arrival, including stops")
         trip = places_geo.corridor(leg_route["pickup"],leg_route["dropoff"]) if leg_route else corridor(start,end)
         payload = dict(options, **trip, pickup_at=stamp, request_id=str(uuid4()))
-        ride = staged.create(rider,payload,route=leg_route,price_mode=mode)
+        ride = staged.create(rider,payload,route=leg_route,price_mode=mode,pay_with=pay_with)
         earliest = dt(stamp)+timedelta(minutes=ride["duration_min"])
         rid = ride["id"]
         rides.append(rid)

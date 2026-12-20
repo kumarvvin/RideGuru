@@ -62,7 +62,7 @@ class EmptyLegs(unittest.TestCase):
         self.assertEqual(len(flash), 1)
         pricing = flash[0]["pricing"]
         self.assertEqual(pricing["driver_fare_cents"], flash_fare(pricing["suggested_fare_cents"], 20))
-        self.assertEqual(pricing["regular_total_cents"], breakdown(pricing["suggested_fare_cents"], "IAH")["total_cents"])
+        self.assertEqual(pricing["regular_total_cents"], breakdown(pricing["suggested_fare_cents"], "IAH", collection="IN_APP")["total_cents"])
         self.assertEqual(flash[0]["driver_label"], "driver-a")
         mine = next(i for i in self.call("driver-a", "/invitations") if i["zone"] == "Katy" and i["direction"] == "FROM_AIRPORT")
         self.assertEqual(mine["my_offer"]["flash_discount_percent"], 20, "the driver sees it as their flash offer")
@@ -156,7 +156,8 @@ class EmptyLegs(unittest.TestCase):
         self.call("driver-a", f"/requests/{rid}/complete", {"expected_version": self.view("rider-b", rid)["version"]})
         done = self.view("rider-b", rid)
         self.assertEqual(done["status"], "COMPLETED")
-        self.assertEqual(done["locked_pricing"]["driver_payout_cents"], o["pricing"]["driver_fare_cents"])
+        self.assertEqual(done["locked_pricing"]["driver_fare_cents"], o["pricing"]["driver_fare_cents"])
+        self.assertEqual(done["locked_pricing"]["driver_payout_cents"], o["pricing"]["driver_payout_cents"])
 
 
 class SavedListings(EmptyLegs):

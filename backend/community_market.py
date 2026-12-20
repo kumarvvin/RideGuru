@@ -24,6 +24,7 @@ from .community_return import plan as return_advisory
 from . import community_journey as journey
 
 POLICY_VERSION = "community-simulation-v1"
+PAYMENT_CHOICE_POLICY = "rideguru-payment-choice-v1"
 # Requirements v5: no platform fee per ride; RideGuru is funded by driver subscriptions.
 OPERATING_FEE = 0
 EXTERNAL_FEES = {None: 0, "IAH": 300, "HOU": 275}  # placeholders, not current airport charges
@@ -90,14 +91,44 @@ def get_enum(value, choices, label):
         raise Problem(400,"Invalid "+label)
     return value
 
-def breakdown(fare, airport, suggested=None):
-    """Driver keeps the whole fare; the rider pays itemized pass-through costs (PRICE-04).
+APP_FEE_PERCENT = 5  # in-app payment: the app keeps 5% of what the rider pays, to cover card costs
+COLLECTIONS = ("IN_APP", "DIRECT")
 
-    Processing is funded exactly under an illustrative 2.9% + 30c per transaction
-    (iterative fixed point, integer rounding). Trip insurance is a sandbox
-    allocation. No commission, platform fee, taxes, tips or tolls in this increment.
+
+def breakdown(fare, airport, suggested=None, collection=None):
+    """What the rider pays and what the driver gets (PRICE-04).
+
+    collection=None is the original model (signed-in mode until its payments
+    support the choice): the driver keeps the whole fare and the rider pays
+    itemized pass-through costs, including card processing funded exactly under
+    an illustrative 2.9% + 30c (iterative fixed point, integer rounding).
+
+    With a payment choice (quick demo), the rider pays the fare plus trip
+    insurance and the airport fee, the same however they pay:
+    - IN_APP: the rider pays through the app; the app keeps APP_FEE_PERCENT of
+      that payment to cover card costs and the driver gets the rest.
+    - DIRECT: the rider pays the driver (cash, Zelle, ...). The driver keeps it
+      all and owes the co-op the pass-through costs (added to their next
+      subscription bill).
     """
     integer(fare, 0, 100_000, "driver_fare_cents")
+    if collection is not None:
+        if collection not in COLLECTIONS:
+            raise Problem(400, "collection must be IN_APP or DIRECT")
+        passthrough = EXTERNAL_FEES[airport] + OPERATING_FEE + fair_fares.TRIP_INSURANCE_CENTS
+        total = fare + passthrough
+        fee = (total * APP_FEE_PERCENT + 99) // 100 if collection == "IN_APP" else 0
+        out = {"driver_fare_cents":fare, "driver_payout_cents":fare-fee,
+               "commission_cents":0, "operating_fee_cents":OPERATING_FEE,
+               "insurance_cents":fair_fares.TRIP_INSURANCE_CENTS,
+               "external_fee_cents":EXTERNAL_FEES[airport],
+               "estimated_processing_cents":0, "app_fee_cents":fee, "app_fee_percent":APP_FEE_PERCENT if fee else 0,
+               "collection":collection, "owed_to_coop_cents":passthrough if collection == "DIRECT" else 0,
+               "tax_cents":0, "total_cents":total, "policy_version":PAYMENT_CHOICE_POLICY,
+               "fare_policy_version":fair_fares.POLICY_VERSION, "synthetic":True}
+        if suggested is not None:
+            out.update(suggested_fare_cents=suggested, driver_raise_cents=fare-suggested)
+        return out
     base = fare + EXTERNAL_FEES[airport] + OPERATING_FEE + fair_fares.TRIP_INSURANCE_CENTS
     processing = 0
     # 2.9% is an illustrative processor rate. Round up conservatively.
@@ -125,9 +156,10 @@ from .trip_share import TripShare  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
+from .payment_choice import PaymentChoice  # noqa: E402
 
 
-class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -137,6 +169,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
         self._share_links={}
         self._share_groups={}
         self._empty_legs={}
+        self._pay_settings={}
         self._trip_points={}
         self._invites={}
         self._offers={}
@@ -185,6 +218,8 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
         return rides
 
     def _available(self, driver, ride):
+        if not self._collection_ok(driver, ride):
+            return False  # this driver only takes the other way of paying
         consent=self._availability.get(driver,{})
         if not consent.get("available") or dt(consent["until"])<=self.clock() or dt(consent["until"])<dt(ride["pickup_at"])+timedelta(minutes=ride["duration_min"]):
             return False
@@ -247,7 +282,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
                                   "next_retry_at":(now+timedelta(minutes=10)).isoformat()}
         # A reviewed anomalous fare is approved for its original driver only.
         # A replacement needs a separate review flow; fail closed in this slice.
-        if ride["status"]=="RECOVERY_PENDING" and ride["locked_pricing"]["driver_payout_cents"]<REVIEW_UNDER:
+        if ride["status"]=="RECOVERY_PENDING" and ride["locked_pricing"]["driver_fare_cents"]<REVIEW_UNDER:
             return
         # Real dispatch must use indexed, consented availability and location scope.
         # Synthetic drivers are Houston-local and available unless schedule conflicts.
@@ -363,7 +398,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
-    def create(self, passenger, body, route=None, price_mode="OFFERS"):
+    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None):
         """route (from itineraries, never from the client body): exact points and their estimate."""
         destination = None
         if isinstance(body, dict) and body.get("direction") == "CITY":
@@ -389,6 +424,8 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
             details.update(pickup_point=dict(route["pickup"]), dropoff_point=dict(route["dropoff"]))
         if price_mode == "BOOK_NOW":
             details["price_mode"] = "BOOK_NOW"
+        if pay_with is not None:
+            details["pay_with"] = pay_with
         requested=dict(airport=airport,zone=zone,direction=direction,pickup_at=pickup.isoformat(),
                        distance_miles10=miles+details.get("stop_extra_miles10",0),
                        duration_min=minutes+details.get("stop_extra_minutes",0),**deepcopy(details))
@@ -457,7 +494,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
             for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
                 if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":
-                item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_payout_cents"]
+                item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_fare_cents"]
                 item["expected_version"]=r["version"]
             else:
                 suggested=fair_fares.suggested_fare(r)
@@ -465,6 +502,9 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
                             fare_steps_cents=fair_fares.raise_steps(suggested))
                 if r.get("book_now_fare_cents") is not None:
                     item["book_now_fare_cents"]=r["book_now_fare_cents"]
+            collection=(r.get("locked_pricing") or {}).get("collection") or self._collection_for(driver,r)
+            if collection:
+                item["collection"]=collection
             # This driver's own latest offer, so a reload shows it (#40). Never other drivers' offers.
             mine=[o for o in self._offers.values() if o["invitation"]==iid and o["driver"]==driver]
             if mine:
@@ -502,7 +542,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
         oid=new_id()
         offer={"id":oid,"request":r["id"],"driver":driver,"invitation":iid,
                "status":"REVIEW_REQUIRED" if fare<REVIEW_UNDER else "OFFERED",
-               "pricing":{**breakdown(fare,r["airport"],suggested),"rate_card_version":rate_cards.for_ride(r)["version"]},"expires_at":i["expires_at"]}
+               "pricing":{**breakdown(fare,r["airport"],suggested,self._collection_for(driver,r)),"rate_card_version":rate_cards.for_ride(r)["version"]},"expires_at":i["expires_at"]}
         self._offers[oid]=offer
         self._bid_keys[(driver,key)]=oid
         self._event("OFFER_CREATED",oid,driver)
@@ -535,8 +575,11 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
 
     def _offer_view(self,o):
         # Driver ID in sandbox is a pseudonymous label; no other offers disclosed to drivers.
-        return deepcopy({"offer_id":o["id"],"driver_label":o["driver"],"status":o["status"],
-                         "pricing":o["pricing"],"expires_at":o["expires_at"].isoformat()})
+        view={"offer_id":o["id"],"driver_label":o["driver"],"status":o["status"],
+              "pricing":o["pricing"],"expires_at":o["expires_at"].isoformat()}
+        if o["pricing"].get("collection")=="DIRECT":
+            view["direct_methods"]=self.payment_settings(o["driver"])["direct_methods"]
+        return deepcopy(view)
 
     def owner(self,rid,uid):
         r=self._requests.get(rid)
@@ -758,7 +801,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
             self._active_invite(uid,iid)
             if r["status"]!="RECOVERY_PENDING":
                 raise Problem(409,"Not a replacement opportunity")
-            if body["driver_fare_cents"]!=r["locked_pricing"]["driver_payout_cents"] or type(body["driver_fare_cents"]) is not int:
+            if body["driver_fare_cents"]!=r["locked_pricing"]["driver_fare_cents"] or type(body["driver_fare_cents"]) is not int:
                 raise Problem(409,"Replacement must accept the unchanged driver fare")
             r.update(status="ASSIGNED",driver=uid,recovery_status="REPLACED",version=r["version"]+1,
                      confirmed_pickup_at=r["pickup_at"],pickup_change_pending=False)
@@ -1161,6 +1204,10 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
                 return 200,self.return_anchors(uid)
             if path=="/return-plan" and role=="driver" and method=="POST":
                 return 200,self.return_plan(uid,body)
+            if path=="/payment-settings" and role=="driver" and method in ("GET","POST"):
+                return 200,self.payment_settings(uid,body if method=="POST" else None)
+            if path=="/collections" and role=="driver" and method=="GET":
+                return 200,self.collections(uid)
             if path=="/empty-legs" and method=="GET":
                 return 200,self.empty_legs()
             if path=="/empty-legs/mine" and role=="driver" and method=="GET":
@@ -1191,7 +1238,7 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer|collected|request-payment|pay)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -1206,6 +1253,12 @@ class CommunityMarket(Quotes, EmptyLegs, SharedRides, TripContact, TripShare, Pu
                     if method=="POST":return self.share_trip(uid,role,rid,body)
                 if area=="requests" and action=="share-stop" and role=="passenger" and method=="POST":
                     return self.stop_sharing_trip(uid,role,rid,body)
+                if area=="requests" and action=="collected" and role=="driver" and method=="POST":
+                    return 200,self.mark_collected(uid,rid,body)
+                if area=="requests" and action=="request-payment" and role=="driver" and method=="POST":
+                    return 200,self.request_payment(uid,rid,body)
+                if area=="requests" and action=="pay" and role=="passenger" and method=="POST":
+                    return 200,self.pay_in_app(uid,rid,body)
                 if area=="requests" and action=="share-ride" and role=="passenger" and method=="POST":
                     return 200,self.opt_in_sharing(uid,rid,body)
                 if area=="requests" and action=="share-answer" and role=="passenger" and method=="POST":

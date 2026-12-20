@@ -532,6 +532,49 @@
         }
       }
     },
+    "/collections": {
+      "get": {
+        "operationId": "getCollections",
+        "summary": "Your money by payment type, and what you owe the co-op from direct-pay rides",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collections"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/empty-legs": {
       "get": {
         "operationId": "getEmptyLegs",
@@ -1369,6 +1412,14 @@
                       "OFFERS",
                       "BOOK_NOW"
                     ]
+                  },
+                  "pay_with": {
+                    "type": "string",
+                    "enum": [
+                      "IN_APP",
+                      "DIRECT",
+                      "EITHER"
+                    ]
                   }
                 },
                 "additionalProperties": false,
@@ -1533,6 +1584,138 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payment-settings": {
+      "get": {
+        "operationId": "getPaymentSettings",
+        "summary": "How you get paid: in the app, directly, or either",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postPaymentSettings",
+        "summary": "Change how you get paid",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "collect": {
+                    "type": "string",
+                    "enum": [
+                      "IN_APP",
+                      "DIRECT",
+                      "EITHER"
+                    ]
+                  },
+                  "direct_methods": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "CASH",
+                        "ZELLE",
+                        "VENMO",
+                        "CASH_APP",
+                        "OTHER"
+                      ]
+                    }
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "collect",
+                  "direct_methods",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSettings"
                 }
               }
             }
@@ -2094,6 +2277,100 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/collected": {
+      "post": {
+        "operationId": "postRequestsByIdCollected",
+        "summary": "Record that the rider paid you directly, at pickup or drop-off",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "CASH",
+                      "ZELLE",
+                      "VENMO",
+                      "CASH_APP",
+                      "OTHER"
+                    ]
+                  },
+                  "moment": {
+                    "type": "string",
+                    "enum": [
+                      "PICKUP",
+                      "DROPOFF"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "method",
+                  "moment"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ride"
                 }
               }
             }
@@ -3213,6 +3490,81 @@
         }
       }
     },
+    "/requests/{id}/pay": {
+      "post": {
+        "operationId": "postRequestsByIdPay",
+        "summary": "Pay for your ride in the app (simulated)",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ride"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests/{id}/pickup": {
       "post": {
         "operationId": "postRequestsByIdPickup",
@@ -3375,6 +3727,81 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/request-payment": {
+      "post": {
+        "operationId": "postRequestsByIdRequestPayment",
+        "summary": "Ask the rider to pay in the app",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ride"
                 }
               }
             }
@@ -4677,6 +5104,24 @@
           "synthetic": {
             "type": "boolean"
           },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "DIRECT"
+            ]
+          },
+          "app_fee_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "app_fee_percent": {
+            "type": "integer"
+          },
+          "owed_to_coop_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
           "suggested_fare_cents": {
             "type": "integer",
             "minimum": 0
@@ -5203,6 +5648,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "driver_payout_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
           "airport": {
             "anyOf": [
               {
@@ -5235,7 +5684,8 @@
           "stops",
           "extra_minutes",
           "driver_total_cents",
-          "solo_fare_cents"
+          "solo_fare_cents",
+          "driver_payout_cents"
         ]
       },
       "FlashListing": {
@@ -6055,6 +6505,51 @@
           "book_now_fare_cents": {
             "type": "integer",
             "minimum": 0
+          },
+          "pay_with": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "DIRECT",
+              "EITHER"
+            ]
+          },
+          "collection_status": {
+            "type": "string",
+            "enum": [
+              "COLLECTED",
+              "REQUESTED",
+              "PAID"
+            ]
+          },
+          "collected_method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "ZELLE",
+              "VENMO",
+              "CASH_APP",
+              "OTHER"
+            ]
+          },
+          "collected_moment": {
+            "type": "string",
+            "enum": [
+              "PICKUP",
+              "DROPOFF"
+            ]
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payment_requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paid_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": true,
@@ -6237,6 +6732,13 @@
           "book_now_fare_cents": {
             "type": "integer",
             "minimum": 0
+          },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "DIRECT"
+            ]
           }
         },
         "additionalProperties": true,
@@ -6271,6 +6773,19 @@
           },
           "pricing": {
             "$ref": "#/components/schemas/Pricing"
+          },
+          "direct_methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CASH",
+                "ZELLE",
+                "VENMO",
+                "CASH_APP",
+                "OTHER"
+              ]
+            }
           }
         },
         "additionalProperties": true,
@@ -6280,6 +6795,95 @@
           "expires_at",
           "driver_label",
           "pricing"
+        ]
+      },
+      "PaymentSettings": {
+        "type": "object",
+        "properties": {
+          "collect": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "DIRECT",
+              "EITHER"
+            ]
+          },
+          "direct_methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CASH",
+                "ZELLE",
+                "VENMO",
+                "CASH_APP",
+                "OTHER"
+              ]
+            }
+          },
+          "version": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "collect",
+          "direct_methods",
+          "version"
+        ]
+      },
+      "Collections": {
+        "type": "object",
+        "properties": {
+          "direct_rides": {
+            "type": "integer"
+          },
+          "collected_directly_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "owed_to_coop_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unconfirmed_direct_rides": {
+            "type": "integer"
+          },
+          "in_app_rides": {
+            "type": "integer"
+          },
+          "in_app_payout_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "app_fees_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unpaid_in_app_rides": {
+            "type": "integer"
+          },
+          "app_fee_percent": {
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "direct_rides",
+          "collected_directly_cents",
+          "owed_to_coop_cents",
+          "unconfirmed_direct_rides",
+          "in_app_rides",
+          "in_app_payout_cents",
+          "app_fees_cents",
+          "unpaid_in_app_rides",
+          "app_fee_percent"
         ]
       },
       "Availability": {

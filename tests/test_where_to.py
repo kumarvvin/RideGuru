@@ -52,7 +52,7 @@ class WhereTo(unittest.TestCase):
         self.assertEqual((q["from_area"], q["to_area"], q["direction"]), ("Katy", "IAH", "TO_AIRPORT"))
         sedan = q["options"][0]
         self.assertEqual(sedan["vehicle"], "SEDAN")
-        self.assertEqual(sedan["book_now_total_cents"], breakdown(sedan["suggested_fare_cents"], "IAH")["total_cents"])
+        self.assertEqual(sedan["book_now_total_cents"], breakdown(sedan["suggested_fare_cents"], "IAH", collection="IN_APP")["total_cents"])
         self.assertGreater(sedan["max_total_cents"], sedan["book_now_total_cents"])
         self.assertEqual(self.call("rider-a", "/requests"), [], "a quote books nothing")
 

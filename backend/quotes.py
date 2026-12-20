@@ -36,8 +36,8 @@ class Quotes:
             seats, bags = len(CAPACITY[vehicle]), max(CAPACITY[vehicle])
             option = {"vehicle": vehicle, "seats": seats, "bags": bags,
                       "suggested_fare_cents": fare,
-                      "suggested_total_cents": breakdown(fare, trip["airport"])["total_cents"],
-                      "max_total_cents": breakdown(fair_fares.max_fare(fare), trip["airport"])["total_cents"]}
+                      "suggested_total_cents": breakdown(fare, trip["airport"], collection=self._display_collection())["total_cents"],
+                      "max_total_cents": breakdown(fair_fares.max_fare(fare), trip["airport"], collection=self._display_collection())["total_cents"]}
             if self.BOOK_NOW_ALLOWED:
                 option["book_now_total_cents"] = option["suggested_total_cents"]
             options.append(option)

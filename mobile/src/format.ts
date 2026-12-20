@@ -123,8 +123,8 @@ export type HelpData = {
 };
 export const HELP = DATA.help as unknown as HelpData;
 
-type Pricing = {
-  driver_payout_cents: number; total_cents: number; operating_fee_cents?: number; insurance_cents?: number;
+export type Pricing = {
+  driver_payout_cents: number; driver_fare_cents?: number; collection?: string; total_cents: number; operating_fee_cents?: number; insurance_cents?: number;
   external_fee_cents?: number; estimated_processing_cents?: number; tax_cents?: number;
   suggested_fare_cents?: number; driver_raise_cents?: number;
 };
@@ -135,11 +135,11 @@ export function feeLine(p: Pricing) {
   if (p.operating_fee_cents) parts.push("platform " + money(p.operating_fee_cents));
   if (p.insurance_cents) parts.push("trip insurance " + money(p.insurance_cents));
   if (p.external_fee_cents) parts.push("airport " + money(p.external_fee_cents));
-  parts.push("card " + money(p.estimated_processing_cents ?? 0));
+  if (p.estimated_processing_cents || !p.collection) parts.push("card " + money(p.estimated_processing_cents ?? 0));
   if (p.tax_cents) parts.push("tax " + money(p.tax_cents));
   const fees = (p.operating_fee_cents ?? 0) + (p.insurance_cents ?? 0) + (p.external_fee_cents ?? 0) +
     (p.estimated_processing_cents ?? 0) + (p.tax_cents ?? 0);
-  let fare = "Driver keeps all " + money(p.driver_payout_cents);
+  let fare = (p.collection === "IN_APP" ? "Driver's fare " : "Driver keeps all ") + money(p.driver_fare_cents ?? p.driver_payout_cents);
   if (p.suggested_fare_cents !== undefined && p.driver_raise_cents !== undefined) {
     fare += p.driver_raise_cents > 0 ? ` (suggested ${money(p.suggested_fare_cents)} + ${money(p.driver_raise_cents)})`
       : p.driver_raise_cents < 0 ? ` (${money(-p.driver_raise_cents)} under the suggested fare)` : " (the suggested fare)";

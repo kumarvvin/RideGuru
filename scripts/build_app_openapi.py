@@ -58,6 +58,8 @@ def obj(required=None, optional=None, extra=True):
 
 VEHICLE = enum("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 NUM = {"type": "number"}
+PAY_WITH = enum("IN_APP", "DIRECT", "EITHER")
+DIRECT_METHOD = enum("CASH", "ZELLE", "VENMO", "CASH_APP", "OTHER")
 POINT = obj({"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}},
             {"label": {"type": "string", "maxLength": 160}}, extra=False)
 STOP = obj({"kind": enum("FOOD", "GROCERY", "RESTROOM"), "minutes": {"type": "integer", "minimum": 5, "maximum": 30}}, extra=False)
@@ -67,6 +69,7 @@ COMPONENTS = {
     "Pricing": obj({"driver_fare_cents": CENTS, "driver_payout_cents": CENTS, "total_cents": CENTS},
                    {"commission_cents": CENTS, "operating_fee_cents": CENTS, "insurance_cents": CENTS, "external_fee_cents": CENTS,
                     "estimated_processing_cents": CENTS, "tax_cents": CENTS, "policy_version": S, "synthetic": BOOL,
+                    "collection": enum("IN_APP", "DIRECT"), "app_fee_cents": CENTS, "app_fee_percent": INT, "owed_to_coop_cents": CENTS,
                     "suggested_fare_cents": CENTS, "driver_raise_cents": INT, "shared": BOOL, "riders": INT, "discount_percent": INT, "rate_card_version": S, "fare_policy_version": S,
                     "flash_discount_percent": INT, "regular_total_cents": CENTS}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
@@ -96,7 +99,8 @@ COMPONENTS = {
                     "extra_minutes_max": INT, "you_said_yes": BOOL, "group_status": S, "answer_by": TIME, "pickup_order": INT}),
     "SharedTrip": obj({"shared_trip_id": UUID, "riders": INT, "direction": S, "from_area": S, "to_area": S,
                        "pickup_window_start": TIME, "pickup_window_end": TIME, "seats": INT, "bags": INT, "vehicle": VEHICLE,
-                       "stops": INT, "extra_minutes": INT, "driver_total_cents": CENTS, "solo_fare_cents": CENTS},
+                       "stops": INT, "extra_minutes": INT, "driver_total_cents": CENTS, "solo_fare_cents": CENTS,
+                       "driver_payout_cents": CENTS},
                       {"airport": nullable(S), "distance_miles10": INT, "policy_version": S}),
     "FlashListing": obj({"listing_id": UUID, "airport": S, "zone": S, "discount_percent": INT, "until": TIME,
                          "earliest_pickup_at": TIME, "regular_total_cents": CENTS, "flash_total_cents": CENTS},
@@ -134,7 +138,10 @@ COMPONENTS = {
          "schedule_conflicts": array({"type": "object"}), "connection_plan": {"type": "object"},
          "trip_points": {"type": "object"}, "next_search_at": TIME, "search_again_available": BOOL,
          "flight_advisory": ref("FlightAdvisory"), "sharing": ref("Sharing"), "completed_at": TIME, "cancellation_fee_status": S,
-         "pickup_point": POINT, "dropoff_point": POINT, "price_mode": enum("BOOK_NOW"), "book_now_fare_cents": CENTS}),
+         "pickup_point": POINT, "dropoff_point": POINT, "price_mode": enum("BOOK_NOW"), "book_now_fare_cents": CENTS,
+         "pay_with": PAY_WITH, "collection_status": enum("COLLECTED", "REQUESTED", "PAID"),
+         "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
+         "payment_requested_at": TIME, "paid_at": TIME}),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
@@ -144,8 +151,13 @@ COMPONENTS = {
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
          "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS),
-         "book_now_fare_cents": CENTS}),
-    "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")}),
+         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT")}),
+    "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")},
+                 {"direct_methods": array(DIRECT_METHOD)}),
+    "PaymentSettings": obj({"collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "version": INT}, {"policy_version": S}),
+    "Collections": obj({"direct_rides": INT, "collected_directly_cents": CENTS, "owed_to_coop_cents": CENTS,
+                        "unconfirmed_direct_rides": INT, "in_app_rides": INT, "in_app_payout_cents": CENTS,
+                        "app_fees_cents": CENTS, "unpaid_in_app_rides": INT, "app_fee_percent": INT}, {"policy_version": S}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
                         {"origin_zone": S, "estimated_airport_arrival": TIME}),
@@ -181,7 +193,7 @@ OPS = [
      obj({"request_id": KEY, "pickup_at": TIME, "return_at": nullable(TIME),
           "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
          {"origin_id": S, "destination_id": S, "origin": POINT, "destination": POINT,
-          "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW")}, extra=False),
+          "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "pay_with": PAY_WITH}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),
@@ -193,6 +205,16 @@ OPS = [
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
     # Shared rides (quick demo; signed-in mode refuses opting in until per-rider payment holds exist)
+    # How a ride is paid: in the app (5% fee) or straight to the driver (PAY-01)
+    ("GET", "/payment-settings", D, BOTH, "How you get paid: in the app, directly, or either", None, ref("PaymentSettings")),
+    ("POST", "/payment-settings", D, BOTH, "Change how you get paid",
+     obj({"request_id": KEY, "collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "expected_version": INT}, extra=False),
+     ref("PaymentSettings")),
+    ("GET", "/collections", D, BOTH, "Your money by payment type, and what you owe the co-op from direct-pay rides", None, ref("Collections")),
+    ("POST", "/requests/{id}/collected", D, BOTH, "Record that the rider paid you directly, at pickup or drop-off",
+     obj({"request_id": KEY, "method": DIRECT_METHOD, "moment": enum("PICKUP", "DROPOFF")}, extra=False), ref("Ride")),
+    ("POST", "/requests/{id}/request-payment", D, BOTH, "Ask the rider to pay in the app", obj({"request_id": KEY}, extra=False), ref("Ride")),
+    ("POST", "/requests/{id}/pay", R, BOTH, "Pay for your ride in the app (simulated)", obj({"request_id": KEY}, extra=False), ref("Ride")),
     ("POST", "/requests/{id}/share-ride", R, BOTH, "Share this ride: 0 (nonstop), 1 or 2 stops, and what happens with no match",
      obj({"request_id": KEY, "max_stops": {"type": "integer", "enum": [0, 1, 2]}, "if_no_match": enum("RIDE_ALONE", "CANCEL")}, extra=False), RIDE),
     ("POST", "/requests/{id}/share-answer", R, BOTH, "Say yes or no to a proposed shared trip",

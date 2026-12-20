@@ -51,7 +51,10 @@ def main():
         accepted=call("rider-a","/requests/"+rid+"/accept",{"offer_id":oid})
         assert accepted["status"]=="ASSIGNED"
         assert accepted["locked_pricing"]["commission_cents"]==0
-        assert accepted["locked_pricing"]["driver_payout_cents"]==100
+        price=accepted["locked_pricing"]
+        # Paid in the app by default: the app keeps 5% of the rider's total for card costs.
+        assert price["driver_fare_cents"]==100 and price["collection"]=="IN_APP"
+        assert price["driver_payout_cents"]==100-price["app_fee_cents"]
         assert call("driver-a","/assignments")[0]["id"]==rid
         assert call("driver-b","/assignments")==[]
         # Independent second ride with regular fare for replacement. Original anomalous

@@ -11,6 +11,7 @@ import { VEHICLE_NAMES, clock, count, maxBags, miles, money, shortLabel } from "
 import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, Text, s as ui } from "../ui";
 import { TripMap } from "./Tracking";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
+import { PayChoice, type PayWith } from "./Pay";
 import type { FlashListing } from "./Flash";
 import { TimePicker } from "./Book";
 
@@ -102,6 +103,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [dropoff, setDropoff] = useState<Point | null>(null);
   const [searching, setSearching] = useState(false);
   const [later, setLater] = useState(false);
+  const [payWith, setPayWith] = useState<PayWith>("EITHER");
   const [laterAt, setLaterAt] = useState(() => new Date(Math.ceil((Date.now() + 60 * 60000) / (15 * 60000)) * 15 * 60000));
   const [vehicle, setVehicle] = useState("SEDAN");
   const [mode, setMode] = useState<"BOOK_NOW" | "OFFERS">("BOOK_NOW");
@@ -261,6 +263,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       origin: { lat: pickup!.lat, lon: pickup!.lon, label: pickup!.label },
       destination: { lat: dropoff!.lat, lon: dropoff!.lon, label: dropoff!.label },
       pickup_at: pickupAt().toISOString(), return_at: null, vehicle: pick.vehicle, seats, bags, price_mode: how,
+      pay_with: pilot ? "IN_APP" : payWith,
     };
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
@@ -328,6 +331,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           <Muted small>{how === "BOOK_NOW" ? "Fixed price from the public rate card. The first driver to accept gets your ride."
             : `Nearby drivers send their own prices, never more than ${money(pick.max_total_cents)}. You choose one.`}</Muted>
           {how === "OFFERS" && !pilot ? <ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={false} /> : null}
+          {pilot ? null : <PayChoice value={payWith} onChange={setPayWith} />}
           <Row>
             <Stepper label="Riders" value={seats} min={1} max={pick.seats} unit={["rider", "riders"]} onChange={(n) => { setSeats(n); setBags(Math.min(bags, maxBags(pick.vehicle, n))); }} />
             <Stepper label="Bags" value={bags} min={0} max={maxBags(pick.vehicle, seats)} unit={["bag", "bags"]} onChange={setBags} />

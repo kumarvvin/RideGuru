@@ -10,6 +10,7 @@ import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
 import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
+import { RiderPay, payLine } from "./Pay";
 import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
 
@@ -68,6 +69,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
               {i === 0 ? <Chip>Lowest price</Chip> : null}
               <FlashChips pricing={o.pricing} />
               <Muted small>{feeLine(o.pricing)}</Muted>
+              {o.pricing.collection ? <Row><Chip>{(o.pricing.collection === "DIRECT" ? "💵 " : "💳 ") + payLine(o.pricing, (o as Offer & { direct_methods?: string[] }).direct_methods)}</Chip></Row> : null}
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
             </Card>
@@ -132,6 +134,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <FlightBox r={r} plan={plan} />
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
+      <RiderPay r={r} />
       <RescheduleBox r={r} />
       <ShareTripBox r={r} />
       <HelpButton r={r} />
@@ -171,8 +174,9 @@ export function TripsScreen() {
             </View>
             <Chip warn={r.status !== "COMPLETED"}>{r.status === "COMPLETED" ? "Completed" : "Cancelled"}</Chip>
           </Row>
-          {r.status === "COMPLETED" && r.locked_pricing
+          {r.status === "COMPLETED" && r.locked_pricing && !r.locked_pricing.collection
             ? <Muted small>Paid {money(r.locked_pricing.total_cents)} (test mode)</Muted> : null}
+          {r.status === "COMPLETED" ? <RiderPay r={r} /> : null}
           {r.status === "COMPLETED" ? (
             <Row>
               {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}

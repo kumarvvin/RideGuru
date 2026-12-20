@@ -59,10 +59,10 @@ export function receiptLines(p: Pricing): [string, number][] {
   const lines: [string, number][] = [];
   if (p.suggested_fare_cents !== undefined && p.driver_raise_cents) {
     lines.push(["Suggested fare", p.suggested_fare_cents], [p.driver_raise_cents > 0 ? "Driver's raise" : "Driver's discount", p.driver_raise_cents]);
-  } else lines.push(["Driver's fare", p.driver_payout_cents]);
+  } else lines.push(["Driver's fare", p.driver_fare_cents ?? p.driver_payout_cents]);
   if (p.insurance_cents) lines.push(["Trip insurance (passed through)", p.insurance_cents]);
   if (p.external_fee_cents) lines.push(["Airport fee (passed through)", p.external_fee_cents]);
-  lines.push(["Card processing (passed through)", p.estimated_processing_cents ?? 0]);
+  if (p.estimated_processing_cents || !p.collection) lines.push(["Card processing (passed through)", p.estimated_processing_cents ?? 0]);
   if (p.operating_fee_cents) lines.push(["Platform fee", p.operating_fee_cents]);
   if (p.tax_cents) lines.push(["Tax", p.tax_cents]);
   return lines;

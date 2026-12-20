@@ -1235,7 +1235,46 @@
    "Reserve": "Reservar",
    "Share & save": "Comparte y ahorra",
    "Places": "Lugares",
-   "This phone can't share its location here. Type your pickup instead.": "Este teléfono no puede compartir su ubicación aquí. Escribe tu punto de recogida."
+   "This phone can't share its location here. Type your pickup instead.": "Este teléfono no puede compartir su ubicación aquí. Escribe tu punto de recogida.",
+   "Pay the driver directly": "Pagar directamente al conductor",
+   "Pay in the app": "Pagar en la app",
+   "Paid with": "Pagado con",
+   "Paid at pickup": "Pagado al subir",
+   "Paid at drop-off": "Pagado al bajar",
+   "Payment recorded. The rider gets a receipt.": "Pago registrado. El pasajero recibe un recibo.",
+   "Payment requested. The rider pays in the app.": "Pago solicitado. El pasajero paga en la app.",
+   "How you get paid": "Cómo te pagan",
+   "In the app": "En la app",
+   "Directly": "Directamente",
+   "Either": "Cualquiera",
+   "Bookings only": "Solo reservas",
+   "With payment": "Con pago",
+   "Bookings only: riders pay you directly when they get in or out. You keep it all and owe the co-op the trip insurance and airport fees.": "Solo reservas: los pasajeros te pagan directamente al subir o al bajar. Te quedas con todo y le debes a la cooperativa el seguro del viaje y las tarifas del aeropuerto.",
+   "With payment: you request payment in the app and get the fare minus a 5% card fee.": "Con pago: pides el pago en la app y recibes la tarifa menos un 5% por la tarjeta.",
+   "Either: riders choose. Direct-pay riders pay you; in-app riders pay through the app (5% fee).": "Cualquiera: el pasajero elige. Quien paga directo te paga a ti; quien paga en la app paga por la app (5% de cargo).",
+   "Ways riders can pay you directly": "Formas en que te pueden pagar directamente",
+   "Cash": "Efectivo",
+   "Other": "Otro",
+   "Saved. Riders see how you get paid before they accept.": "Guardado. Los pasajeros ven cómo te pagan antes de aceptar.",
+   "Your driver asked for payment.": "Tu conductor pidió el pago.",
+   "Paid. Thank you!": "Pagado. ¡Gracias!",
+   "How you'll pay": "Cómo vas a pagar",
+   "Pay the driver": "Pagar al conductor",
+   "Pay your driver directly when you get in or out: cash, Zelle, Venmo or Cash App. Same price.": "Paga directamente a tu conductor al subir o al bajar: efectivo, Zelle, Venmo o Cash App. Mismo precio.",
+   "Pay in the app when your driver asks. Same price.": "Paga en la app cuando tu conductor lo pida. Mismo precio.",
+   "Either way, same price. Your driver's offer shows which.": "De cualquier forma, mismo precio. La oferta del conductor dice cuál.",
+   "💵 Rider pays you directly": "💵 El pasajero te paga directamente",
+   "💳 Paid in the app": "💳 Pagado en la app",
+   "Paid in the app": "Pagado en la app",
+   "To be paid in the app": "Se paga en la app",
+   "Paid to the driver directly": "Pagado directamente al conductor",
+   "Total, paid to your driver": "Total, pagado a tu conductor",
+   "Total, paid in the app": "Total, pagado en la app",
+   "How you were paid": "Cómo te pagaron",
+   "Request payment": "Pedir pago",
+   "💳 Paid in the app · 5% fee": "💳 Pagado en la app · cargo de 5%",
+   "No commission.": "Sin comisión.",
+   "Payment to collect": "Pagos por cobrar"
   },
   "patterns": [
    [
@@ -1997,6 +2036,98 @@
    [
     "^Offers ≤ (\\$[\\d,.]+)$",
     "Ofertas ≤ {1}"
+   ],
+   [
+    "^Pay the driver directly: (.+)$",
+    "Pagar directamente al conductor: {1}"
+   ],
+   [
+    "^💵 Pay the driver directly: (.+)$",
+    "💵 Pagar directamente al conductor: {1}"
+   ],
+   [
+    "^💳 Pay in the app$",
+    "💳 Pagar en la app"
+   ],
+   [
+    "^Your driver confirmed payment: (.+)\\.$",
+    "Tu conductor confirmó el pago: {1}."
+   ],
+   [
+    "^Pay your driver (\\$[\\d,.]+) directly \\(cash or their app\\)\\.$",
+    "Paga a tu conductor {1} directamente (efectivo o su app)."
+   ],
+   [
+    "^Paid in the app: (\\$[\\d,.]+)\\.$",
+    "Pagado en la app: {1}."
+   ],
+   [
+    "^You'll pay (\\$[\\d,.]+) in the app when your driver asks\\.$",
+    "Pagarás {1} en la app cuando tu conductor lo pida."
+   ],
+   [
+    "^Pay (\\$[\\d,.]+)$",
+    "Pagar {1}"
+   ],
+   [
+    "^Paid to you: (.+) at pickup\\.$",
+    "Te pagaron: {1} al subir."
+   ],
+   [
+    "^Paid to you: (.+) at drop-off\\.$",
+    "Te pagaron: {1} al bajar."
+   ],
+   [
+    "^The rider pays you (\\$[\\d,.]+) directly\\. You owe the co-op (\\$[\\d,.]+) \\(trip insurance and airport fee\\), added to your next subscription bill\\.$",
+    "El pasajero te paga {1} directamente. Le debes a la cooperativa {2} (seguro del viaje y tarifa del aeropuerto), que se suma a tu próxima factura de suscripción."
+   ],
+   [
+    "^You get (\\$[\\d,.]+) after the (\\d+)% in-app payment fee\\.$",
+    "Recibes {1} después del cargo de {2}% por pago en la app."
+   ],
+   [
+    "^Waiting for the rider to pay (\\$[\\d,.]+) in the app\\.$",
+    "Esperando que el pasajero pague {1} en la app."
+   ],
+   [
+    "^(\\d+)% fee$",
+    "cargo de {1}%"
+   ],
+   [
+    "^Paid to the driver: (.+)$",
+    "Pagado al conductor: {1}"
+   ],
+   [
+    "^Paid in the app\\. You get (\\$[\\d,.]+) after the (\\d+)% in-app payment fee\\.$",
+    "Pagado en la app. Recibes {1} después del cargo de {2}% por pago en la app."
+   ],
+   [
+    "^No commission\\. The app keeps (\\d+)% of in-app payments for card costs\\. Test mode: no real card was charged\\.$",
+    "Sin comisión. La app se queda con {1}% de los pagos en la app para cubrir la tarjeta. Modo de prueba: no se cobró ninguna tarjeta real."
+   ],
+   [
+    "^Driver's fare (\\$[\\d,.]+)$",
+    "Tarifa del conductor {1}"
+   ],
+   [
+    "^Driver's fare (\\$[\\d,.]+) \\(the suggested fare\\)$",
+    "Tarifa del conductor {1} (la tarifa sugerida)"
+   ],
+   [
+    "^No commission\\. (\\$[\\d,.]+) per trip, never more than (\\$[\\d,.]+) a day, nothing on days you don't drive\\.$",
+    "Sin comisión. {1} por viaje, nunca más de {2} al día, nada los días que no manejas."
+   ],
+   [
+    "^In the app: (\\d+) rides?, you got (\\$[\\d,.]+) after (\\$[\\d,.]+) in card fees \\((\\d+)%\\)\\.(.*)$",
+    "En la app: {1} viajes, recibiste {2} después de {3} en cargos de tarjeta ({4}%).{5}"
+   ],
+   [
+    "^Directly: (\\d+) rides?, (\\$[\\d,.]+) collected\\. You owe the co-op (\\$[\\d,.]+) for trip insurance and airport fees, added to your next subscription bill\\.(.*)$",
+    "Directo: {1} viajes, {2} cobrados. Le debes a la cooperativa {3} por seguro del viaje y tarifas del aeropuerto, que se suma a tu próxima factura de suscripción.{4}"
+   ],
+   [
+    "^Request payment · (\\$[\\d,.]+)$",
+    "Pedir pago · {1}"
    ]
   ]
  }

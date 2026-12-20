@@ -203,7 +203,7 @@ def demo_ride(browser, log):
         check("Your offer: $55.00" in app.text(), "driver sees own offer")
         app.as_demo("Rider A")
         app.tab("Trips")
-        app.tap("Accept for $63.14")
+        app.tap("Accept for $61.00")
         app.as_demo("Driver A")
         app.tab("Rides")
         app.tap("Start driving to pickup")
@@ -220,13 +220,13 @@ def demo_ride(browser, log):
         app.tap("Start trip")
         app.tap("Complete trip")
         app.tab("Earnings")
-        check("$55.00" in app.text(), "earnings show the fare")
+        check("$51.95" in app.text(), "earnings show the fare less the 5% in-app fee")
         check("Your RideGuru subscription" in app.text() and "Free until" in app.text(), "first trip starts the free month")
         app.as_demo("Rider A")
         app.tab("Trips")
-        check("Completed" in app.text() and "$63.14" in app.text(), "rider past ride")
+        check("Completed" in app.text() and "$61.00" in app.text(), "rider past ride")
         check(not app.errors, app.errors)
-        log("full demo ride completed; rider paid $63.14, driver earned $55.00")
+        log("full demo ride completed; rider paid $61.00 in the app, driver earned $51.95 after the 5% fee")
 
 
 def city_retry(browser, log):
@@ -524,7 +524,7 @@ def mobile_demo_ride(browser, log):
         check("Your offer: $55.00" in phone.text(), "own offer survives a reload (#40)")
         phone.be("Rider A")
         phone.tab("Trips")
-        phone.tap("Accept for $63.14")
+        phone.tap("Accept for $61.00")
         check("Ride confirmed" in phone.text(), "rider sees confirmed ride")
         phone.be("Driver A")
         phone.tab("Rides")
@@ -546,13 +546,13 @@ def mobile_demo_ride(browser, log):
         phone.tap("Start trip", exact=True)
         phone.tap("Complete trip")
         phone.tab("Earnings")
-        check("$55.00" in phone.text(), "earnings show the fare")
+        check("$51.95" in phone.text(), "earnings show the fare less the 5% in-app fee")
         check("Free until" in phone.page.get_by_test_id("subscription-today").inner_text(), "first trip starts the free month")
         phone.be("Rider A")
         phone.tab("Trips")
-        check("Completed" in phone.text() and "$63.14" in phone.text(), "rider's past ride")
+        check("Completed" in phone.text() and "$61.00" in phone.text(), "rider's past ride")
         check(not phone.errors, phone.errors)
-        log("full demo ride in the phone app; rider paid $63.14, driver earned $55.00")
+        log("full demo ride in the phone app; rider paid $61.00 in the app, driver earned $51.95 after the 5% fee")
 
 
 def bearer_call(base, token, path, body=None):
@@ -786,7 +786,7 @@ def fair_fare_steps(browser, log):
         phone.be("Rider A")
         phone.tab("Trips")
         text = phone.text()
-        check("(suggested $" in text and "Driver keeps all $" in text and "trip insurance $3.00" in text, "rider sees the split: " + text[-500:])
+        check("(suggested $" in text and "Driver's fare $" in text and "trip insurance $3.00" in text, "rider sees the split: " + text[-500:])
         check(not web.errors and not phone.errors, web.errors + phone.errors)
         log("one-tap fair offers in both apps; cap enforced; rider sees fare, raise and pass-through costs")
 
@@ -919,7 +919,7 @@ def spanish(browser, log):
         web.as_demo("Pasajero A")
         web.tab("Viajes")
         shown = web.text()
-        check("El conductor se queda con los" in shown and "hasta ahora" in shown, "offer details in Spanish: " + shown[:400])
+        check(("El conductor se queda con los" in shown or "Tarifa del conductor" in shown) and "Pagar en la app" in shown and "hasta ahora" in shown, "offer details in Spanish: " + shown[:400])
         check(not ENGLISH_LEFTOVERS.search(shown), "English left on Trips: " + str(ENGLISH_LEFTOVERS.findall(shown)))
         web.tap("Aceptar por")
         check("Viaje confirmado" in web.toast(), "accept toast: " + web.toast())
@@ -1094,7 +1094,7 @@ def rider_self_serve(browser, log):
         web.tap("Receipt")
         receipt = web.page.locator("[data-receipt]")
         check(receipt.count() == 1 and receipt.locator("[data-total]").get_attribute("data-total") == str(total), "web receipt total")
-        for line in ("Suggested fare", "Driver's raise", "Trip insurance (passed through)", "Card processing (passed through)"):
+        for line in ("Suggested fare", "Driver's raise", "Trip insurance (passed through)", "in the app", "keeps 5% of in-app payments"):
             check(line in receipt.inner_text(), "receipt line " + line)
         log("web receipt lists the suggested fare, raise and pass-through costs")
 
@@ -1289,7 +1289,7 @@ def shared_rides(browser, log):
         check("Shared trip added" in web.toast(), web.toast())
         rides = [r for r in demo_get(base, "rider-a", "/requests") + demo_get(base, "rider-b", "/requests") if r["id"] in (a["id"], b)]
         check(all(r["status"] == "ASSIGNED" and r["driver"] == "driver-a" for r in rides) and len(rides) == 2, "both rides assigned to driver A")
-        check(next(r for r in rides if r["id"] == a["id"])["locked_pricing"]["driver_payout_cents"] == mine, "rider A's locked fare is the shared price")
+        check(next(r for r in rides if r["id"] == a["id"])["locked_pricing"]["driver_fare_cents"] == mine, "rider A's locked fare is the shared price")
         web.tab("Rides")
         stop = web.page.locator("[data-shared-stop]")
         check(stop.count() >= 1 and "Shared trip · pick up 1st of 2" in stop.first.inner_text(), "driver sees the stop order")
@@ -1478,7 +1478,156 @@ def mobile_where_to(browser, log):
         log(f"phone rider booked Discovery Green → IAH at {price} from their current location")
 
 
+def drive_to_dropoff(base, driver, rid, key, pickup):
+    """API: en route, arrived, PIN, start (once the pickup time comes)."""
+    version = lambda: next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)["version"]
+    for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+        demo_post(base, driver, f"/requests/{rid}/driver-stage", {"request_id": f"{key}-st{n}", "expected_version": version(), "stage": stage})
+    pin = demo_post(base, "rider-a", f"/requests/{rid}/issue-pin", {"request_id": key + "-pin", "expected_version": version(), "identity_matched": True})["pin"]
+    time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+    demo_post(base, driver, f"/requests/{rid}/start", {"request_id": key + "-go", "expected_version": version(), "pin": pin})
+
+
+def pay_options(browser, log):
+    """Drivers choose bookings only (paid directly) or bookings with payment (in the app, 5% fee); riders choose too."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "pay-options")
+        # Driver A takes bookings only and is paid in cash or Zelle.
+        web.as_demo("Driver A")
+        web.page.click("[data-pay-settings] summary")
+        web.page.click('[data-pay-settings] .seg button:has-text("Bookings only")')
+        time.sleep(0.4)
+        web.page.click('[data-pay-settings] .chips button:has-text("Zelle")')
+        time.sleep(0.4)
+        web.page.click('[data-pay-settings] button:has-text("Save")')
+        time.sleep(1.3)
+        settings = demo_get(base, "driver-a", "/payment-settings")
+        check(settings["collect"] == "DIRECT" and settings["direct_methods"] == ["CASH", "ZELLE"], f"driver settings saved: {settings}")
+
+        # Rider A pays the driver directly.
+        web.as_demo("Rider A")
+        web.set_time("#pickup", 3)
+        web.page.click('[data-pay-choice] button:has-text("Pay the driver")')
+        time.sleep(0.4)
+        web.tap("Request offers")
+        check("Ride requested" in web.toast(), web.toast())
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["pay_with"] == "DIRECT", f"the ride keeps the rider's choice: {ride.get('pay_with')}")
+        web.as_demo("Driver A")
+        check(web.page.locator('[data-invite-pay="DIRECT"]').count() == 1, "the driver sees the rider pays directly: " + web.text()[:500])
+        web.page.fill("input[id^=fare-]", "55")
+        web.tap("Send offer")
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        chip = web.page.locator('[data-offer-pay="DIRECT"]')
+        check(chip.count() == 1 and "Cash, Zelle" in chip.inner_text(), "the offer says how to pay: " + web.text()[:600])
+        web.tap("Accept for")
+        rid = ride["id"]
+        drive_to_dropoff(base, "driver-a", rid, "pay-a", datetime.fromisoformat(ride["pickup_at"]))
+        web.as_demo("Driver A")
+        web.tab("Rides")
+        check("The rider pays you" in web.text() and "You owe the co-op" in web.text(), "the driver sees what to collect: " + web.text()[:600])
+        web.page.click('[data-driver-pay] .seg button:has-text("Zelle")')
+        time.sleep(0.6)
+        web.tap("Paid at pickup")
+        check("Payment recorded" in web.toast(), web.toast())
+        done = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)
+        check(done["collection_status"] == "COLLECTED" and done["collected_method"] == "ZELLE" and done["locked_pricing"]["driver_payout_cents"] == 5500,
+              f"direct pay: the driver keeps the whole fare: {done.get('collection_status')} {done['locked_pricing']}")
+        web.tap("Complete trip")
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        check("Your driver confirmed payment: Zelle" in web.text() or "Paid to the driver" in web.text() or "Completed" in web.text(), web.text()[:500])
+        log("bookings only: rider paid Driver A by Zelle at pickup; driver kept the whole $55.00 fare")
+
+        # Driver B takes payment in the app: the app keeps 5%.
+        demo_post(base, "driver-b", "/payment-settings", {"request_id": "pay-b-set", "collect": "IN_APP", "direct_methods": [],
+                  "expected_version": demo_get(base, "driver-b", "/payment-settings")["version"]})
+        pickup = datetime.now(timezone.utc) + timedelta(seconds=70)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "pay-b-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1, "pay_with": "IN_APP"})
+        invite = next(i for i in demo_get(base, "driver-b", "/invitations") if i["direction"] == "TO_AIRPORT")
+        check(invite["collection"] == "IN_APP", f"driver B's invitation is paid in the app: {invite.get('collection')}")
+        check(not any(i["invitation_id"] == invite["invitation_id"] for i in demo_get(base, "driver-a", "/invitations")),
+              "a bookings-only driver isn't invited to an in-app ride")
+        demo_post(base, "driver-b", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "pay-b-0002", "driver_fare_cents": 5500})
+        ride = next(r for r in demo_get(base, "rider-a", "/requests") if r["status"] == "REQUESTED")
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+        drive_to_dropoff(base, "driver-b", ride["id"], "pay-b", pickup)
+        web.as_demo("Driver B")
+        web.tab("Rides")
+        web.tap("Request payment")
+        check("Payment requested" in web.toast(), web.toast())
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        check(web.page.locator('[data-rider-pay="REQUESTED"]').count() == 1, "the rider is asked to pay: " + web.text()[:500])
+        web.tap("Pay $")
+        check("Paid" in web.toast(), web.toast())
+        paid = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == ride["id"])
+        p = paid["locked_pricing"]
+        check(paid["collection_status"] == "PAID" and p["app_fee_cents"] == -(-p["total_cents"] * 5 // 100)
+              and p["driver_payout_cents"] == 5500 - p["app_fee_cents"],
+              f"in-app: 5% of the fare covers card costs: {p}")
+        web.as_demo("Driver B")
+        web.tab("Rides")
+        web.tap("Complete trip")
+        web.tab("Earnings")
+        check(web.page.locator("[data-collections]").count() == 1 and "In the app: 1 ride" in web.text(), "earnings split by how drivers were paid: " + web.text()[:600])
+        check(not web.errors, web.errors)
+        log(f"with payment: rider paid ${p['total_cents'] / 100:.2f} in the app; Driver B got ${p['driver_payout_cents'] / 100:.2f} after the 5% fee")
+
+
+def mobile_pay_options(browser, log):
+    """Phone app: a bookings-only driver, a rider who pays the driver directly, cash at drop-off."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-pay")
+        phone.be("Driver A")
+        phone.tab("Today")
+        phone.page.get_by_role("radio", name="Bookings only").click()
+        time.sleep(0.4)
+        phone.page.get_by_role("checkbox", name="Ways riders can pay you directly: Zelle").click()
+        time.sleep(0.4)
+        phone.page.get_by_test_id("save-pay-settings").click()
+        time.sleep(1.2)
+        settings = demo_get(base, "driver-a", "/payment-settings")
+        check(settings["collect"] == "DIRECT" and "ZELLE" in settings["direct_methods"], f"phone saved the driver's choice: {settings}")
+        phone.be("Rider A")
+        phone.tab("Book")
+        phone.page.get_by_role("radio", name="Pay the driver").click()
+        time.sleep(0.4)
+        phone.page.get_by_test_id("request-offers").click()
+        time.sleep(1.5)
+        first = demo_get(base, "rider-a", "/requests")[0]
+        check(first["pay_with"] == "DIRECT", "the phone sends the rider's payment choice")
+        demo_post(base, "rider-a", f"/requests/{first['id']}/cancel", {"request_id": "mpay-cancel", "expected_version": first["version"]})
+        # A ride starting now, paid directly.
+        pickup = datetime.now(timezone.utc) + timedelta(seconds=70)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "mpay-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1, "pay_with": "DIRECT"})
+        invite = min(demo_get(base, "driver-a", "/invitations"), key=lambda i: i["pickup_window_start"])
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "mpay-0002", "driver_fare_cents": 5500})
+        ride = min((r for r in demo_get(base, "rider-a", "/requests") if r["status"] == "REQUESTED"), key=lambda r: r["pickup_at"])
+        offers = demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")
+        check(offers and offers[0]["pricing"]["collection"] == "DIRECT", f"the offer is paid directly: {offers}")
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": offers[0]["offer_id"]})
+        drive_to_dropoff(base, "driver-a", ride["id"], "mpay-ride", pickup)
+        phone.be("Driver A")
+        phone.tab("Rides")
+        check("The rider pays you" in phone.text(), "the phone driver sees what to collect: " + phone.text()[:500])
+        phone.page.get_by_test_id("paid-dropoff-" + ride["id"]).click()
+        time.sleep(1.2)
+        done = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == ride["id"])
+        check(done["collection_status"] == "COLLECTED" and done["collected_moment"] == "DROPOFF", f"cash recorded at drop-off: {done.get('collection_status')}")
+        phone.be("Rider A")
+        phone.tab("Trips")
+        check("Your driver confirmed payment: Cash" in phone.text(), "the rider sees the driver confirmed payment: " + phone.text()[:500])
+        check(not phone.errors, phone.errors)
+        log("phone: bookings-only driver collected cash at drop-off; the rider saw the confirmation")
+
+
 JOURNEYS = {
+    "mobile_pay_options": mobile_pay_options,
+    "pay_options": pay_options,
     "mobile_where_to": mobile_where_to,
     "where_to": where_to,
     "flash_discounts": flash_discounts,
