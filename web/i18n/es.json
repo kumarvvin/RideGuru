@@ -861,7 +861,11 @@
     "Home saved on this device.": "Casa guardada en este dispositivo.",
     "Work saved on this device.": "Trabajo guardado en este dispositivo.",
     "Edit": "Editar",
-    "Remove both": "Quitar ambas"
+    "Remove both": "Quitar ambas",
+    "Your way to the car": "Tu camino al auto",
+    "Clear passport control and customs first": "Pasa primero por migración y aduana",
+    "Your carousel number is on the arrivals board": "El número de tu banda está en la pantalla de llegadas",
+    "Sample guide for test mode. Doors and zones are examples: follow the signs at the airport.": "Guía de ejemplo para el modo de prueba. Las puertas y zonas son ejemplos: sigue las señales del aeropuerto."
   },
   "patterns": [
     [
@@ -1835,6 +1839,30 @@
     [
       "^Flight (\\S+) (\\d+)$",
       "Vuelo {1} {2}"
+    ],
+    [
+      "^Follow signs to baggage claim in terminal (\\S+)$",
+      "Sigue las señales al reclamo de equipaje en la terminal {1}"
+    ],
+    [
+      "^Leave through Sample door (\\S+) on the arrivals level$",
+      "Sal por la puerta de ejemplo {1} en el nivel de llegadas"
+    ],
+    [
+      "^Meet your driver at Sample rideshare zone (\\S+)$",
+      "Encuentra a tu conductor en la zona de ejemplo {1}"
+    ],
+    [
+      "^Meet at Sample rideshare zone (\\S+)$",
+      "Punto de encuentro: zona de ejemplo {1}"
+    ],
+    [
+      "^Sample door (\\S+) \\(sample\\)$",
+      "Puerta de ejemplo {1} (ejemplo)"
+    ],
+    [
+      "^about (\\d+) min$",
+      "unos {1} min"
     ]
   ]
 }

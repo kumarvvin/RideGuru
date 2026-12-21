@@ -60,6 +60,17 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(self.refused("rider-a", "POST", "/flights/lookup", {"airline": "RG", "number": "abc", "date": TODAY,
                          "airport": "IAH", "international": False}).status, 400)
 
+    def test_arrival_guide_is_marked_sample_and_follows_the_flight(self):
+        domestic, abroad = self.lookup("400")["guide"], self.lookup("400", international=True)["guide"]
+        self.assertTrue(domestic["sample"] and abroad["sample"], "test-mode doors and zones are never presented as real")
+        self.assertEqual((domestic["walk_minutes"], abroad["walk_minutes"]), (20, 60))
+        self.assertIn("terminal C", domestic["steps"][0])
+        self.assertFalse(any("customs" in step for step in domestic["steps"]))
+        self.assertTrue(any("customs" in step for step in abroad["steps"]))
+        ride = self.ride(self.book("400"))
+        self.assertEqual(ride["flight"]["guide"], domestic, "the booked ride carries the same guide")
+        self.assertTrue(ride["flight"]["guide"]["meet_at"].startswith("Sample"))
+
     def test_a_flight_already_cancelled_cannot_be_booked(self):
         found = self.lookup("108")
         self.assertEqual(found["status"], "CANCELLED")

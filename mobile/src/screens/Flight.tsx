@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Flight tracking for airport pickups (quick demo). Test flights use airline RG.
 import React, { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { Ride } from "../api/client";
 import type { components } from "../api/schema";
 import { useAct, useApp } from "../app-context";
@@ -82,6 +82,26 @@ export function FlightLine({ flight }: { flight?: Flight | null }) {
   );
 }
 
+/** Gate to car: steps for the rider. Sample data in test mode, and labelled so. */
+function ArrivalGuide({ guide, startOpen }: { guide?: Flight["guide"]; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  if (!guide) return null;
+  return (
+    <View style={{ gap: 6, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12 }} testID="arrival-guide">
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
+        <Text style={{ fontWeight: "700", color: C.ink }}>{open ? "▾" : "▸"} Your way to the car · about {guide.walk_minutes} min</Text>
+      </Pressable>
+      {open ? guide.steps.map((step, i) => (
+        <View key={i} style={{ flexDirection: "row", gap: 10 }}>
+          <Text style={{ color: C.accent, fontWeight: "800", width: 16, fontVariant: ["tabular-nums"] }}>{i + 1}</Text>
+          <Text style={{ flex: 1, color: C.ink }}>{step}</Text>
+        </View>
+      )) : null}
+      {open && guide.sample ? <Muted small>Sample guide for test mode. Doors and zones are examples: follow the signs at the airport.</Muted> : null}
+    </View>
+  );
+}
+
 export function RiderFlight({ r }: { r: Ride }) {
   const { api } = useApp();
   const act = useAct();
@@ -94,6 +114,7 @@ export function RiderFlight({ r }: { r: Ride }) {
       <FlightLine flight={fl} />
       {fl.moved_from ? <Banner kind="warn">{`Your flight is late, so your pickup moved from ${clock(fl.moved_from)} to ${clock(r.pickup_at)}. Your driver has been told.`}</Banner> : null}
       {fl.early_ready_at ? <Muted small>{`Landing early. Your pickup stays at ${clock(r.pickup_at)}.`}</Muted> : null}
+      {off ? null : <ArrivalGuide guide={fl.guide} startOpen={r.status === "ASSIGNED"} />}
       {off ? (
         <>
           <Banner kind="warn">{`Your flight was ${STATUS[fl.status].toLowerCase()}. The ride is on hold. Give your new flight, or cancel for free.`}</Banner>
@@ -113,6 +134,7 @@ export function DriverFlight({ r }: { r: Ride }) {
   return (
     <View style={{ gap: 6 }}>
       <FlightLine flight={fl} />
+      {fl.guide ? <Muted small>{"Meet at " + fl.guide.meet_at + (fl.guide.sample ? " (sample)" : "")}</Muted> : null}
       {fl.clash ? <Banner kind="warn">This flight delay clashes with your next ride. Release one of them so another driver can take it.</Banner> : null}
       {fl.early_ready_at ? <Muted small>{`Landing early: the rider may be ready about ${clock(fl.early_ready_at)}. Pickup stays at ${clock(r.pickup_at)}.`}</Muted> : null}
       {fl.status === "CANCELLED" || fl.status === "DIVERTED" ? <Banner kind="warn">{`Flight ${STATUS[fl.status].toLowerCase()}. The ride is on hold; no no-show while the rider rebooks.`}</Banner> : null}

@@ -2117,6 +2117,12 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        ArrivalGuide: {
+            sample: boolean;
+            steps: string[];
+            meet_at: string;
+            walk_minutes: number;
+        };
         Flight: {
             airline: string;
             number: string;
@@ -2136,6 +2142,7 @@ export interface components {
             tracked: boolean;
             /** Format: date-time */
             ready_at: string;
+            guide: components["schemas"]["ArrivalGuide"];
             /** Format: date-time */
             early_ready_at?: string;
             /** Format: date-time */
@@ -2161,6 +2168,7 @@ export interface components {
             /** Format: date-time */
             suggested_pickup_at: string;
             provider: string;
+            guide: components["schemas"]["ArrivalGuide"];
         } & {
             [key: string]: unknown;
         };

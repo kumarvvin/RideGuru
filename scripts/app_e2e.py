@@ -1937,6 +1937,8 @@ def flight_tracking(browser, log):
         web.as_demo("Rider B")
         web.tab("Trips")
         check(web.page.locator("[data-flight-moved]").count() == 1, "the rider is told the pickup moved: " + web.text()[:600])
+        check(web.page.locator("[data-arrival-guide]").count() == 1 and "Sample guide" in web.page.text_content("[data-arrival-guide]"),
+              "the rider gets the sample gate-to-car guide")
         web.as_demo("Driver A")
         check("RG 106" in web.text() and web.page.locator("[data-flight='DELAYED']").count() >= 1, "the driver's invitation shows the flight: " + web.text()[:600])
         check(not web.errors, web.errors)
@@ -1962,6 +1964,9 @@ def mobile_flight_tracking(browser, log):
         check(ride["flight"]["number"] == "306" and ride["pickup_at"] >= ride["flight"]["ready_at"][:19], f"booked with the flight: {ride['pickup_at']}")
         phone.tab("Trips")
         check("RG 306" in phone.text(), "Trips shows the flight: " + phone.text()[:400])
+        phone.page.get_by_role("button", name=re.compile("Your way to the car")).click()
+        time.sleep(0.4)
+        check("Sample guide" in phone.page.get_by_test_id("arrival-guide").inner_text(), "the phone shows the sample gate-to-car guide")
         check(not phone.errors, phone.errors)
         log("phone: RG 306 looked up (late), booked with the pickup after the real arrival")
 

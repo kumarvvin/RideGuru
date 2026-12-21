@@ -9299,6 +9299,33 @@
           "decided_at"
         ]
       },
+      "ArrivalGuide": {
+        "type": "object",
+        "properties": {
+          "sample": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "meet_at": {
+            "type": "string"
+          },
+          "walk_minutes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sample",
+          "steps",
+          "meet_at",
+          "walk_minutes"
+        ]
+      },
       "Flight": {
         "type": "object",
         "properties": {
@@ -9355,6 +9382,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "guide": {
+            "$ref": "#/components/schemas/ArrivalGuide"
+          },
           "early_ready_at": {
             "type": "string",
             "format": "date-time"
@@ -9381,7 +9411,8 @@
           "international",
           "checked_at",
           "tracked",
-          "ready_at"
+          "ready_at",
+          "guide"
         ]
       },
       "FlightLookup": {
@@ -9435,6 +9466,9 @@
           },
           "provider": {
             "type": "string"
+          },
+          "guide": {
+            "$ref": "#/components/schemas/ArrivalGuide"
           }
         },
         "additionalProperties": true,
@@ -9450,7 +9484,8 @@
           "walk_minutes",
           "international",
           "suggested_pickup_at",
-          "provider"
+          "provider",
+          "guide"
         ]
       },
       "Availability": {
