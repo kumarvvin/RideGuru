@@ -133,7 +133,7 @@ COMPONENTS = {
         {"type": enum("Feature"),
          "geometry": obj({"type": enum("Point"), "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}),
          "properties": obj({"source": enum("photon", "nominatim", "tomtom", "here")},
-                           {"housenumber": S, "street": S, "name": S, "city": S, "state": S, "postcode": S})}))}),
+                           {"housenumber": S, "street": S, "name": S, "city": S, "state": S, "postcode": S, "approximate": BOOL})}))}),
     "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
     "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
     "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),

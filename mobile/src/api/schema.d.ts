@@ -1880,6 +1880,7 @@ export interface components {
                     city?: string;
                     state?: string;
                     postcode?: string;
+                    approximate?: boolean;
                 } & {
                     [key: string]: unknown;
                 };

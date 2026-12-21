@@ -20,7 +20,7 @@ import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
 import { TimePicker } from "./Book";
 
-type Point = { lat: number; lon: number; label: string; area?: string | null };
+type Point = { lat: number; lon: number; label: string; area?: string | null; approximate?: boolean };
 type Quote = components["schemas"]["Quote"];
 
 export const AIRPORT_POINTS: Point[] = [
@@ -45,7 +45,7 @@ function featurePoint(f: Feature): Point {
   const first = p.name || street || p.city || "Unnamed place";
   const rest = [p.name && street ? street : "", p.city, p.state === "Texas" ? "TX" : p.state].filter(Boolean);
   const [lon, lat] = f.geometry.coordinates;
-  return { lat, lon, label: [first, ...rest].join(", ").slice(0, 160) };
+  return { lat, lon, label: [first, ...rest].join(", ").slice(0, 160), approximate: !!p.approximate };
 }
 
 function localMatches(q: string, recent: Point[]): Point[] {
@@ -94,6 +94,7 @@ function PlaceSearch({ label, value, onPick, recent, autoFocus }:
           onPress={() => { setItems([]); onPick(p); }} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line }}>
           <Text style={{ fontWeight: "700", color: C.ink }}>{p.label.split(",")[0]}</Text>
           <Muted small>{p.label.split(",").slice(1).join(",").trim()}</Muted>
+          {p.approximate ? <Muted small>House number not on the map yet: we'll pin your street and show the driver your number</Muted> : null}
         </Pressable>
       )) : null}
       {note ? <Muted small>{note}</Muted> : null}
@@ -296,6 +297,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           {!pickup ? <Button kind="ghost" testID="where-here-search" label={locating ? "Finding you…" : "Use my current location"} onPress={useHere} /> : null}
           <PlaceSearch label="dropoff" value={dropoff} onPick={setDropoff} recent={recent} autoFocus={!!pickup} />
         </Card>
+        {dropoff && !pickup ? <Muted>Add your pickup address to see prices to {dropoff.label.split(",")[0]}.</Muted>
+          : pickup && !dropoff ? <Muted>Now add where you're going.</Muted> : null}
         {testPlaces}
       </View>
     );

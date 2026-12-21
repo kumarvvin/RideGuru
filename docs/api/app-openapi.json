@@ -8888,6 +8888,9 @@
                     },
                     "postcode": {
                       "type": "string"
+                    },
+                    "approximate": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": true,

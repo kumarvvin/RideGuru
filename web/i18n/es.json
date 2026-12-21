@@ -980,7 +980,10 @@
     "Enter a whole-dollar tip from $1 to $200.": "Escribe una propina en dólares enteros, de $1 a $200.",
     "Tip, all to your driver": "Propina, toda para tu conductor",
     "Card cost on the tip": "Costo de tarjeta de la propina",
-    "Total with tip": "Total con propina"
+    "Total with tip": "Total con propina",
+    "House number not on the map yet: we'll pin your street and show the driver your number": "Ese número aún no está en el mapa: marcaremos tu calle y el conductor verá tu número",
+    "Add your pickup address to see prices to ": "Agrega tu dirección de recogida para ver precios a ",
+    "Now add where you're going.": "Ahora agrega a dónde vas."
   },
   "patterns": [
     [
