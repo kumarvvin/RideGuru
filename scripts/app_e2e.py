@@ -2067,6 +2067,36 @@ def saved_places(browser, log):
         log("Home and Work saved on the device in both apps")
 
 
+def ridecheck(browser, log):
+    """RideCheck (web logic in the real page): a car that stays put mid-trip prompts the rider; moving, "I'm OK" or the drop-off clear it."""
+    with server(pilot=False) as base:
+        app = Screen(browser, base, "ridecheck")
+        result = app.page.evaluate("""() => {
+          const real = Date.now; let t = real(); Date.now = () => t;
+          try {
+            const r = { id: "ride-check-01", status: "IN_PROGRESS" }, here = { lat: 29.70, lon: -95.40 }, moved = { lat: 29.72, lon: -95.40 };
+            const out = {};
+            out.first = rideCheck(r, here, false) === null;
+            t += 3 * 60000; out.early = rideCheck(r, here, false) === null;
+            t += 2 * 60000; const ask = rideCheck(r, here, false);
+            out.asks = ask ? ask.textContent : null;
+            out.moving = rideCheck(r, moved, false) === null;
+            t += 5 * 60000; const again = rideCheck(r, moved, false);
+            document.body.append(again);
+            [...again.querySelectorAll("button")].find(b => b.textContent === "I'm OK").click();
+            out.dismissed = !document.querySelector("[data-ridecheck]") && rideCheck(r, moved, false) === null;
+            t += 5 * 60000; out.nearEnd = rideCheck({ ...r, id: "ride-check-02" }, here, true) === null;
+            out.assigned = rideCheck({ id: "ride-check-03", status: "ASSIGNED" }, here, false) === null;
+            return out;
+          } finally { Date.now = real; }
+        }""")
+        check(result["first"] and result["early"], f"no prompt before 4 minutes: {result}")
+        check(result["asks"] and "hasn't moved for 5 min" in result["asks"] and "Get help" in result["asks"], f"prompt after 4 minutes: {result}")
+        check(result["moving"] and result["dismissed"] and result["nearEnd"] and result["assigned"], f"moving, I'm OK, drop-off and not-started clear it: {result}")
+        check(not app.errors, app.errors)
+        log("RideCheck asks after 4 minutes standing still mid-trip; moving, I'm OK and the drop-off clear it")
+
+
 JOURNEYS = {
     "mobile_flight_tracking": mobile_flight_tracking,
     "flight_tracking": flight_tracking,
@@ -2102,6 +2132,7 @@ JOURNEYS = {
     "comfort": comfort,
     "trip_segments": trip_segments,
     "saved_places": saved_places,
+    "ridecheck": ridecheck,
     "public_rates": public_rates,
     "withdraw_offer": withdraw_offer,
     "shared_rides": shared_rides,

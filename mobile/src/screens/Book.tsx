@@ -7,7 +7,7 @@ import {
   AIRPORT_NAMES, DATA, STOP_NAMES, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, cityAreas, clock, count, estimate,
   maxBags, maxSeats, miles, placesIn, when,
 } from "../format";
-import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper, Text } from "../ui";
+import { Banner, Button, C, Card, Choices, H1, H2, Label, Muted, Row, Segmented, Stepper, StickyBar, Text } from "../ui";
 import { locale } from "../i18n";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { FlashBanner } from "./Flash";
@@ -242,7 +242,9 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
       {pilot ? null : <Card><PayChoice value={payWith} onChange={setPayWith} /><DriverChoice value={driverPick} onChange={setDriverPick} /></Card>}
       {!pilot && service === "airport" && toAirport === "from" ? <Card><FlightBox value={flight} onChange={setFlight} airport={airport} setPickup={(d) => { setNow(false); setPickup(d); }} /></Card> : null}
-      <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
+      <StickyBar trip={est ? `About ${miles(est[0])} · ${est[1]} min drive` : null}>
+        <Button kind="accent" testID="request-offers" label={round ? "Request offers for both rides" : rideNow ? "Find a driver now" : "Request offers"} onPress={submit} disabled={!!problem} />
+      </StickyBar>
       <Muted small>Nearby drivers send private offers. You choose one. Nothing is charged in test mode.{round ? ` Return at ${clock(back.toISOString())}.` : ""}</Muted>
       <Button kind="ghost" label="How fares work" onPress={() => Linking.openURL((conn.baseUrl || (globalThis as { location?: { origin: string } }).location?.origin || "") + "/rates")} />
       <Button kind="ghost" label="Search any address instead" onPress={onWhereTo} />

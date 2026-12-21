@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Small shared building blocks. Colours follow web/app.html (the night look).
 import React, { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View, type TextInputProps, type TextProps, type ViewStyle } from "react-native";
 import { tr } from "./i18n";
 import { Icon } from "./icons";
 
@@ -56,6 +56,20 @@ export function Chip({ children, warn, ok, icon }: { children: React.ReactNode; 
       ok && { backgroundColor: C.okBg, borderColor: "#1f4d33" }]}>
       {icon ? <Icon name={icon} size={14} color={fg} /> : null}
       <Text style={[s.chipText, { color: fg, fontVariant: ["tabular-nums"] }]}>{children}</Text>
+    </View>
+  );
+}
+
+/** The booking button bar: stays at the bottom of the screen while the rider scrolls the choices (web build);
+ *  in place on native, where scroll views have no sticky footers. */
+export function StickyBar({ children, trip }: { children: React.ReactNode; trip?: string | null }) {
+  const sticky = Platform.OS === "web" ? ({ position: "sticky", bottom: 0, zIndex: 5 } as unknown as ViewStyle) : null;
+  return (
+    <View testID="sticky-bar" style={[{ gap: 6, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12,
+      backgroundColor: "rgba(7,9,15,0.86)", borderTopWidth: 1, borderColor: "rgba(255,255,255,0.08)" }, sticky,
+      Platform.OS === "web" ? ({ backdropFilter: "blur(14px)" } as unknown as ViewStyle) : null]}>
+      {trip ? <Text style={{ color: C.muted, fontSize: 13, fontVariant: ["tabular-nums"] }}>{trip}</Text> : null}
+      {children}
     </View>
   );
 }

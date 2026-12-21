@@ -10,6 +10,7 @@ const I18N = { es: data }, PATTERNS = { es: data.patterns.map(([re, out]) => [ne
 let LANG = "es";
 eval(src);
 const SAMPLES = [
+  ["Your car hasn't moved for 5 min. Everything OK?", "Tu auto no se ha movido en 5 min. ¿Todo bien?"],
   ["Leave through Sample door C-1 on the arrivals level", "Sal por la puerta de ejemplo C-1 en el nivel de llegadas"],
   ["Meet at Sample rideshare zone C · Sample door C-1 (sample)", "Punto de encuentro: zona de ejemplo C · Puerta de ejemplo C-1 (ejemplo)"],
   ["Your driver sees these. They don't change the price.", "Tu conductor ve esto. No cambia el precio."],

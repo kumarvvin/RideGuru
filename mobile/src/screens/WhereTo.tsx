@@ -8,7 +8,7 @@ import { Pressable, TextInput, View } from "react-native";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { VEHICLE_NAMES, clock, count, maxBags, miles, money, shortLabel } from "../format";
-import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, Text, s as ui } from "../ui";
+import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, StickyBar, Text, s as ui } from "../ui";
 import { TripMap } from "./Tracking";
 import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
@@ -399,6 +399,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
             <Stepper label="Riders" value={seats} min={1} max={pick.seats} unit={["rider", "riders"]} onChange={(n) => { setSeats(n); setBags(Math.min(bags, maxBags(pick.vehicle, n))); }} />
             <Stepper label="Bags" value={bags} min={0} max={maxBags(pick.vehicle, seats)} unit={["bag", "bags"]} onChange={setBags} />
           </Row>
+          <StickyBar trip={quote ? `About ${(quote.distance_miles10 / 10).toFixed(1)} mi · ${quote.duration_min} min drive` : null}>
           <Row style={{ flexWrap: "nowrap" }}>
             <View style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: "#2a3650", backgroundColor: C.surface, justifyContent: "center" }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -410,6 +411,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               <Button kind="accent" testID="where-book" label={how === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents!) : "Get offers"} onPress={book} />
             </View>
           </Row>
+          </StickyBar>
           {quote ? <Muted small>{quote.notice ?? ""}</Muted> : null}
         </>
       ) : null}
