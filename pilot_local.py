@@ -12,6 +12,7 @@ import sqlite3
 from threading import Event, Thread
 
 from backend.app import Problem
+from backend import geocoding
 from backend.community_store import SQLiteMarket
 from backend.local_routing import route_preview
 from backend.return_routing import MatrixCache

@@ -30,6 +30,9 @@ PAGES = {
 TRIP_PAGE = ("trip.html", "text/html; charset=utf-8")
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self,fmt,*args):
+        # Address searches carry what the rider typed: keep them out of the console log.
+        if not getattr(self,"path","").startswith("/geo/"):super().log_message(fmt,*args)
     def allowed(self):
         host=self.headers.get("Host","")
         return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None, f"http://{host}")
