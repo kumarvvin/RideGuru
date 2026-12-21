@@ -1754,6 +1754,7 @@ export interface components {
             seats: number;
             bags: number;
             zone: string;
+            comfort?: components["schemas"]["Comfort"];
             flight?: components["schemas"]["Flight"];
             /** Format: date-time */
             flight_ready_at?: string;
@@ -1819,6 +1820,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        Comfort: {
+            quiet?: boolean;
+            /** @enum {string} */
+            cabin?: "ANY" | "COOL" | "WARM";
+            luggage_help?: boolean;
+            pet?: boolean;
+            extra_trunk?: boolean;
+        };
         Invitation: {
             /** Format: uuid */
             invitation_id: string;
@@ -1872,6 +1881,7 @@ export interface components {
             /** @enum {string} */
             collection?: "IN_APP" | "DIRECT";
             flight?: components["schemas"]["Flight"];
+            comfort?: components["schemas"]["Comfort"];
         } & {
             [key: string]: unknown;
         };
@@ -3350,6 +3360,7 @@ export interface operations {
                         date: string;
                         international?: boolean;
                     };
+                    comfort?: components["schemas"]["Comfort"];
                 };
             };
         };

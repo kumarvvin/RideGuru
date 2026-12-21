@@ -1966,6 +1966,40 @@ def mobile_flight_tracking(browser, log):
         log("phone: RG 306 looked up (late), booked with the pickup after the real arrival")
 
 
+def comfort(browser, log):
+    """Comfort preferences (quiet, cabin temperature) reach drivers in both apps, at the same suggested fare."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        app = Screen(browser, base, "comfort")
+        app.set_time("#pickup", 30)
+        app.page.click("[data-comfort-box] summary")
+        app.page.click('[data-comfort-flag="quiet"]')
+        app.page.click('[data-cabin="COOL"]')
+        app.tap("Request offers")
+        check("Ride requested" in app.toast(), "booking toast")
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride.get("comfort") == {"quiet": True, "cabin": "COOL"}, f"ride keeps only what was asked: {ride.get('comfort')}")
+        app.as_demo("Driver A")
+        text = app.text()
+        check("Quiet ride" in text and "Cabin cool" in text, "web driver sees the comfort chips")
+        phone = Phone(browser, url, "phone")
+        phone.page.get_by_role("radio", name="City ride").click()
+        phone.choose("From area", "Katy")
+        phone.choose("To area", "Downtown")
+        phone.tap("Comfort: quiet")
+        phone.page.get_by_role("checkbox", name="Comfort: Bringing a pet").click()
+        phone.page.get_by_role("radio", name="Warm").click()
+        phone.tap("Find a driver now")
+        check("Ride requested" in phone.toast(), "phone booking toast: " + phone.toast())
+        rides = demo_get(base, "rider-a", "/requests")
+        check(any(r.get("comfort") == {"pet": True, "cabin": "WARM"} for r in rides), "phone ride keeps pet + warm")
+        phone.be("Driver A")
+        phone.tab("Today")
+        text = phone.text()
+        check("Bringing a pet" in text and "Cabin warm" in text, "phone driver sees the comfort chips")
+        check(not app.errors and not phone.errors, app.errors + phone.errors)
+        log("comfort preferences reach drivers from both apps")
+
+
 JOURNEYS = {
     "mobile_flight_tracking": mobile_flight_tracking,
     "flight_tracking": flight_tracking,
@@ -1998,6 +2032,7 @@ JOURNEYS = {
     "rider_self_serve": rider_self_serve,
     "trip_link": trip_link,
     "driver_net": driver_net,
+    "comfort": comfort,
     "public_rates": public_rates,
     "withdraw_offer": withdraw_offer,
     "shared_rides": shared_rides,

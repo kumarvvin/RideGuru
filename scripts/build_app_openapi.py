@@ -136,7 +136,7 @@ COMPONENTS = {
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
-        {"flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+        {"comfort": ref("Comfort"), "flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
          "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
@@ -148,6 +148,8 @@ COMPONENTS = {
          "pay_with": PAY_WITH, "collection_status": enum("COLLECTED", "REQUESTED", "PAID"),
          "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
          "payment_requested_at": TIME, "paid_at": TIME}),
+    # Requests to the driver; never priced or used to choose drivers (backend/comfort.py).
+    "Comfort": obj({}, {"quiet": BOOL, "cabin": enum("ANY", "COOL", "WARM"), "luggage_help": BOOL, "pet": BOOL, "extra_trunk": BOOL}, extra=False),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
@@ -157,7 +159,7 @@ COMPONENTS = {
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
          "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS),
-         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT"), "flight": ref("Flight")}),
+         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT"), "flight": ref("Flight"), "comfort": ref("Comfort")}),
     "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")},
                  {"direct_methods": array(DIRECT_METHOD), "saved_driver": BOOL,
                   "driver_rating": nullable(obj({"average10": INT, "count": INT}))}),
@@ -232,7 +234,7 @@ OPS = [
           "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
          {"origin_id": S, "destination_id": S, "origin": POINT, "destination": POINT,
           "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "pay_with": PAY_WITH,
-          "driver_id": S, "driver_policy": enum("ONLY", "FIRST"), "flight": FLIGHT_IN}, extra=False),
+          "driver_id": S, "driver_policy": enum("ONLY", "FIRST"), "flight": FLIGHT_IN, "comfort": ref("Comfort")}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),

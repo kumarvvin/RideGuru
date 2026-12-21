@@ -13,6 +13,7 @@ import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { FlashBanner } from "./Flash";
 import { WhereTo, setTestPlaces, wantsTestPlaces } from "./WhereTo";
 import { PayChoice, type PayWith } from "./Pay";
+import { ComfortChoice, comfortField, NO_COMFORT } from "./Comfort";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
 import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 
@@ -86,6 +87,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
   const [bags, setBags] = useState(1);
   const [child, setChild] = useState(0);
   const [wheelchair, setWheelchair] = useState(false);
+  const [comfort, setComfort] = useState(NO_COMFORT);
   const [stops, setStops] = useState<Stop[]>([]);
   const [share, setShare] = useState<ShareStops>(0);
   const [fallback, setFallback] = useState<Fallback>("RIDE_ALONE");
@@ -123,7 +125,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
     const command: Record<string, unknown> = {
       origin_id: origin, destination_id: destination, pickup_at: pickupAt().toISOString(),
       return_at: round ? back.toISOString() : null, vehicle, seats, bags, pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
-      ...(!pilot && service === "airport" && toAirport === "from" ? flightField(flight) : {}),
+      ...(!pilot && service === "airport" && toAirport === "from" ? flightField(flight) : {}), ...comfortField(comfort),
     };
     if (pilot && (child || wheelchair || stops.length)) {
       command.experience = { stops, child_seats: child, wheelchair_accessible: wheelchair, preferred_driver_id: null, preferred_policy: "ANY" };
@@ -236,6 +238,7 @@ function TestPlaceBook({ onWhereTo }: { onWhereTo: () => void }) {
       </Card>
 
       {pilot ? null : <Card><ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={!!(child || wheelchair || stops.length)} /></Card>}
+      <Card><ComfortChoice value={comfort} onChange={setComfort} /></Card>
       {problem ? <Banner kind="warn">{problem}</Banner> : null}
       {pilot ? null : <Card><PayChoice value={payWith} onChange={setPayWith} /><DriverChoice value={driverPick} onChange={setDriverPick} /></Card>}
       {!pilot && service === "airport" && toAirport === "from" ? <Card><FlightBox value={flight} onChange={setFlight} airport={airport} setPickup={(d) => { setNow(false); setPickup(d); }} /></Card> : null}

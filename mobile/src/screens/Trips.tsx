@@ -16,17 +16,19 @@ import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
 import { MyDriversCard, ProposalCards } from "./Business";
 import { RiderFlight } from "./Flight";
+import { comfortChips, type Comfort } from "./Comfort";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
 
-export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[] } }) {
+export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[]; comfort?: Comfort | null } }) {
   return (
     <Row>
       <Chip>{VEHICLE_NAMES[r.vehicle ?? "SEDAN"] ?? r.vehicle}</Chip>
       {r.child_seats ? <Chip warn>{count(r.child_seats, "child seat")}</Chip> : null}
       {r.wheelchair_accessible ? <Chip warn>Wheelchair accessible</Chip> : null}
       {(r.stops ?? []).map((st, i) => <Chip warn key={i}>{STOP_NAMES[st.kind] ?? st.kind} stop · {st.minutes} min</Chip>)}
+      {comfortChips(r.comfort)}
     </Row>
   );
 }

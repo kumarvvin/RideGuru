@@ -10,6 +10,7 @@ const I18N = { es: data }, PATTERNS = { es: data.patterns.map(([re, out]) => [ne
 let LANG = "es";
 eval(src);
 const SAMPLES = [
+  ["Your driver sees these. They don't change the price.", "Tu conductor ve esto. No cambia el precio."],
   ["Driver keeps all $72.07 (the suggested fare). Costs passed through at cost $5.56: trip insurance $3.00, card $2.56.",
    "El conductor se queda con los $72.07 completos (la tarifa sugerida). Costos sin margen, $5.56: seguro del viaje $3.00, tarjeta $2.56."],
   ["Driver: Driver A · sedan · 45.0 mi", "Conductor: Conductor A · sedán · 45.0 mi"],

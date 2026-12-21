@@ -2250,6 +2250,9 @@
                       "number",
                       "date"
                     ]
+                  },
+                  "comfort": {
+                    "$ref": "#/components/schemas/Comfort"
                   }
                 },
                 "additionalProperties": false,
@@ -7915,6 +7918,9 @@
           "zone": {
             "type": "string"
           },
+          "comfort": {
+            "$ref": "#/components/schemas/Comfort"
+          },
           "flight": {
             "$ref": "#/components/schemas/Flight"
           },
@@ -8179,6 +8185,32 @@
           "zone"
         ]
       },
+      "Comfort": {
+        "type": "object",
+        "properties": {
+          "quiet": {
+            "type": "boolean"
+          },
+          "cabin": {
+            "type": "string",
+            "enum": [
+              "ANY",
+              "COOL",
+              "WARM"
+            ]
+          },
+          "luggage_help": {
+            "type": "boolean"
+          },
+          "pet": {
+            "type": "boolean"
+          },
+          "extra_trunk": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "Invitation": {
         "type": "object",
         "properties": {
@@ -8356,6 +8388,9 @@
           },
           "flight": {
             "$ref": "#/components/schemas/Flight"
+          },
+          "comfort": {
+            "$ref": "#/components/schemas/Comfort"
           }
         },
         "additionalProperties": true,

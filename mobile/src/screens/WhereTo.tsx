@@ -13,6 +13,7 @@ import { TripMap } from "./Tracking";
 import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { PayChoice, type PayWith } from "./Pay";
+import { ComfortChoice, comfortField, NO_COMFORT } from "./Comfort";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
 import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
@@ -107,6 +108,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [searching, setSearching] = useState(false);
   const [later, setLater] = useState(false);
   const [payWith, setPayWith] = useState<PayWith>("EITHER");
+  const [comfort, setComfort] = useState(NO_COMFORT);
   const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
   const [flight, setFlight] = useState<FlightPick>(newFlight);
   const [laterAt, setLaterAt] = useState(() => new Date(Math.ceil((Date.now() + 60 * 60000) / (15 * 60000)) * 15 * 60000));
@@ -273,7 +275,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       destination: { lat: dropoff!.lat, lon: dropoff!.lon, label: dropoff!.label },
       pickup_at: pickupAt().toISOString(), return_at: null, vehicle: pick.vehicle, seats, bags, price_mode: how,
       pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
-      ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}),
+      ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}), ...comfortField(comfort),
     };
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
@@ -344,6 +346,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
             : `Nearby drivers send their own prices, never more than ${money(pick.max_total_cents)}. You choose one.`}</Muted>
           {how === "OFFERS" && !pilot ? <ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={false} /> : null}
           {pilot ? null : <PayChoice value={payWith} onChange={setPayWith} />}
+          <ComfortChoice value={comfort} onChange={setComfort} />
           {pilot ? null : <DriverChoice value={driverPick} onChange={setDriverPick} />}
           {!pilot && quote?.direction === "FROM_AIRPORT" ? <FlightBox value={flight} onChange={setFlight} airport={quote.airport ?? "IAH"}
             setPickup={(d) => { setLater(true); setLaterAt(d); }} /> : null}

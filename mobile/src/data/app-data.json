@@ -629,7 +629,7 @@
    "Driver B": "Conductor B",
    "Your driver": "Tu conductor",
    "Sedan": "Sedán",
-   "Comfort": "Confort",
+   "Comfort": "Comodidad",
    "Premium": "Premium",
    "Food": "Comida",
    "Grocery": "Supermercado",
@@ -1437,7 +1437,20 @@
    "Driver keeps 100% · direct pay, no app fee": "El conductor se queda con el 100% · pago directo, sin cargo de la app",
    "PIN keypad": "Teclado del PIN",
    "Delete digit": "Borrar dígito",
-   "Clear PIN": "Borrar PIN"
+   "Clear PIN": "Borrar PIN",
+   " · quiet, temperature, luggage, pets": " · silencio, temperatura, equipaje, mascotas",
+   "quiet, temperature, luggage, pets": "silencio, temperatura, equipaje, mascotas",
+   "Quiet ride": "Viaje en silencio",
+   "Help with luggage": "Ayuda con el equipaje",
+   "Bringing a pet": "Llevo una mascota",
+   "Extra trunk space": "Más espacio en el maletero",
+   "Cabin temperature": "Temperatura de la cabina",
+   "Cabin cool": "Cabina fresca",
+   "Cabin warm": "Cabina cálida",
+   "No preference": "Sin preferencia",
+   "Cool": "Fresca",
+   "Warm": "Cálida",
+   "Your driver sees these. They don't change the price.": "Tu conductor ve esto. No cambia el precio."
   },
   "patterns": [
    [
