@@ -185,13 +185,17 @@ def _has_house(features, number):
 
 
 def _cached(key, compute):
+    """compute() gives (value, complete). Only complete answers are kept, so a provider
+    that was down for a moment isn't remembered as "nothing found" for a day."""
     now = time.monotonic()
     with _lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < CACHE_SECONDS:
             _cache.move_to_end(key)
             return hit[1]
-    value = compute()
+    value, complete = compute()
+    if not complete:
+        return value
     with _lock:
         _cache[key] = (now, value)
         while len(_cache) > CACHE_SIZE:
@@ -204,14 +208,15 @@ def search(q):
     if len(q) < 3:
         return {"type": "FeatureCollection", "features": []}
     def run():
-        number, found, errors, chain = _house_number(q), [], 0, providers()
+        number, found, asked, errors, chain = _house_number(q), [], 0, 0, providers()
         for name in chain:
             # Nominatim only fills in a house number the providers before it missed.
             if name == "nominatim" and len(chain) > 1 and (not number or _has_house(found, number)):
                 continue
+            asked += 1
             try:
                 got = PROVIDERS[name](q=q)
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
                 errors += 1
                 continue
             # An exact house match goes first.
@@ -220,7 +225,7 @@ def search(q):
                         [f for f in got if (f["properties"].get("housenumber") or "").lower() != number]
                 break
             found += got
-        if errors == len(chain):
+        if errors and errors == asked:
             raise Problem(502, "Address search is busy; try again in a moment.")
         seen, unique = set(), []
         for f in found:
@@ -230,7 +235,7 @@ def search(q):
             if k not in seen:
                 seen.add(k)
                 unique.append(f)
-        return {"type": "FeatureCollection", "features": unique[:LIMIT]}
+        return {"type": "FeatureCollection", "features": unique[:LIMIT]}, errors == 0
     return _cached(("search", q.lower(), tuple(providers())), run)
 
 
@@ -242,14 +247,18 @@ def reverse(lat, lon):
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise Problem(400, "Invalid coordinates")
     def run():
-        for name in providers():
+        errors, chain = 0, providers()
+        for name in chain:
             try:
                 got = PROVIDERS[name](lat=lat, lon=lon)
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                errors += 1
                 continue
             if got:
-                return {"type": "FeatureCollection", "features": got[:1]}
-        return {"type": "FeatureCollection", "features": []}
+                return {"type": "FeatureCollection", "features": got[:1]}, True
+        if errors == len(chain):
+            raise Problem(502, "Address search is busy; try again in a moment.")
+        return {"type": "FeatureCollection", "features": []}, errors == 0
     return _cached(("reverse", round(lat, 4), round(lon, 4), tuple(providers())), run)
 
 
