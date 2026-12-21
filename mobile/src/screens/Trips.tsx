@@ -11,6 +11,7 @@ import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
 import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
 import { RiderPay, payLine } from "./Pay";
+import { RiderTip } from "./Tip";
 import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
 import { MyDriversCard, ProposalCards } from "./Business";
@@ -138,6 +139,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
       <RiderPay r={r} />
+      <RiderTip r={r} />
       <RiderFlight r={r} />
       <RescheduleBox r={r} />
       <ShareTripBox r={r} />
@@ -182,6 +184,7 @@ export function TripsScreen() {
           {r.status === "COMPLETED" && r.locked_pricing && !r.locked_pricing.collection
             ? <Muted small>Paid {money(r.locked_pricing.total_cents)} (test mode)</Muted> : null}
           {r.status === "COMPLETED" ? <RiderPay r={r} /> : null}
+          {r.status === "COMPLETED" ? <RiderTip r={r} /> : null}
           {r.status === "COMPLETED" ? (
             <Row>
               {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}

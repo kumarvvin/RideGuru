@@ -16,6 +16,7 @@ import { EarningsRate, NetBox } from "./Economics";
 import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
+import { DriverTip } from "./Tip";
 import { VerificationCard, useVerification } from "./Verify";
 import { DriverFlight, FlightLine } from "./Flight";
 import { deviceKind, navApps, navDest, navUrl, savedNav, saveNav, type NavApp } from "../navigate";
@@ -255,6 +256,7 @@ export function RidesScreen() {
           {r.sharing?.pickup_order ? <Banner>{`Shared trip · pick up ${["", "1st", "2nd", "3rd"][r.sharing.pickup_order]} of ${r.sharing.riders} · each rider has their own PIN`}</Banner> : null}
           {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
           <DriverPay r={r} methods={methods} />
+          <DriverTip r={r} />
           <DriverFlight r={r} />
           <NavigateWith r={r} />
           <NextStep r={r} />
@@ -301,6 +303,7 @@ export function EarningsScreen() {
         <Card key={"due-" + t.id}>
           <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(t)}</Text>
           <DriverPay r={t} methods={methods} />
+          <DriverTip r={t} />
         </Card>
       ))}
       {conn.mode === "pilot" ? null : <CollectionsCard />}

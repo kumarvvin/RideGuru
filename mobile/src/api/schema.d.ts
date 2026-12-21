@@ -1170,6 +1170,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/tip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tip your driver: change or remove it (0) during the ride, or add one within 24 hours after. The driver gets all of it */
+        post: operations["postRequestsByIdTip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/return-anchors": {
         parameters: {
             query?: never;
@@ -1883,6 +1900,40 @@ export interface components {
             payment_requested_at?: string;
             /** Format: date-time */
             paid_at?: string;
+            tip?: components["schemas"]["Tip"];
+        } & {
+            [key: string]: unknown;
+        };
+        Tip: {
+            amount_cents: number;
+            card_cost_cents: number;
+            total_cents: number;
+            /** @enum {string} */
+            method: "IN_APP" | "DIRECT";
+            /** @enum {string} */
+            status: "PLANNED" | "DUE" | "PAID" | "DIRECT";
+            /** Format: date-time */
+            added_at?: string;
+            /** Format: date-time */
+            changed_at?: string;
+            /** Format: date-time */
+            paid_at?: string;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        TipReceipt: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            version: number;
+            tip: components["schemas"]["Tip"] | null;
+            /** Format: date-time */
+            pickup_at?: string;
+            recovery_status?: string;
+            schedule_status?: string;
+            cancellation_fee_status?: string;
         } & {
             [key: string]: unknown;
         };
@@ -1974,6 +2025,9 @@ export interface components {
             unpaid_in_app_rides: number;
             app_fee_percent: number;
             policy_version?: string;
+            tips_in_app_cents?: number;
+            tips_direct_cents?: number;
+            tipped_rides?: number;
         } & {
             [key: string]: unknown;
         };
@@ -5200,6 +5254,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdTip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                    amount_cents: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TipReceipt"];
                 };
             };
             /** @description Error */

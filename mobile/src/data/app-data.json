@@ -1257,7 +1257,7 @@
    "Either: riders choose. Direct-pay riders pay you; in-app riders pay through the app (5% fee).": "Cualquiera: el pasajero elige. Quien paga directo te paga a ti; quien paga en la app paga por la app (5% de cargo).",
    "Ways riders can pay you directly": "Formas en que te pueden pagar directamente",
    "Cash": "Efectivo",
-   "Other": "Otro",
+   "Other": "Otra",
    "Saved. Riders see how you get paid before they accept.": "Guardado. Los pasajeros ven cómo te pagan antes de aceptar.",
    "Your driver asked for payment.": "Tu conductor pidió el pago.",
    "Paid. Thank you!": "Pagado. ¡Gracias!",
@@ -1427,7 +1427,19 @@
    "New flight number (RG)": "Nuevo número de vuelo (RG)",
    "I'm flying in": "Llego en avión",
    "I've already landed": "Ya aterricé",
-   "No flight to track. Your driver is invited for the pickup time you choose.": "No hay vuelo que seguir. Se invita a tu conductor para la hora de recogida que elijas."
+   "No flight to track. Your driver is invited for the pickup time you choose.": "No hay vuelo que seguir. Se invita a tu conductor para la hora de recogida que elijas.",
+   "Tip your driver": "Dale propina a tu conductor",
+   "Other tip amount in dollars": "Otra propina, en dólares",
+   "Tip": "Dar propina",
+   "Remove tip": "Quitar propina",
+   "Add a tip within 24 hours of your ride.": "Puedes dar propina hasta 24 horas después de tu viaje.",
+   "You can change or remove it until the ride ends.": "Puedes cambiarla o quitarla hasta que termine el viaje.",
+   "Thank you! Your driver gets all of it.": "¡Gracias! Tu conductor recibe todo.",
+   "Tip removed.": "Propina quitada.",
+   "Enter a whole-dollar tip from $1 to $200.": "Escribe una propina en dólares enteros, de $1 a $200.",
+   "Tip, all to your driver": "Propina, toda para tu conductor",
+   "Card cost on the tip": "Costo de tarjeta de la propina",
+   "Total with tip": "Total con propina"
   },
   "patterns": [
    [
@@ -2389,6 +2401,30 @@
    [
     "^Flight (.+)\\. The ride is on hold; no no-show while the rider rebooks\\.$",
     "Vuelo {1}. El viaje está en espera; no hay no-show mientras el pasajero cambia su vuelo."
+   ],
+   [
+    "^You tipped (\\$[\\d,.]+)\\. Give it to your driver with the fare\\.$",
+    "Diste {1} de propina. Dásela a tu conductor junto con la tarifa."
+   ],
+   [
+    "^You tipped (\\$[\\d,.]+) \\+ (\\$[\\d,.]+) card cost\\. Your driver gets all of it\\.$",
+    "Diste {1} de propina + {2} de costo de tarjeta. Tu conductor recibe todo."
+   ],
+   [
+    "^You tipped (\\$[\\d,.]+)\\. Your driver gets all of it\\.$",
+    "Diste {1} de propina. Tu conductor recibe todo."
+   ],
+   [
+    "^Tip from the rider: (\\$[\\d,.]+)\\. The rider gives it to you directly\\.$",
+    "Propina del pasajero: {1}. El pasajero te la da directamente."
+   ],
+   [
+    "^Tip from the rider: (\\$[\\d,.]+)\\. Paid with the fare; all of it is yours\\.$",
+    "Propina del pasajero: {1}. Se paga con la tarifa; es toda tuya."
+   ],
+   [
+    "^Tip from the rider: (\\$[\\d,.]+)\\. All of it is yours\\.$",
+    "Propina del pasajero: {1}. Es toda tuya."
    ]
   ]
  }

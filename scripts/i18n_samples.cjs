@@ -10,6 +10,9 @@ const I18N = { es: data }, PATTERNS = { es: data.patterns.map(([re, out]) => [ne
 let LANG = "es";
 eval(src);
 const SAMPLES = [
+  ["You tipped $12 + $0.60 card cost. Your driver gets all of it.", "Diste $12 de propina + $0.60 de costo de tarjeta. Tu conductor recibe todo."],
+  ["You tipped $10. Give it to your driver with the fare.", "Diste $10 de propina. Dásela a tu conductor junto con la tarifa."],
+  ["Tip from the rider: $16. Paid with the fare; all of it is yours.", "Propina del pasajero: $16. Se paga con la tarifa; es toda tuya."],
   ["Driver keeps all $72.07 (the suggested fare). Costs passed through at cost $5.56: trip insurance $3.00, card $2.56.",
    "El conductor se queda con los $72.07 completos (la tarifa sugerida). Costos sin margen, $5.56: seguro del viaje $3.00, tarjeta $2.56."],
   ["Driver: Driver A · sedan · 45.0 mi", "Conductor: Conductor A · sedán · 45.0 mi"],
