@@ -147,7 +147,12 @@ COMPONENTS = {
          "pickup_point": POINT, "dropoff_point": POINT, "price_mode": enum("BOOK_NOW"), "book_now_fare_cents": CENTS,
          "pay_with": PAY_WITH, "collection_status": enum("COLLECTED", "REQUESTED", "PAID"),
          "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
-         "payment_requested_at": TIME, "paid_at": TIME}),
+         "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip")}),
+    "Tip": obj({"amount_cents": CENTS, "card_cost_cents": CENTS, "total_cents": CENTS, "method": enum("IN_APP", "DIRECT"),
+                "status": enum("PLANNED", "DUE", "PAID", "DIRECT")},
+               {"added_at": TIME, "changed_at": TIME, "paid_at": TIME, "policy_version": S, "synthetic": BOOL}),
+    "TipReceipt": obj({"id": UUID, "status": S, "version": INT, "tip": nullable(ref("Tip"))},
+                      {"pickup_at": TIME, "recovery_status": S, "schedule_status": S, "cancellation_fee_status": S}),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
@@ -163,7 +168,8 @@ COMPONENTS = {
     "PaymentSettings": obj({"collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "version": INT}, {"policy_version": S}),
     "Collections": obj({"direct_rides": INT, "collected_directly_cents": CENTS, "owed_to_coop_cents": CENTS,
                         "unconfirmed_direct_rides": INT, "in_app_rides": INT, "in_app_payout_cents": CENTS,
-                        "app_fees_cents": CENTS, "unpaid_in_app_rides": INT, "app_fee_percent": INT}, {"policy_version": S}),
+                        "app_fees_cents": CENTS, "unpaid_in_app_rides": INT, "app_fee_percent": INT},
+                       {"policy_version": S, "tips_in_app_cents": CENTS, "tips_direct_cents": CENTS, "tipped_rides": INT}),
     "Business": obj({"driver_id": S, "invite_code": S, "enabled": BOOL, "customers": INT, "name": nullable(S),
                      "booking_days": INT, "notice_minutes": INT, "buffer_minutes": INT, "max_rides_per_day": INT,
                      "marketplace": MARKETPLACE, "workdays": array(INT), "start": S, "end": S, "version": INT}),
@@ -242,6 +248,8 @@ OPS = [
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
+    ("POST", "/requests/{id}/tip", R, BOTH, "Tip your driver: change or remove it (0) during the ride, or add one within 24 hours after. The driver gets all of it",
+     obj({"request_id": KEY, "expected_version": VERSION, "amount_cents": {"type": "integer", "minimum": 0, "maximum": 20000}}, extra=False), ref("TipReceipt")),
     # Shared rides (quick demo; signed-in mode refuses opting in until per-rider payment holds exist)
     # Flight tracking for airport pickups (quick demo; test flights are airline RG)
     ("POST", "/flights/lookup", R, BOTH, "Look up a flight: scheduled and expected arrival, terminal, and the pickup it suggests",

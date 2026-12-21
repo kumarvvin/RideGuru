@@ -5661,6 +5661,93 @@
         }
       }
     },
+    "/requests/{id}/tip": {
+      "post": {
+        "operationId": "postRequestsByIdTip",
+        "summary": "Tip your driver: change or remove it (0) during the ride, or add one within 24 hours after. The driver gets all of it",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version you last saw. A stale version is refused (409)."
+                  },
+                  "amount_cents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20000
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "amount_cents"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TipReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/return-anchors": {
       "get": {
         "operationId": "getReturnAnchors",
@@ -8164,6 +8251,9 @@
           "paid_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tip": {
+            "$ref": "#/components/schemas/Tip"
           }
         },
         "additionalProperties": true,
@@ -8177,6 +8267,110 @@
           "seats",
           "bags",
           "zone"
+        ]
+      },
+      "Tip": {
+        "type": "object",
+        "properties": {
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "card_cost_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "DIRECT"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PLANNED",
+              "DUE",
+              "PAID",
+              "DIRECT"
+            ]
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paid_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "amount_cents",
+          "card_cost_cents",
+          "total_cents",
+          "method",
+          "status"
+        ]
+      },
+      "TipReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "tip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tip"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recovery_status": {
+            "type": "string"
+          },
+          "schedule_status": {
+            "type": "string"
+          },
+          "cancellation_fee_status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "status",
+          "version",
+          "tip"
         ]
       },
       "Invitation": {
@@ -8488,6 +8682,17 @@
           },
           "policy_version": {
             "type": "string"
+          },
+          "tips_in_app_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tips_direct_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tipped_rides": {
+            "type": "integer"
           }
         },
         "additionalProperties": true,

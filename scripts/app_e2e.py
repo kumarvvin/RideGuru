@@ -1955,7 +1955,95 @@ def mobile_flight_tracking(browser, log):
         log("phone: RG 306 looked up (late), booked with the pickup after the real arrival")
 
 
+def tips(browser, log):
+    """Rider tips during the ride, changes it, sees it on the receipt; the driver sees it's all theirs."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "tips")
+        demo_post(base, "driver-b", "/payment-settings", {"request_id": "tip-b-set", "collect": "IN_APP", "direct_methods": [],
+                  "expected_version": demo_get(base, "driver-b", "/payment-settings")["version"]})
+        pickup = datetime.now(timezone.utc) + timedelta(seconds=70)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "tip-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1, "pay_with": "IN_APP"})
+        invite = next(i for i in demo_get(base, "driver-b", "/invitations") if i["direction"] == "TO_AIRPORT")
+        demo_post(base, "driver-b", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "tip-0002", "driver_fare_cents": 5500})
+        ride = next(r for r in demo_get(base, "rider-a", "/requests") if r["status"] == "REQUESTED")
+        rid = ride["id"]
+        demo_post(base, "rider-a", f"/requests/{rid}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{rid}/offers")[0]["offer_id"]})
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        check(web.page.locator('[data-tip="NONE"]').count() == 1, "the rider can tip once a driver is booked: " + web.text()[:600])
+        first = web.page.locator("[data-tip-amount]").first
+        first_cents = int(first.get_attribute("data-tip-amount"))
+        first.click()
+        time.sleep(1.2)
+        check("Your driver gets all of it" in web.toast(), web.toast())
+        web.page.fill('[data-tip] input[type=number]', "15")
+        web.page.click("[data-tip-other]")
+        time.sleep(1.2)
+        tip = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)["tip"]
+        check(tip["amount_cents"] == 1500 and tip["card_cost_cents"] == 75 and first_cents != 1500,
+              f"the rider changed the tip to $15 (+5% card cost): {tip}")
+        check("You tipped $15" in web.text(), "the card says what was tipped: " + web.text()[:600])
+        if os.environ.get("E2E_SHOTS"): web.page.screenshot(path=os.path.join(os.environ["E2E_SHOTS"], "rider-tip.png"), full_page=True)
+        drive_to_dropoff(base, "driver-b", rid, "tip-ride", pickup)
+        web.as_demo("Driver B")
+        web.tab("Rides")
+        check(web.page.locator('[data-driver-tip="PLANNED"]').count() == 1 and "Tip from the rider: $15" in web.text(),
+              "the driver sees the tip: " + web.text()[:600])
+        web.tap("Request payment")
+        web.tap("Complete trip")
+        web.as_demo("Rider A")
+        web.tab("Trips")
+        web.tap("Pay $")
+        check("Paid" in web.toast(), web.toast())
+        done = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)
+        check(done["tip"]["status"] == "PAID", f"the tip is paid with the fare: {done['tip']}")
+        web.tap("Receipt")
+        receipt = web.page.locator("[data-receipt]").inner_text()
+        check(web.page.locator("[data-receipt-tip]").count() == 3 and "Tip, all to your driver" in receipt and "$76.75" in receipt,
+              "the receipt shows the tip: " + receipt)
+        if os.environ.get("E2E_SHOTS"): web.page.screenshot(path=os.path.join(os.environ["E2E_SHOTS"], "receipt-tip.png"), full_page=True)
+        col = demo_get(base, "driver-b", "/collections")
+        check(col["tips_in_app_cents"] == 1500, f"the driver's earnings count the tip: {col}")
+        check(not web.errors, web.errors)
+        log("rider tipped, changed it to $15 during the ride, paid it with the fare; receipt and driver earnings show it")
+
+
+def mobile_tips(browser, log):
+    """Phone app: the rider tips during the ride, then another amount; the driver sees it's all theirs."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(hours=2)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "mtip-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = next(i for i in demo_get(base, "driver-a", "/invitations") if i["direction"] == "TO_AIRPORT")
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "mtip-0002", "driver_fare_cents": 5500})
+        rid = next(r for r in demo_get(base, "rider-a", "/requests") if r["status"] == "REQUESTED")["id"]
+        demo_post(base, "rider-a", f"/requests/{rid}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{rid}/offers")[0]["offer_id"]})
+        phone = Phone(browser, url, "phone-tips")
+        phone.be("Rider A")
+        phone.tab("Trips")
+        check("Tip your driver" in phone.text(), "the phone rider can tip: " + phone.text()[:600])
+        preset = phone.page.locator(f'[data-testid^="tip-"][data-testid$="00"]').first
+        preset.click()
+        time.sleep(1.2)
+        first = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)["tip"]
+        check(first and first["amount_cents"] >= 100, f"a preset tip was added: {first}")
+        phone.page.get_by_test_id("tip-other").fill("7")
+        phone.page.get_by_test_id("tip-other-send").click()
+        time.sleep(1.2)
+        tip = next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == rid)["tip"]
+        check(tip["amount_cents"] == 700, f"the rider changed the tip to $7: {tip}")
+        check("You tipped $7" in phone.text(), "the phone says what was tipped: " + phone.text()[:600])
+        phone.be("Driver A")
+        phone.tab("Rides")
+        check("Tip from the rider: $7" in phone.text(), "the phone driver sees the tip: " + phone.text()[:600])
+        check(not phone.errors, phone.errors)
+        log("phone: rider tipped, changed it to $7; the driver saw it")
+
+
 JOURNEYS = {
+    "mobile_tips": mobile_tips,
+    "tips": tips,
     "mobile_flight_tracking": mobile_flight_tracking,
     "flight_tracking": flight_tracking,
     "mobile_driver_verification": mobile_driver_verification,
