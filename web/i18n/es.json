@@ -596,6 +596,8 @@
     "Book now": "Reservar ahora",
     "Fixed price from the public rate card. The first driver to accept gets your ride.": "Precio fijo según la tarifa pública. El primer conductor que acepte se queda con tu viaje.",
     "Estimate from straight-line distance; the price is fixed once you book.": "Estimado según la distancia en línea recta; el precio queda fijo al reservar.",
+    "Price from the road route; it's fixed once you book.": "Precio según la ruta por carretera; queda fijo al reservar.",
+    "Too many searches; wait a moment.": "Demasiadas búsquedas; espera un momento.",
     "Current location": "Ubicación actual",
     "Unnamed place": "Lugar sin nombre",
     "This browser can't share your location. Type your pickup instead.": "Este navegador no puede compartir tu ubicación. Escribe tu punto de recogida.",
