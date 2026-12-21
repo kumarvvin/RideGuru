@@ -17,6 +17,7 @@ import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
 import { VerificationCard, useVerification } from "./Verify";
+import { DriverFlight, FlightLine } from "./Flight";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
 
@@ -104,6 +105,7 @@ function InvitationCard({ i }: { i: Invitation }) {
         <Text style={{ color: C.ink }}>· {count(i.seats, "rider")} · {count(i.bags, "bag")}</Text>
       </Row>
       <Needs r={i} />
+      <FlightLine flight={i.flight} />
       {i.collection ? <Row><Chip>{i.collection === "DIRECT" ? "💵 Rider pays you directly" : "💳 Paid in the app · 5% fee"}</Chip></Row> : null}
       {i.connection ? <Banner kind="ok">{i.connection === "RETURN" ? "Return opportunity · back to your previous pickup area" : "Pickup in your previous drop-off area"}</Banner> : null}
       {i.replacement_driver_fare_cents !== undefined ? (
@@ -234,6 +236,7 @@ export function RidesScreen() {
           {r.sharing?.pickup_order ? <Banner>{`Shared trip · pick up ${["", "1st", "2nd", "3rd"][r.sharing.pickup_order]} of ${r.sharing.riders} · each rider has their own PIN`}</Banner> : null}
           {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
           <DriverPay r={r} methods={methods} />
+          <DriverFlight r={r} />
           <NextStep r={r} />
           <HelpButton r={r} />
         </Card>

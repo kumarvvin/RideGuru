@@ -204,7 +204,8 @@ class DriverBusiness:
 
     # ---------- customers ----------
     def _customer_view(self, c, owner_view):
-        rides = [r for r in self._requests.values() if r.get("driver") == c["driver"] and r["passenger"] == c["rider"]]
+        rides = self._archived().rides(driver=c["driver"], passenger=c["rider"]) + [
+            r for r in self._requests.values() if r.get("driver") == c["driver"] and r["passenger"] == c["rider"]]
         done = [r for r in rides if r["status"] == "COMPLETED"]
         view = {"rider_id": c["rider"], "joined_at": c["joined_at"], "rides": len(done),
                 "upcoming": sum(1 for r in rides if r["status"] in LIVE),
@@ -478,7 +479,8 @@ class DriverBusiness:
                 "buffer_end": (end + timedelta(minutes=rules["buffer_minutes"])).isoformat(),
                 "label": label, "rider_id": r["passenger"], "status": r["status"],
                 "fare_cents": p.get("driver_fare_cents") or r.get("book_now_fare_cents"),
-                "own": r.get("preferred_driver_id") == r.get("driver") or kind == "REQUEST"}
+                "own": r.get("preferred_driver_id") == r.get("driver") or kind == "REQUEST",
+                "flight": (r["flight"]["airline"] + " " + r["flight"]["number"] + " · " + r["flight"]["status"].replace("_", " ").lower()) if r.get("flight") else None}
 
     def _mark_drives(self, todays, mine, rules):
         by_id = {r["id"]: r for r in self._requests.values()}

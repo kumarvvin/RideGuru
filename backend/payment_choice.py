@@ -142,8 +142,8 @@ class PaymentChoice:
         """The driver's money by payment type, and what they owe the co-op from direct-pay rides."""
         if driver not in self._profiles:
             raise Problem(403, "Approved synthetic driver required")
-        done = [r for r in self._requests.values() if r.get("driver") == driver and r["status"] == "COMPLETED"
-                and r.get("locked_pricing", {}).get("collection")]
+        done = [r for r in self._archived().rides(driver=driver, status="COMPLETED") + list(self._requests.values())
+                if r.get("driver") == driver and r["status"] == "COMPLETED" and r.get("locked_pricing", {}).get("collection")]
         direct = [r for r in done if r["locked_pricing"]["collection"] == "DIRECT"]
         in_app = [r for r in done if r["locked_pricing"]["collection"] == "IN_APP"]
         total = lambda rows, key: sum(r["locked_pricing"][key] for r in rows)

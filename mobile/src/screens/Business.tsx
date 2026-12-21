@@ -155,6 +155,7 @@ function ItemCard({ x }: { x: Item }) {
       </Row>
       <Text style={{ color: C.ink }}>{x.label + (x.rider_id ? " · " + niceName(x.rider_id) : "")}</Text>
       {x.fare_cents ? <Muted small>{"Fare " + money(x.fare_cents)}</Muted> : null}
+      {x.flight ? <Muted small>{"✈ " + x.flight}</Muted> : null}
       {x.kind === "REQUEST" ? <Button kind="ghost" label="Answer in Today" onPress={() => setTab("today")} /> : null}
       {x.kind === "BLOCK" ? <Button kind="ghost" label="Remove block"
         onPress={act(() => api.post("/business/blocks/{id}/remove", {}, { id: x.id, action: "unblock:" + x.id }), "Block removed.")} /> : null}

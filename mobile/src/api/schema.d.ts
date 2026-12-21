@@ -382,6 +382,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/flights/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look up a flight: scheduled and expected arrival, terminal, and the pickup it suggests */
+        post: operations["postFlightsLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invitations": {
         parameters: {
             query?: never;
@@ -753,6 +770,23 @@ export interface paths {
         put?: never;
         /** Rate a completed ride */
         post: operations["postRequestsByIdFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/flight-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give the new flight after a cancellation or rebooking */
+        post: operations["postRequestsByIdFlightChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1720,6 +1754,9 @@ export interface components {
             seats: number;
             bags: number;
             zone: string;
+            flight?: components["schemas"]["Flight"];
+            /** Format: date-time */
+            flight_ready_at?: string;
             airport?: string | null;
             destination_zone?: string;
             distance_miles10?: number;
@@ -1834,6 +1871,7 @@ export interface components {
             book_now_fare_cents?: number;
             /** @enum {string} */
             collection?: "IN_APP" | "DIRECT";
+            flight?: components["schemas"]["Flight"];
         } & {
             [key: string]: unknown;
         };
@@ -1961,6 +1999,7 @@ export interface components {
             invitation_id?: string;
             drive_minutes_before?: number | null;
             conflict?: boolean;
+            flight?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -2041,6 +2080,53 @@ export interface components {
             decided_by: string | null;
             decided_at: string | null;
             fixture?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        Flight: {
+            airline: string;
+            number: string;
+            date: string;
+            airport: string;
+            terminal: string;
+            /** Format: date-time */
+            scheduled_arrival: string;
+            /** Format: date-time */
+            estimated_arrival: string;
+            /** @enum {string} */
+            status: "SCHEDULED" | "DELAYED" | "EARLY" | "IN_AIR" | "LANDED" | "AT_GATE" | "CANCELLED" | "DIVERTED";
+            walk_minutes: number;
+            international: boolean;
+            /** Format: date-time */
+            checked_at: string;
+            tracked: boolean;
+            /** Format: date-time */
+            ready_at: string;
+            /** Format: date-time */
+            early_ready_at?: string;
+            /** Format: date-time */
+            moved_from?: string;
+            clash?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        FlightLookup: {
+            airline: string;
+            number: string;
+            date: string;
+            airport: string;
+            terminal: string;
+            /** Format: date-time */
+            scheduled_arrival: string;
+            /** Format: date-time */
+            estimated_arrival: string;
+            /** @enum {string} */
+            status: "SCHEDULED" | "DELAYED" | "EARLY" | "IN_AIR" | "LANDED" | "AT_GATE" | "CANCELLED" | "DIVERTED";
+            walk_minutes: number;
+            international: boolean;
+            /** Format: date-time */
+            suggested_pickup_at: string;
+            provider: string;
         } & {
             [key: string]: unknown;
         };
@@ -2979,6 +3065,46 @@ export interface operations {
             };
         };
     };
+    postFlightsLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    airline: string;
+                    number: string;
+                    date: string;
+                    /** @enum {string} */
+                    airport: "IAH" | "HOU";
+                    international: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightLookup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getInvitations: {
         parameters: {
             query?: never;
@@ -3211,6 +3337,12 @@ export interface operations {
                     driver_id?: string;
                     /** @enum {string} */
                     driver_policy?: "ONLY" | "FIRST";
+                    flight?: {
+                        airline: string;
+                        number: string;
+                        date: string;
+                        international?: boolean;
+                    };
                 };
             };
         };
@@ -3964,6 +4096,52 @@ export interface operations {
         responses: {
             /** @description OK */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdFlightChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                    flight: {
+                        airline: string;
+                        number: string;
+                        date: string;
+                        international?: boolean;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

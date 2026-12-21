@@ -41,7 +41,7 @@ def corridor(origin, destination):
 def submit(market, rider, command):
     base = {"request_id","pickup_at","return_at","vehicle","seats","bags"}
     by_id, by_point = base|{"origin_id","destination_id"}, base|{"origin","destination"}
-    keys = set(command) - {"experience","price_mode","pay_with","driver_id","driver_policy"} if isinstance(command,dict) else None
+    keys = set(command) - {"experience","price_mode","pay_with","driver_id","driver_policy","flight"} if isinstance(command,dict) else None
     if keys not in (by_id, by_point):
         raise Problem(400,"Invalid itinerary fields")
     mode = command.get("price_mode","OFFERS")
@@ -60,6 +60,9 @@ def submit(market, rider, command):
         if not getattr(market, "BUSINESS", False):
             raise Problem(409,"Booking a chosen driver is in the quick demo for now")
         preferred = market._preferred(rider, command.get("driver_id"), command.get("driver_policy"), command["pickup_at"])
+    flight = command.get("flight")
+    if flight is not None and not getattr(market, "FLIGHT_TRACKING", False):
+        raise Problem(409,"In signed-in mode, link the flight from the ride after booking")
     key = command["request_id"]
     if not isinstance(key,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}",key):
         raise Problem(400,"Invalid itinerary key")
@@ -106,12 +109,18 @@ def submit(market, rider, command):
             raise Problem(400,"Return must follow the modeled arrival, including stops")
         trip = places_geo.corridor(leg_route["pickup"],leg_route["dropoff"]) if leg_route else corridor(start,end)
         payload = dict(options, **trip, pickup_at=stamp, request_id=str(uuid4()))
-        ride = staged.create(rider,payload,route=leg_route,price_mode=mode,pay_with=pay_with,preferred=preferred)
+        # One flight per itinerary: it goes with the first leg at the airport.
+        leg_flight = None
+        if flight is not None and trip["direction"] != "CITY" and not any(staged._requests[x].get("flight") for x in rides):
+            leg_flight = flight
+        ride = staged.create(rider,payload,route=leg_route,price_mode=mode,pay_with=pay_with,preferred=preferred,flight=leg_flight)
         earliest = dt(stamp)+timedelta(minutes=ride["duration_min"])
         rid = ride["id"]
         rides.append(rid)
         staged._trip_points[rid] = dict(itinerary_id=itinerary,leg=number,
                                         origin_id=start["id"],destination_id=end["id"])
+    if flight is not None and not any(staged._requests[x].get("flight") for x in rides):
+        raise Problem(400,"A flight goes with an airport ride")
     staged._itineraries[rider,key] = dict(id=itinerary,digest=digest,rides=rides)
     staged._event("ITINERARY_CREATED",itinerary,rider)
     for name in changed:
@@ -183,6 +192,9 @@ def load(db,m):
     for iid,n,rid,a,b in db.execute(
             "SELECT itinerary_id,leg,ride_id,origin_id,destination_id FROM itinerary_legs ORDER BY leg"):
         owner,row = indexed[iid]
+        if rid not in m._requests:   # archived (finished long ago): keep the itinerary's record only
+            row["rides"][n-1]=rid
+            continue
         if n>len(row["rides"]) or m._requests[rid]["passenger"]!=owner:
             raise RuntimeError("Invalid itinerary ownership or sequence")
         ride = m._requests[rid]
@@ -190,7 +202,7 @@ def load(db,m):
                     else corridor(PLACES[a],PLACES[b]))
         if any(ride.get(k)!=v for k,v in expected.items()):
             raise RuntimeError("Ride and itinerary disagree")
-        if n==2:
+        if n==2 and row["rides"][0] in m._requests:
             first=m._trip_points.get(row["rides"][0])
             if not first or (a,b)!=(first["destination_id"],first["origin_id"]):
                 raise RuntimeError("Invalid return route")

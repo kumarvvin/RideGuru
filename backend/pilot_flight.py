@@ -250,7 +250,8 @@ class FlightContinuity:
     def notices(self, uid):
         self.reconcile_notices()
         return sorted([{k: v for k, v in n.items() if k != "recipient"}
-                       for n in self._inbox.values() if n["recipient"] == uid],
+                       for n in [v for _, v in self._archived().entities("_inbox", person=uid)] + list(self._inbox.values())
+                       if n["recipient"] == uid],
                       key=lambda n: (n["read_at"] is not None, n["created_at"], n["id"]))
 
     def read_notice(self, uid, ident, body):

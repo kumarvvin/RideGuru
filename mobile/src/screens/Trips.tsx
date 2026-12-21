@@ -14,6 +14,7 @@ import { RiderPay, payLine } from "./Pay";
 import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
 import { MyDriversCard, ProposalCards } from "./Business";
+import { RiderFlight } from "./Flight";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
@@ -44,6 +45,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
       <Needs r={r} />
       {r.status === "RECOVERY_PENDING" ? <Banner kind="warn">Your driver had to cancel. We're finding a replacement at the same price.</Banner> : null}
       <FlightBox r={r} plan={plan} />
+      <RiderFlight r={r} />
       <SharingBlock r={r} />
       {r.sharing?.status === "MATCHED" ? null : offers === null ? <Muted>Loading offers…</Muted> : list.length === 0 ? (
         <>
@@ -136,6 +138,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
       <RiderPay r={r} />
+      <RiderFlight r={r} />
       <RescheduleBox r={r} />
       <ShareTripBox r={r} />
       <HelpButton r={r} />

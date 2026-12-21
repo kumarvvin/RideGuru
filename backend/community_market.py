@@ -7,6 +7,7 @@ Domain transaction lock; SQLite adapter provides durable local transactions. Act
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from threading import RLock
+from contextlib import contextmanager
 import uuid
 import re
 from hashlib import sha256
@@ -84,6 +85,37 @@ def synthetic_profile(now):
 
 def new_id():
     return str(uuid.uuid4())
+
+
+class NoArchive:
+    """History of rides that left the working set. In memory there is none; SQLite provides one."""
+
+    def rides(self, driver=None, passenger=None, status=None, limit=None):
+        return []
+
+    def entities(self, bucket, person=None):
+        return []
+
+    def completed_counts(self, since_day):
+        return []
+
+    def first_days(self):
+        return {}
+
+    def context(self, ride_ids):
+        return {}
+
+    def status_counts(self):
+        return {}
+
+    def money(self):
+        return {}
+
+    def people(self):
+        return {"riders": {}, "drivers": {}}
+
+
+NO_ARCHIVE = NoArchive()
 
 def request_id(value):
     if not isinstance(value,str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}",value):
@@ -168,9 +200,10 @@ from .payment_choice import PaymentChoice  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
+from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTracking, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -198,6 +231,13 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
         self._bid_keys={}
         self._profiles={name:synthetic_profile(clock()) for name in ("driver-a","driver-b")}
         self._events=[]
+        self._archive=None
+        self._by_driver=None
+        self._invited=None
+        # True while serving a read (set by SQLiteMarket): lookups may use indexes built once.
+        self._read_phase=False
+        # False only when the store knows nothing changed since the last full refresh, moments ago.
+        self._maintenance_due=True
         # Only pre-approved synthetic demo identities start with consent.
         self._availability={name:{"available":True,"until":(clock()+timedelta(days=30)).isoformat(),"version":1}
                             for name in self._profiles}
@@ -223,13 +263,71 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
     def _eligible(self, driver, ride):
         return not evaluate(self._profiles.get(driver),ride,self.clock())
 
+    def _archived(self):
+        """Rides finished long ago, kept in the database (read-only copies)."""
+        return self._archive or NO_ARCHIVE
+
+    @contextmanager
+    def _with_history(self, rides):
+        """Lay archived rides and their records back in place while views are built, then remove them."""
+        added = []
+        for bucket, items in self._archived().context([r["id"] for r in rides]).items():
+            target = getattr(self, bucket)
+            for k, v in items.items():
+                if k not in target:
+                    target[k] = v
+                    added.append((target, k))
+        try:
+            yield
+        finally:
+            for target, k in reversed(added):
+                target.pop(k, None)
+
+    @contextmanager
+    def _driver_index(self):
+        """Look up each driver's rides from one pass over all rides, while nothing reassigns them.
+        Without it, checking every invitation rescanned every ride: quadratic as bookings grow."""
+        if self._by_driver is not None:
+            yield
+            return
+        index = {}
+        for r in self._requests.values():
+            if r.get("driver"):
+                index.setdefault(r["driver"], []).append(r)
+        self._by_driver = index
+        try:
+            yield
+        finally:
+            self._by_driver = None
+
+    def _rides_of(self, driver):
+        if self._by_driver is None and self._read_phase:
+            self._by_driver = {}
+            for r in self._requests.values():
+                if r.get("driver"):
+                    self._by_driver.setdefault(r["driver"], []).append(r)
+        return self._by_driver.get(driver, ()) if self._by_driver is not None else \
+            [r for r in self._requests.values() if r.get("driver")==driver]
+
+    def _searching(self, rid):
+        """Does this ride have an active invitation? (indexed while serving a read)"""
+        if self._invited is None and self._read_phase:
+            self._invited = {i["request"] for i in self._invites.values() if i["active"]}
+        if self._invited is not None:
+            return rid in self._invited
+        return any(i["request"]==rid and i["active"] for i in self._invites.values())
+
+    def _drop_indexes(self):
+        self._by_driver = None
+        self._invited = None
+
     def _driver_rides(self, driver, exclude=None):
-        return [r for r in self._requests.values() if r.get("driver")==driver
+        return [r for r in self._rides_of(driver) if r.get("driver")==driver
                 and r["status"] in ACTIVE and r["id"]!=exclude]
 
     def _itinerary(self,driver,exclude=None):
         rides=self._collapse_shared(self._driver_rides(driver,exclude))
-        completed=[r for r in self._requests.values() if r.get("driver")==driver
+        completed=[r for r in self._rides_of(driver) if r.get("driver")==driver
                    and r["status"]=="COMPLETED" and self.clock()-dt(r["completed_at"])<timedelta(hours=24)]
         if completed:
             rides.append(max(completed,key=lambda r:dt(r["completed_at"])))
@@ -287,10 +385,12 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
         return result
 
     def _expire_market(self):
-        for i in self._invites.values():
-            if i["active"]:
-                try:self._active_invite(i["driver"],i["id"])
-                except Problem:i["active"]=False
+        # Checking invitations reassigns no ride, so one index of drivers' rides serves the pass.
+        with self._driver_index():
+            for i in self._invites.values():
+                if i["active"]:
+                    try:self._active_invite(i["driver"],i["id"])
+                    except Problem:i["active"]=False
         for o in self._offers.values():
             if o["status"] in ("OFFERED","REVIEW_REQUIRED") and not self._invites[o["invitation"]]["active"]:
                 o["status"]="CLOSED"
@@ -326,10 +426,12 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
                                     "active":True}
 
     def _request_view(self, ride, share_readiness=True):
-        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id")})
+        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id","flight")})
+        if ride.get("flight"):
+            result["flight"]=self._flight_view(ride)
         if ride["status"] in OPEN:
             state=self._dispatch_state.get(ride["id"],{"rounds":0})
-            active=any(i["request"]==ride["id"] and i["active"] for i in self._invites.values())
+            active=self._searching(ride["id"])
             exhausted=state["rounds"]>=SEARCH_ROUNDS
             manual=exhausted and not active and self._search_can_reopen(ride,state,self.clock())
             result["dispatch_status"]=("SEARCHING" if active else
@@ -391,11 +493,12 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
     def dispatch_cycle(self):
         self._expire_market()
         retried=0
+        invited={i["request"] for i in self._invites.values() if i["active"]}   # one pass, not one per ride
         for ride in self._requests.values():
             if ride["status"] not in OPEN or dt(ride["pickup_at"])<=self.clock():
                 continue
             state=self._dispatch_state.get(ride["id"],{"rounds":0,"next_retry_at":self.clock().isoformat()})
-            if any(i["request"]==ride["id"] and i["active"] for i in self._invites.values()):
+            if ride["id"] in invited:
                 continue
             if state["rounds"]>=SEARCH_ROUNDS:
                 if self._next_window_at(state)>self.clock() or not self._search_can_reopen(ride,state,self.clock()):
@@ -423,7 +526,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
-    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None):
+    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None, flight=None):
         """route (from itineraries, never from the client body): exact points and their estimate."""
         destination = None
         if isinstance(body, dict) and body.get("direction") == "CITY":
@@ -453,6 +556,10 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
             details["pay_with"] = pay_with
         if preferred is not None:
             details["preferred_driver_id"], details["preferred_policy"] = preferred
+        if flight is not None:
+            if direction == "CITY":
+                raise Problem(400, "A flight goes with an airport ride")
+            self._attach_flight(details, flight, airport, direction, pickup)
         requested=dict(airport=airport,zone=zone,direction=direction,pickup_at=pickup.isoformat(),
                        distance_miles10=miles+details.get("stop_extra_miles10",0),
                        duration_min=minutes+details.get("stop_extra_minutes",0),**deepcopy(details))
@@ -532,6 +639,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
             collection=(r.get("locked_pricing") or {}).get("collection") or self._collection_for(driver,r)
             if collection:
                 item["collection"]=collection
+            if r.get("flight"):
+                item["flight"]=self._flight_view(r)
             # This driver's own latest offer, so a reload shows it (#40). Never other drivers' offers.
             mine=[o for o in self._offers.values() if o["invitation"]==iid and o["driver"]==driver]
             if mine:
@@ -740,9 +849,23 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
                 self._profiles[name] = fresh
 
     def _refresh(self):
+        # Maintenance changes rides and invitations: no read indexes while it runs, none left after.
+        reading, self._read_phase = self._read_phase, False
+        self._drop_indexes()
+        try:
+            self._refresh_now()
+        finally:
+            self._drop_indexes()
+            self._read_phase = reading
+
+    def _refresh_now(self):
         self._renew_demo_fixtures()
+        if not self._maintenance_due:
+            return   # a read just after a full refresh that changed nothing (see SQLiteMarket)
         if self.VERIFICATION:
             self.check_all_expiry()
+        if self.FLIGHT_TRACKING:
+            self.track_flights()
         self._expire_market()
         for driver in self._profiles:
             self._recheck(driver)
@@ -883,7 +1006,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
         return self._journeys.setdefault(r["id"],journey.new_journey())
 
     def _flight_hold(self,rid):
-        return False  # Authenticated pilot supplies the flight continuity policy.
+        # Quick demo: tracked flights. Signed-in mode overrides this with its flight continuity policy.
+        return self._tracked_flight_hold(rid)
 
     def _safety_block(self,rid):
         return any(c["ride_id"]==rid and c["status"]!="RESOLVED" and c["category"] in ("IDENTITY_MISMATCH","EMERGENCY","UNSAFE_DRIVING","HARASSMENT")
@@ -1214,8 +1338,11 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
                 return 200,self.case_list(uid,role)
             if path=="/trip-history" and role=="driver" and method=="GET":
                 # Past trips keep the areas, not the rider's exact pickup and drop-off points.
-                return 200,[{k:v for k,v in self._request_view(r).items() if k not in ("pickup_point","dropoff_point")}
-                            for r in self._requests.values() if r.get("driver")==uid and r["status"]=="COMPLETED"]
+                past=self._archived().rides(driver=uid,status="COMPLETED")
+                done=past+[r for r in self._requests.values() if r.get("driver")==uid and r["status"]=="COMPLETED"]
+                with self._with_history(past):
+                    return 200,[{k:v for k,v in self._request_view(self._requests.get(r["id"],r)).items()
+                                 if k not in ("pickup_point","dropoff_point")} for r in done]
             case_match=re.fullmatch(r"/safety-cases/([a-f0-9-]{36})/decision",path)
             if case_match and role=="reviewer" and method=="POST":
                 return 200,self.case_decision(uid,case_match.group(1),body)
@@ -1235,7 +1362,11 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
                 return itineraries.submit(self,uid,body)
             if path=="/requests" and role=="passenger":
                 if method=="POST": return 201,self.create(uid,body)
-                if method=="GET": return 200,[itineraries.private_view(self,r) for r in self._requests.values() if r["passenger"]==uid]
+                if method=="GET":
+                    past=self._archived().rides(passenger=uid)
+                    mine=past+[r for r in self._requests.values() if r["passenger"]==uid]
+                    with self._with_history(past):
+                        return 200,[itineraries.private_view(self,self._requests.get(r["id"],r)) for r in mine]
             if path=="/return-anchors" and role=="driver" and method=="GET":
                 return 200,self.return_anchors(uid)
             if path=="/return-plan" and role=="driver" and method=="POST":
@@ -1248,6 +1379,9 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
             if role=="driver" and path=="/verification/scan" and method=="POST":return 200,self.scan(uid,body)
             if role=="driver" and path=="/verification/work-status" and method=="POST":return 200,self.set_work_status(uid,body)
             if role=="driver" and path=="/verification/dispute" and method=="POST":return 200,self.dispute(uid,body)
+            if role=="passenger" and path=="/flights/lookup" and method=="POST":
+                if not self.FLIGHT_TRACKING:raise Problem(409,"In signed-in mode, link the flight from the ride after booking")
+                return 200,self.flight_lookup(body)
             routed=self._business_route(uid,role,method,path,body)
             if routed is not None:
                 return routed
@@ -1281,7 +1415,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer|collected|request-payment|pay)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer|collected|request-payment|pay|flight-change)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -1302,6 +1436,9 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, PaymentC
                     return 200,self.request_payment(uid,rid,body)
                 if area=="requests" and action=="pay" and role=="passenger" and method=="POST":
                     return 200,self.pay_in_app(uid,rid,body)
+                if area=="requests" and action=="flight-change" and role=="passenger" and method=="POST":
+                    if not self.FLIGHT_TRACKING:raise Problem(409,"In signed-in mode, change the flight from the flight plan")
+                    return 200,self.change_flight(uid,rid,body)
                 if area=="requests" and action=="share-ride" and role=="passenger" and method=="POST":
                     return 200,self.opt_in_sharing(uid,rid,body)
                 if area=="requests" and action=="share-answer" and role=="passenger" and method=="POST":
