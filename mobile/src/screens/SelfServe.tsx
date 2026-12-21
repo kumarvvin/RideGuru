@@ -55,6 +55,45 @@ export function RescheduleBox({ r }: { r: R }) {
   );
 }
 
+/** Signed in: book a completed trip again (same places, car and comfort) at a new time. Drivers send fresh offers. */
+export function RideAgainBox({ r, onBooked }: { r: R; onBooked?: () => void }) {
+  const { api, toast, refresh } = useApp();
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(() => {
+    const d = new Date(Date.now() + 86400000);
+    const src = new Date(r.pickup_at);
+    d.setHours(src.getHours(), src.getMinutes(), 0, 0);
+    return d;
+  });
+  const book = async () => {
+    if (at.getTime() <= Date.now()) return toast("Choose a pickup time in the future.", true);
+    try {
+      await api.post("/requests/{id}/repeat", { pickup_at: at.toISOString() }, { id: r.id, action: "repeat:" + r.id + ":" + at.toISOString() });
+      toast("Ride requested. Offers will appear in Trips.");
+      setOpen(false);
+      onBooked?.();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      refresh();
+    }
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={tr("Ride again")}
+        onPress={() => setOpen(!open)} style={{ minHeight: 32, justifyContent: "center" }}>
+        <Text style={{ fontWeight: "700", color: C.info }}>{open ? "▾" : "▸"} Ride again</Text>
+      </Pressable>
+      {open ? (
+        <>
+          <TimePicker label="New pickup time" value={at} onChange={setAt} />
+          <Button label="Request offers for this trip" onPress={book} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 export function receiptLines(p: Pricing): [string, number][] {
   const lines: [string, number][] = [];
   if (p.suggested_fare_cents !== undefined && p.driver_raise_cents) {

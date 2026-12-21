@@ -176,6 +176,8 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
                 return 201,self.create(uid,fresh)
             command = {k:fresh[k] for k in ("vehicle","seats","bags","experience","pickup_at")}
             command.update(request_id=new_id(),return_at=None)
+            if r.get("comfort"):
+                command["comfort"] = deepcopy(r["comfort"])
             if r.get("pickup_point"):
                 command.update(origin=dict(r["pickup_point"]),destination=dict(r["dropoff_point"]))
             else:

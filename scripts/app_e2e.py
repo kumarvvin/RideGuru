@@ -1937,6 +1937,8 @@ def flight_tracking(browser, log):
         web.as_demo("Rider B")
         web.tab("Trips")
         check(web.page.locator("[data-flight-moved]").count() == 1, "the rider is told the pickup moved: " + web.text()[:600])
+        check(web.page.locator("[data-arrival-guide]").count() == 1 and "Sample guide" in web.page.text_content("[data-arrival-guide]"),
+              "the rider gets the sample gate-to-car guide")
         web.as_demo("Driver A")
         check("RG 106" in web.text() and web.page.locator("[data-flight='DELAYED']").count() >= 1, "the driver's invitation shows the flight: " + web.text()[:600])
         check(not web.errors, web.errors)
@@ -1962,8 +1964,137 @@ def mobile_flight_tracking(browser, log):
         check(ride["flight"]["number"] == "306" and ride["pickup_at"] >= ride["flight"]["ready_at"][:19], f"booked with the flight: {ride['pickup_at']}")
         phone.tab("Trips")
         check("RG 306" in phone.text(), "Trips shows the flight: " + phone.text()[:400])
+        phone.page.get_by_role("button", name=re.compile("Your way to the car")).click()
+        time.sleep(0.4)
+        check("Sample guide" in phone.page.get_by_test_id("arrival-guide").inner_text(), "the phone shows the sample gate-to-car guide")
         check(not phone.errors, phone.errors)
         log("phone: RG 306 looked up (late), booked with the pickup after the real arrival")
+
+
+def comfort(browser, log):
+    """Comfort preferences (quiet, cabin temperature) reach drivers in both apps, at the same suggested fare."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        app = Screen(browser, base, "comfort")
+        app.set_time("#pickup", 30)
+        app.page.click("[data-comfort-box] summary")
+        app.page.click('[data-comfort-flag="quiet"]')
+        app.page.click('[data-cabin="COOL"]')
+        app.tap("Request offers")
+        check("Ride requested" in app.toast(), "booking toast")
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride.get("comfort") == {"quiet": True, "cabin": "COOL"}, f"ride keeps only what was asked: {ride.get('comfort')}")
+        app.as_demo("Driver A")
+        text = app.text()
+        check("Quiet ride" in text and "Cabin cool" in text, "web driver sees the comfort chips")
+        phone = Phone(browser, url, "phone")
+        phone.page.get_by_role("radio", name="City ride").click()
+        phone.choose("From area", "Katy")
+        phone.choose("To area", "Downtown")
+        phone.tap("Comfort: quiet")
+        phone.page.get_by_role("checkbox", name="Comfort: Bringing a pet").click()
+        phone.page.get_by_role("radio", name="Warm").click()
+        phone.tap("Find a driver now")
+        check("Ride requested" in phone.toast(), "phone booking toast: " + phone.toast())
+        rides = demo_get(base, "rider-a", "/requests")
+        check(any(r.get("comfort") == {"pet": True, "cabin": "WARM"} for r in rides), "phone ride keeps pet + warm")
+        phone.be("Driver A")
+        phone.tab("Today")
+        text = phone.text()
+        check("Bringing a pet" in text and "Cabin warm" in text, "phone driver sees the comfort chips")
+        check(not app.errors and not phone.errors, app.errors + phone.errors)
+        log("comfort preferences reach drivers from both apps")
+
+
+def trip_segments(browser, log):
+    """Trips split into Active (pickup within 12 hours), Upcoming and Past, in both apps."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        for key, minutes in (("segments-soon-01", 40), ("segments-later-01", 26 * 60)):
+            pickup = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+            demo_post(base, "rider-a", "/itineraries", {"request_id": key, "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                      "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        app = Screen(browser, base, "web")
+        app.tab("Trips")
+        check("Active · 1" in app.text() and "Upcoming · 1" in app.text(), "web segment counts: " + app.text()[:300])
+        check(app.text().count("Choose your driver") == 1, "web Active shows only the soon ride")
+        app.page.click('[data-seg="UPCOMING"]')
+        time.sleep(1.2)
+        check(app.text().count("Choose your driver") == 1, "web Upcoming shows the later ride")
+        phone = Phone(browser, url, "phone")
+        phone.tab("Trips")
+        check(phone.text().count("Choose your driver") == 1, "phone Active shows only the soon ride")
+        phone.page.get_by_role("radio", name=re.compile("^Upcoming")).click()
+        time.sleep(1.2)
+        check(phone.text().count("Choose your driver") == 1, "phone Upcoming shows the later ride")
+        check(not app.errors and not phone.errors, app.errors + phone.errors)
+        log("trips split into Active and Upcoming in both apps")
+
+
+def saved_places(browser, log):
+    """Home and Work: saved on the device in both apps, then one tap fills the drop-off."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        photon = lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE))
+        web = Screen(browser, base, "saved-places", where_to=True)
+        web.page.route("https://photon.komoot.io/api/**", photon)
+        web.page.click('[data-save-place="home"]')
+        time.sleep(0.4)
+        web.page.fill("#where-dropoff", "Katy Mi")
+        time.sleep(1.2)
+        web.page.click('[data-suggest^="Katy Mills"]')
+        time.sleep(0.8)
+        check("Home saved" in web.toast(), "web save toast: " + web.toast())
+        web.page.reload()
+        web.page.wait_for_selector("h1")
+        time.sleep(0.8)
+        row = web.page.locator('[data-saved-place="home"]')
+        check(row.count() == 1 and "Katy Mills" in row.inner_text(), "web Home survives a reload")
+        row.click()
+        time.sleep(0.6)
+        check(web.page.input_value("#where-dropoff").startswith("Katy Mills"), "one tap on Home fills the drop-off")
+        phone = Phone(browser, url, "phone-saved", where_to=True)
+        phone.page.route("https://photon.komoot.io/api/**", photon)
+        phone.page.get_by_test_id("save-work").click()
+        time.sleep(0.5)
+        phone.page.get_by_test_id("where-Work address").fill("bush")
+        time.sleep(0.8)
+        phone.page.get_by_test_id("suggestion").first.click()
+        time.sleep(0.8)
+        check("Work saved" in phone.toast(), "phone save toast: " + phone.toast())
+        check(phone.page.get_by_test_id("saved-work").count() == 1, "phone shows Work")
+        phone.page.get_by_test_id("saved-work").click()
+        time.sleep(0.6)
+        check(phone.page.get_by_test_id("where-pickup").count() == 1, "one tap on Work opens search for the pickup")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("Home and Work saved on the device in both apps")
+
+
+def ridecheck(browser, log):
+    """RideCheck (web logic in the real page): a car that stays put mid-trip prompts the rider; moving, "I'm OK" or the drop-off clear it."""
+    with server(pilot=False) as base:
+        app = Screen(browser, base, "ridecheck")
+        result = app.page.evaluate("""() => {
+          const real = Date.now; let t = real(); Date.now = () => t;
+          try {
+            const r = { id: "ride-check-01", status: "IN_PROGRESS" }, here = { lat: 29.70, lon: -95.40 }, moved = { lat: 29.72, lon: -95.40 };
+            const out = {};
+            out.first = rideCheck(r, here, false) === null;
+            t += 3 * 60000; out.early = rideCheck(r, here, false) === null;
+            t += 2 * 60000; const ask = rideCheck(r, here, false);
+            out.asks = ask ? ask.textContent : null;
+            out.moving = rideCheck(r, moved, false) === null;
+            t += 5 * 60000; const again = rideCheck(r, moved, false);
+            document.body.append(again);
+            [...again.querySelectorAll("button")].find(b => b.textContent === "I'm OK").click();
+            out.dismissed = !document.querySelector("[data-ridecheck]") && rideCheck(r, moved, false) === null;
+            t += 5 * 60000; out.nearEnd = rideCheck({ ...r, id: "ride-check-02" }, here, true) === null;
+            out.assigned = rideCheck({ id: "ride-check-03", status: "ASSIGNED" }, here, false) === null;
+            return out;
+          } finally { Date.now = real; }
+        }""")
+        check(result["first"] and result["early"], f"no prompt before 4 minutes: {result}")
+        check(result["asks"] and "hasn't moved for 5 min" in result["asks"] and "Get help" in result["asks"], f"prompt after 4 minutes: {result}")
+        check(result["moving"] and result["dismissed"] and result["nearEnd"] and result["assigned"], f"moving, I'm OK, drop-off and not-started clear it: {result}")
+        check(not app.errors, app.errors)
+        log("RideCheck asks after 4 minutes standing still mid-trip; moving, I'm OK and the drop-off clear it")
 
 
 JOURNEYS = {
@@ -1998,6 +2129,10 @@ JOURNEYS = {
     "rider_self_serve": rider_self_serve,
     "trip_link": trip_link,
     "driver_net": driver_net,
+    "comfort": comfort,
+    "trip_segments": trip_segments,
+    "saved_places": saved_places,
+    "ridecheck": ridecheck,
     "public_rates": public_rates,
     "withdraw_offer": withdraw_offer,
     "shared_rides": shared_rides,

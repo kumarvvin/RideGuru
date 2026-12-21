@@ -8,11 +8,13 @@ import { Pressable, TextInput, View } from "react-native";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { VEHICLE_NAMES, clock, count, maxBags, miles, money, shortLabel } from "../format";
-import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, Text, s as ui } from "../ui";
+import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, StickyBar, Text, s as ui } from "../ui";
 import { TripMap } from "./Tracking";
 import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { PayChoice, type PayWith } from "./Pay";
+import { ComfortChoice, comfortField, NO_COMFORT } from "./Comfort";
+import { savePlace, savedPlaces, type SavedKind } from "../places";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
 import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
@@ -107,6 +109,12 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [searching, setSearching] = useState(false);
   const [later, setLater] = useState(false);
   const [payWith, setPayWith] = useState<PayWith>("EITHER");
+  const [comfort, setComfort] = useState(NO_COMFORT);
+  const who = (conn.mode === "demo" ? conn.actor : conn.session?.account.username) ?? "guest";
+  const [saved, setSaved] = useState(() => savedPlaces(who));
+  useEffect(() => setSaved(savedPlaces(who)), [who]);
+  const [saving, setSaving] = useState<SavedKind | null>(null);
+  const [editPlaces, setEditPlaces] = useState(false);
   const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
   const [flight, setFlight] = useState<FlightPick>(newFlight);
   const [laterAt, setLaterAt] = useState(() => new Date(Math.ceil((Date.now() + 60 * 60000) / (15 * 60000)) * 15 * 60000));
@@ -126,6 +134,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   for (const r of [...(rides ?? [])].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))) {
     for (const p of [r.dropoff_point, r.pickup_point]) if (p && !recent.some((x) => x.label === p.label)) recent.push(p);
   }
+  // Saved places come first in search suggestions too.
+  for (const p of [saved.work, saved.home]) if (p && !recent.some((x) => x.label === p.label)) recent.unshift(p);
   const deals = (flash ?? []).filter((l) => new Date(l.until).getTime() > Date.now());
 
   useEffect(() => {
@@ -177,6 +187,28 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     </Pressable>
   );
 
+  // 0. Saving Home or Work: one search field, kept on this device.
+  if (saving) {
+    const name = saving === "home" ? "Home" : "Work";
+    return (
+      <View style={{ gap: 14 }}>
+        <Row><Button kind="ghost" label="‹ Back" onPress={() => setSaving(null)} /></Row>
+        <H1>{name === "Home" ? "Save Home" : "Save Work"}</H1>
+        <Card>
+          <PlaceSearch label={name + " address"} value={null} recent={recent} autoFocus
+            onPick={(p) => {
+              if (!p) return;
+              setSaved(savePlace(who, saving, p));
+              setSaving(null);
+              setEditPlaces(false);
+              toast(name + " saved on this device.");
+            }} />
+        </Card>
+        <Muted small>Saved on this device only. You can change or remove it any time.</Muted>
+      </View>
+    );
+  }
+
   // 1. Home
   if (!searching && !(pickup && dropoff)) {
     const open = () => setSearching(true);
@@ -222,6 +254,13 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
         </View>
         <H2>Places</H2>
         <Card style={{ paddingVertical: 4, gap: 0 }}>
+          {([["home", "Home"], ["work", "Work"]] as [SavedKind, string][]).map(([kind, name]) => {
+            const p = saved[kind];
+            return p && !editPlaces
+              ? place(kind, name, shortLabel(p.label), () => { setDropoff({ ...p, area: null }); setSearching(!pickup); }, undefined, "saved-" + kind)
+              : place(kind, p ? "Change " + name : "Add " + name, p ? shortLabel(p.label) : "Save an address for one-tap booking",
+                () => setSaving(kind), undefined, "save-" + kind);
+          })}
           {AIRPORT_POINTS.map((a) => {
             const deal = deals.find((l) => l.airport === a.area);
             return place("plane", a.label, deal ? null : "Airport pickup or drop-off",
@@ -229,9 +268,17 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               deal ? `↘ Empty car leaving ${deal.airport} for ${deal.zone} · save ${deal.discount_percent}%` : undefined,
               deal ? "flash-airport" : undefined);
           })}
-          {recent.slice(0, 4).map((p) => place("clock", p.label.split(",")[0], p.label.split(",").slice(1).join(",").trim(),
+          {recent.filter((p) => p !== saved.home && p !== saved.work).slice(0, 4).map((p) => place("clock", p.label.split(",")[0], p.label.split(",").slice(1).join(",").trim(),
             () => { setDropoff(p); setSearching(!pickup); }))}
         </Card>
+        {saved.home || saved.work ? (
+          <Row>
+            <Muted small>Home and Work stay on this device.</Muted>
+            <Button kind="ghost" label={editPlaces ? "Done" : "Edit"} onPress={() => setEditPlaces(!editPlaces)} />
+            {editPlaces ? <Button kind="ghost" label="Remove both" onPress={() => {
+              savePlace(who, "home", null); setSaved(savePlace(who, "work", null)); setEditPlaces(false); }} /> : null}
+          </Row>
+        ) : null}
         {testPlaces}
       </View>
     );
@@ -273,7 +320,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       destination: { lat: dropoff!.lat, lon: dropoff!.lon, label: dropoff!.label },
       pickup_at: pickupAt().toISOString(), return_at: null, vehicle: pick.vehicle, seats, bags, price_mode: how,
       pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
-      ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}),
+      ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}), ...comfortField(comfort),
     };
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
@@ -344,6 +391,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
             : `Nearby drivers send their own prices, never more than ${money(pick.max_total_cents)}. You choose one.`}</Muted>
           {how === "OFFERS" && !pilot ? <ShareChoice stops={share} setStops={setShare} fallback={fallback} setFallback={setFallback} privateOnly={false} /> : null}
           {pilot ? null : <PayChoice value={payWith} onChange={setPayWith} />}
+          <ComfortChoice value={comfort} onChange={setComfort} />
           {pilot ? null : <DriverChoice value={driverPick} onChange={setDriverPick} />}
           {!pilot && quote?.direction === "FROM_AIRPORT" ? <FlightBox value={flight} onChange={setFlight} airport={quote.airport ?? "IAH"}
             setPickup={(d) => { setLater(true); setLaterAt(d); }} /> : null}
@@ -351,6 +399,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
             <Stepper label="Riders" value={seats} min={1} max={pick.seats} unit={["rider", "riders"]} onChange={(n) => { setSeats(n); setBags(Math.min(bags, maxBags(pick.vehicle, n))); }} />
             <Stepper label="Bags" value={bags} min={0} max={maxBags(pick.vehicle, seats)} unit={["bag", "bags"]} onChange={setBags} />
           </Row>
+          <StickyBar trip={quote ? `About ${(quote.distance_miles10 / 10).toFixed(1)} mi · ${quote.duration_min} min drive` : null}>
           <Row style={{ flexWrap: "nowrap" }}>
             <View style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: "#2a3650", backgroundColor: C.surface, justifyContent: "center" }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -362,6 +411,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               <Button kind="accent" testID="where-book" label={how === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents!) : "Get offers"} onPress={book} />
             </View>
           </Row>
+          </StickyBar>
           {quote ? <Muted small>{quote.notice ?? ""}</Muted> : null}
         </>
       ) : null}

@@ -629,7 +629,7 @@
    "Driver B": "Conductor B",
    "Your driver": "Tu conductor",
    "Sedan": "Sedán",
-   "Comfort": "Confort",
+   "Comfort": "Comodidad",
    "Premium": "Premium",
    "Food": "Comida",
    "Grocery": "Supermercado",
@@ -1437,7 +1437,51 @@
    "Driver keeps 100% · direct pay, no app fee": "El conductor se queda con el 100% · pago directo, sin cargo de la app",
    "PIN keypad": "Teclado del PIN",
    "Delete digit": "Borrar dígito",
-   "Clear PIN": "Borrar PIN"
+   "Clear PIN": "Borrar PIN",
+   " · quiet, temperature, luggage, pets": " · silencio, temperatura, equipaje, mascotas",
+   "quiet, temperature, luggage, pets": "silencio, temperatura, equipaje, mascotas",
+   "Quiet ride": "Viaje en silencio",
+   "Help with luggage": "Ayuda con el equipaje",
+   "Bringing a pet": "Llevo una mascota",
+   "Extra trunk space": "Más espacio en el maletero",
+   "Cabin temperature": "Temperatura de la cabina",
+   "Cabin cool": "Cabina fresca",
+   "Cabin warm": "Cabina cálida",
+   "No preference": "Sin preferencia",
+   "Cool": "Fresca",
+   "Warm": "Cálida",
+   "Your driver sees these. They don't change the price.": "Tu conductor ve esto. No cambia el precio.",
+   "Active": "Activos",
+   "Upcoming": "Próximos",
+   "Past": "Anteriores",
+   "Ride again": "Viajar de nuevo",
+   "Request offers for this trip": "Pedir ofertas para este viaje",
+   "No past rides yet.": "Aún no hay viajes anteriores.",
+   "Home": "Casa",
+   "Work": "Trabajo",
+   "Add Home": "Agregar casa",
+   "Add Work": "Agregar trabajo",
+   "Change Home": "Cambiar casa",
+   "Change Work": "Cambiar trabajo",
+   "Save Home": "Guardar casa",
+   "Save Work": "Guardar trabajo",
+   "Save an address for one-tap booking": "Guarda una dirección para reservar con un toque",
+   "Home address": "Dirección de casa",
+   "Work address": "Dirección del trabajo",
+   "Search an address": "Busca una dirección",
+   "Saved on this device only. You can change or remove it any time.": "Se guarda solo en este dispositivo. Puedes cambiarla o quitarla cuando quieras.",
+   "Home and Work stay on this device. ": "Casa y Trabajo se quedan en este dispositivo. ",
+   "Home and Work stay on this device.": "Casa y Trabajo se quedan en este dispositivo.",
+   "Home saved on this device.": "Casa guardada en este dispositivo.",
+   "Work saved on this device.": "Trabajo guardado en este dispositivo.",
+   "Edit": "Editar",
+   "Remove both": "Quitar ambas",
+   "Your way to the car": "Tu camino al auto",
+   "Clear passport control and customs first": "Pasa primero por migración y aduana",
+   "Your carousel number is on the arrivals board": "El número de tu banda está en la pantalla de llegadas",
+   "Sample guide for test mode. Doors and zones are examples: follow the signs at the airport.": "Guía de ejemplo para el modo de prueba. Las puertas y zonas son ejemplos: sigue las señales del aeropuerto.",
+   "I'm OK": "Estoy bien",
+   "Just finished": "Recién terminados"
   },
   "patterns": [
    [
@@ -2411,6 +2455,34 @@
    [
     "^Flight (\\S+) (\\d+)$",
     "Vuelo {1} {2}"
+   ],
+   [
+    "^Follow signs to baggage claim in terminal (\\S+)$",
+    "Sigue las señales al reclamo de equipaje en la terminal {1}"
+   ],
+   [
+    "^Leave through Sample door (\\S+) on the arrivals level$",
+    "Sal por la puerta de ejemplo {1} en el nivel de llegadas"
+   ],
+   [
+    "^Meet your driver at Sample rideshare zone (\\S+)$",
+    "Encuentra a tu conductor en la zona de ejemplo {1}"
+   ],
+   [
+    "^Meet at Sample rideshare zone (\\S+)$",
+    "Punto de encuentro: zona de ejemplo {1}"
+   ],
+   [
+    "^Sample door (\\S+) \\(sample\\)$",
+    "Puerta de ejemplo {1} (ejemplo)"
+   ],
+   [
+    "^about (\\d+) min$",
+    "unos {1} min"
+   ],
+   [
+    "^Your car hasn't moved for (\\d+) min\\. Everything OK\\?$",
+    "Tu auto no se ha movido en {1} min. ¿Todo bien?"
    ]
   ]
  }

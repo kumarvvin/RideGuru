@@ -28,7 +28,7 @@ The Phase column says which PR delivers the item.
 | Sliding segmented control, spring sheets, press scale | Missing | CSS only; honours reduced motion | A |
 | Toasts at the top that dismiss themselves | Partial | Today they sit at the bottom | A |
 | Frosted bottom nav with icons | Partial | Frosted already; icons are missing | A |
-| Sticky booking bar (distance, duration, Request) | Missing | | A |
+| Sticky booking bar (distance, duration, Request) | Done in A (web) and B (phone) | Phone: pinned bar with the trip line | A, B |
 
 ## Rider
 
@@ -37,11 +37,11 @@ The Phase column says which PR delivers the item.
 | Compare driver offers and accept one | Have | Offer cards on Trips | — |
 | Offer card shows rating, payment type, what the driver keeps | Done in A | Rating shows from 3 ratings (signed-in); ETA is not meaningful for scheduled pickups | A |
 | Flight number, live status, delay moves the pickup | Have | `flight_tracking.py`, `pilot_flight.py` | — |
-| Terminal, door and baggage-claim guide | Missing | Synthetic curbside zones per terminal | B |
+| Terminal, door and baggage-claim guide | Done in B | Sample doors and zones, labelled as samples; real wayfinding data needs airport approval | B |
 | Show pickup PIN card with copy | Partial | PIN is shown; card and copy are missing | A |
 | Share live trip link | Have | `trip_share.py` | — |
 | SOS and support drawer | Have | Safety report and 911 guidance | — |
-| RideCheck when the car stops off-route | Missing | Prompt from live-location gaps | B |
+| RideCheck when the car stops off-route | Done in B (stops) | Asks after 4 min standing still mid-trip, worked out on the rider's device. Route deviation is not checked yet | B |
 | Chat with the driver | Have | `trip_contact.py` | — |
 | Quick-reply chips in chat | Missing | | A |
 | Photo of the exact pickup spot in chat | Missing | Size-capped image, synthetic only | D |
@@ -49,12 +49,12 @@ The Phase column says which PR delivers the item.
 | Trip complete: rating, tags, tip, receipt | Have | Tips in PR #97 | — |
 | Receipt shows what the driver keeps | Partial | Fee shown; "driver keeps 95%" line is missing | A |
 | Direct pay marked paid | Have | Driver marks it; rider sees it | — |
-| Trips tab: Active / Upcoming / Past, rebook | Partial | One list; rebook exists | B |
-| Saved places (Home, Work) | Missing | | B |
+| Trips tab: Active / Upcoming / Past, rebook | Done in B | Ride again (signed in) uses the existing repeat route | B |
+| Saved places (Home, Work) | Done in B | Kept on the device only, per rider | B |
 | Switch to driver mode (test mode) | Have | Test-mode sheet | — |
 | Multi-stop (up to 3) with live fare | Have | `experience.stops` | — |
 | Round trip | Have | `return_at` | — |
-| Comfort preferences (quiet, cabin temp, luggage help, pet, trunk) | Missing | Rider sets them; driver sees them | B |
+| Comfort preferences (quiet, cabin temp, luggage help, pet, trunk) | Done in B | Never priced or used to choose drivers; Ride again keeps them | B |
 | Favourite drivers after a completed trip | Have (signed-in) | `/favorites`, "Saved driver" chip on offers (Phase A) | — |
 | Offer to favourites first | Have (signed-in) | `PREFERRED_FIRST`: the first invitation round goes only to the saved driver; a fixed 5-minute hold is not built | D (cross-lane) |
 | Split fare with up to 3 co-riders | Missing | Payments | D (cross-lane) |

@@ -20,6 +20,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
+from . import airport_guide
 from .app import Problem, dt
 from .community_market import fields, get_enum
 
@@ -117,6 +118,7 @@ class FlightTracking:
         state, est = self.FLIGHT_PROVIDER.status(found, self.clock())
         return {**found, "international": international, "walk_minutes": walk, "status": state,
                 "estimated_arrival": est.isoformat(),
+                "guide": airport_guide.guide(airport, found["terminal"], international, walk),
                 "suggested_pickup_at": (max(est, dt(found["scheduled_arrival"])) + timedelta(minutes=walk)).isoformat()}
 
     def _attach_flight(self, ride_details, value, airport, direction, pickup):
@@ -143,6 +145,7 @@ class FlightTracking:
         view = {k: f[k] for k in ("airline", "number", "date", "airport", "terminal", "scheduled_arrival", "estimated_arrival",
                                   "status", "walk_minutes", "international", "checked_at", "tracked")}
         view["ready_at"] = (dt(f["estimated_arrival"]) + timedelta(minutes=f["walk_minutes"])).isoformat()
+        view["guide"] = airport_guide.guide(f["airport"], f["terminal"], f["international"], f["walk_minutes"])
         for k in ("early_ready_at", "moved_from", "clash"):
             if f.get(k):
                 view[k] = f[k]

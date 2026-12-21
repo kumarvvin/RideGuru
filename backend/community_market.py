@@ -526,7 +526,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
-    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None, flight=None):
+    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None, flight=None, comfort=None):
         """route (from itineraries, never from the client body): exact points and their estimate."""
         destination = None
         if isinstance(body, dict) and body.get("direction") == "CITY":
@@ -556,6 +556,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             details["pay_with"] = pay_with
         if preferred is not None:
             details["preferred_driver_id"], details["preferred_policy"] = preferred
+        if comfort:
+            details["comfort"] = dict(comfort)  # requests to the driver; never priced or used to choose drivers
         if flight is not None:
             if direction == "CITY":
                 raise Problem(400, "A flight goes with an airport ride")
@@ -625,7 +627,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             empty=driver_economics.approach(itinerary,r,start)
             if empty:
                 item["approach"]=empty
-            for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
+            for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10","comfort"):
                 if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":
                 item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_fare_cents"]

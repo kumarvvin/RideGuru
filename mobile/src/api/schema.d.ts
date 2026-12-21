@@ -982,6 +982,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/repeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ride again: the same completed trip, car and comfort at a new pickup time; drivers send fresh offers */
+        post: operations["postRequestsByIdRepeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/request-payment": {
         parameters: {
             query?: never;
@@ -1754,6 +1771,7 @@ export interface components {
             seats: number;
             bags: number;
             zone: string;
+            comfort?: components["schemas"]["Comfort"];
             flight?: components["schemas"]["Flight"];
             /** Format: date-time */
             flight_ready_at?: string;
@@ -1819,6 +1837,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        Comfort: {
+            quiet?: boolean;
+            /** @enum {string} */
+            cabin?: "ANY" | "COOL" | "WARM";
+            luggage_help?: boolean;
+            pet?: boolean;
+            extra_trunk?: boolean;
+        };
         Invitation: {
             /** Format: uuid */
             invitation_id: string;
@@ -1872,6 +1898,7 @@ export interface components {
             /** @enum {string} */
             collection?: "IN_APP" | "DIRECT";
             flight?: components["schemas"]["Flight"];
+            comfort?: components["schemas"]["Comfort"];
         } & {
             [key: string]: unknown;
         };
@@ -2090,6 +2117,12 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        ArrivalGuide: {
+            sample: boolean;
+            steps: string[];
+            meet_at: string;
+            walk_minutes: number;
+        };
         Flight: {
             airline: string;
             number: string;
@@ -2109,6 +2142,7 @@ export interface components {
             tracked: boolean;
             /** Format: date-time */
             ready_at: string;
+            guide: components["schemas"]["ArrivalGuide"];
             /** Format: date-time */
             early_ready_at?: string;
             /** Format: date-time */
@@ -2134,6 +2168,7 @@ export interface components {
             /** Format: date-time */
             suggested_pickup_at: string;
             provider: string;
+            guide: components["schemas"]["ArrivalGuide"];
         } & {
             [key: string]: unknown;
         };
@@ -3350,6 +3385,7 @@ export interface operations {
                         date: string;
                         international?: boolean;
                     };
+                    comfort?: components["schemas"]["Comfort"];
                 };
             };
         };
@@ -4680,6 +4716,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdRepeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    pickup_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ride"];
                 };
             };
             /** @description Error */
