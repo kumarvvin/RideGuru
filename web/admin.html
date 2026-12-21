@@ -177,6 +177,7 @@ const SECTIONS = [
   ["safety", "Safety", () => can("cases.read")],
   ["ops", "Dispatch", () => can("ops.read") || can("offers.review") || can("dispatch.run")],
   ["drivers", "Driver checks", () => can("drivers.read")],
+  ["cars", "Cars", () => can("drivers.read")],
   ["people", "Riders and drivers", () => can("people.read")],
   ["money", "Money", () => can("payments.read")],
   ["team", "Team and roles", () => true],
@@ -202,7 +203,7 @@ async function render() {
     onclick: () => { state.section = id; closeDrawer(); render(); },
   }, label, id === "overview" && overview && overview.attention.length ? h("span", { class: "count" }, overview.attention.length) : null)));
   renderWho();
-  const builders = { overview: () => renderOverview(overview), rides: renderRides, drivers: renderDrivers, safety: renderSafety, ops: renderOps,
+  const builders = { overview: () => renderOverview(overview), rides: renderRides, drivers: renderDrivers, cars: renderCars, safety: renderSafety, ops: renderOps,
     people: renderPeople, money: () => renderMoney(overview), team: renderTeam, audit: renderAudit };
   try {
     view.replaceChildren(...await builders[state.section]());
@@ -375,6 +376,65 @@ const DOC_NAMES = { DRIVERS_LICENSE: "Driver's license", US_PASSPORT: "U.S. pass
 const WORK_NAMES = { US_CITIZEN: "U.S. citizen", PERMANENT_RESIDENT: "Permanent resident", WORK_PERMIT: "Work permit" };
 const CHECK_NAMES = { card: "Card and barcode", records: "State records", face: "Selfie matches photo", background: "Background check" };
 const VERIFY_KIND = { NEEDS_REVIEW: "warn", PAUSED: "bad", ACTIVE: "ok", NOT_APPROVED: "bad", CHECKING: "info", NOT_STARTED: "" };
+
+// Cars waiting for review: new cars, renewals, yearly reviews and clean-car fixes, and cars on hold.
+const CLASS_LABEL = { SEDAN: "Standard", COMFORT: "Comfort", XL: "XL", SUV: "SUV", PREMIUM: "Premium" };
+const CAR_KIND = { SUBMITTED: "info", APPROVED: "ok", PAUSED: "bad", NEEDS_CHANGES: "warn", NOT_ELIGIBLE: "bad" };
+const PENDING_NAMES = { DOCUMENTS: "Renewed documents", ANNUAL_REVIEW: "Yearly car review", HOLD_FIX: "Clean-car photos", RESUBMIT: "Changed details" };
+const HOLD_NAMES = { CLEANLINESS: "Not clean", DAMAGE: "Damage", DIFFERENT_CAR: "Not the listed car", DOCUMENTS: "Documents", OTHER: "Other" };
+const cap = s => s.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+
+async function renderCars() {
+  const rows = await api("/admin/vehicles");
+  return [h("h1", {}, "Cars"),
+    h("p", { class: "muted" }, "Check the photos and documents, measure the trunk with 1 to all seats taken, and choose the classes. A car never gets a class it doesn't fit. Rider reports of damage or the wrong car pause it at once; two cleanliness reports in 30 days pause it until clean-car photos are checked."),
+    rows.length ? h("div", { class: "stack" }, rows.map(carReviewCard)) : h("div", { class: "empty" }, "No cars waiting.")];
+}
+
+function carReviewCard(v) {
+  const c = v.car, canDecide = can("drivers.verify");
+  const note = h("input", { type: "text", placeholder: "What you checked", "aria-label": "Review note", style: "flex:1;min-width:220px" });
+  const est = v.proposed.bags_estimate;
+  const bags = Array.from({ length: c.passenger_seats }, (_, i) => {
+    const prior = v.bags_by_occupied_seats[String(i + 1)];
+    return h("input", { type: "number", min: 0, max: 10, value: prior !== undefined ? prior : Math.max(0, est - Math.max(0, i - 1)),
+      "aria-label": "Bags with " + (i + 1) + " seats taken", style: "width:56px", "data-bags": i + 1 });
+  });
+  const picks = Object.keys(CLASS_LABEL).map(k => {
+    const box = h("input", { type: "checkbox", value: k, "data-class": k });
+    box.checked = (v.approved_classes.length ? v.approved_classes : v.proposed.classes).includes(k);
+    return h("label", { class: "row small", style: "gap:4px" }, box, CLASS_LABEL[k]);
+  });
+  const chosen = () => picks.map(l => l.querySelector("input")).filter(b => b.checked).map(b => b.value);
+  const decide = decision => act(async () => {
+    await api("/admin/vehicles/" + v.id + "/decision", { request_id: key(), expected_version: v.version, decision, note: note.value,
+      classes: chosen(), bags_by_occupied_seats: Object.fromEntries(bags.map((b, i) => [String(i + 1), Number(b.value)])) });
+  }, { APPROVE: "Approved.", NEEDS_CHANGES: "Sent back to the driver.", NOT_ELIGIBLE: "Marked not eligible." }[decision]);
+  const hold = h("select", { "aria-label": "Hold reason" }, Object.entries(HOLD_NAMES).map(([k, t]) => h("option", { value: k }, t)));
+  const review = v.status === "SUBMITTED" || (v.pending && v.pending.kind === "RESUBMIT");
+  return h("div", { class: "card stack", "data-review-car": v.id },
+    h("div", { class: "row" }, h("b", {}, c.model_year + " " + cap(c.make) + " " + c.model + " · " + name(v.driver)), chip(cap(v.status), CAR_KIND[v.status])),
+    h("div", { class: "small" }, [cap(c.body), c.passenger_seats + " passenger seats", c.doors + " doors", cap(c.exterior_color) + " outside",
+      cap(c.interior_color) + " " + cap(c.interior).toLowerCase() + " inside", cap(c.fuel), c.title.toLowerCase() + " title", c.plate + " (" + c.plate_state + ", " + cap(c.county) + ")"].join(" · ")),
+    h("div", { class: "small muted" }, "VIN " + c.vin + (c.commercial_markings ? " · commercial signs" : "") + (c.wheelchair_ramp ? " · wheelchair ramp" : "")),
+    v.pending ? h("div", { class: "banner" }, "Waiting: " + PENDING_NAMES[v.pending.kind] + ", sent " + when(v.pending.submitted_at)) : null,
+    ...v.holds.filter(x => x.status === "ACTIVE").map(x => h("div", { class: "banner warn small" }, "On hold: " + HOLD_NAMES[x.reason] + (x.note ? " — " + x.note : ""))),
+    v.reports && v.reports.length ? h("div", { class: "small" }, "Rider reports: " + v.reports.map(r => HOLD_NAMES[r.issue] || cap(r.issue)).join(", ")) : null,
+    h("div", { class: "small" }, "Documents: registration until " + v.documents.registration_until + ", insurance until " + v.documents.insurance_until +
+      (v.documents.emissions_until ? ", emissions until " + v.documents.emissions_until : "") + ", photos: " + cap(v.documents.photos.replace("_TEST_PHOTOS", ""))),
+    h("div", { class: "small" }, "Fits: " + (v.proposed.classes.map(k => CLASS_LABEL[k]).join(", ") || "none") + " (with about " + est + " bags; your measurement decides)"),
+    canDecide && review ? h("div", { class: "stack", style: "gap:6px" },
+      h("div", { class: "row small", style: "gap:6px;justify-content:flex-start;flex-wrap:wrap" }, h("span", {}, "Bags that fit with 1…" + c.passenger_seats + " seats taken:"), ...bags),
+      h("div", { class: "row", style: "gap:10px;justify-content:flex-start;flex-wrap:wrap" }, ...picks)) : null,
+    canDecide ? h("div", { class: "filters" }, note,
+      h("button", { type: "button", class: "btn", onclick: decide("APPROVE") }, v.pending && !review ? "Accept update" : "Approve"),
+      h("button", { type: "button", class: "btn ghost", onclick: decide("NEEDS_CHANGES") }, "Ask for changes"),
+      review ? h("button", { type: "button", class: "btn ghost", onclick: decide("NOT_ELIGIBLE") }, "Not eligible") : null) : null,
+    canDecide && ["APPROVED", "PAUSED"].includes(v.status) ? h("div", { class: "filters" }, hold,
+      h("button", { type: "button", class: "btn ghost", onclick: act(async () => {
+        await api("/admin/vehicles/" + v.id + "/hold", { request_id: key(), expected_version: v.version, reason: hold.value, note: note.value || "Paused by the team" });
+      }, "Car paused.") }, "Pause this car")) : null);
+}
 
 async function renderDrivers() {
   const rows = await api("/admin/verifications");

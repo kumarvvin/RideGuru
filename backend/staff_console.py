@@ -176,6 +176,14 @@ class StaffConsole:
         if m and method == "POST":
             self._need(uid, "drivers.verify")
             return 200, self.decide_verification(uid, m.group(1), body)
+        if path == "/admin/vehicles" and method == "GET":
+            self._need(uid, "drivers.read")
+            self._refresh()
+            return 200, self.vehicle_queue()
+        m = re.fullmatch(r"/admin/vehicles/([A-Za-z0-9-]{1,40})/(decision|hold)", path)
+        if m and method == "POST":
+            self._need(uid, "drivers.verify")
+            return (self.vehicle_decide if m.group(2) == "decision" else self.vehicle_hold)(uid, m.group(1), body)
         if path == "/admin/audit" and method == "GET":
             self._need(uid, "audit.read")
             rows = sorted(self._staff_audit.values(), key=lambda e: e["at"], reverse=True)[:LIST_LIMIT]

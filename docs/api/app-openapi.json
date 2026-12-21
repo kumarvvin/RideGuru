@@ -3237,6 +3237,112 @@
         }
       }
     },
+    "/requests/{id}/car-report": {
+      "post": {
+        "operationId": "postRequestsByIdCarReport",
+        "summary": "Tell the co-op the car wasn't clean, smelled, was damaged or wasn't the listed car",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "issue": {
+                    "type": "string",
+                    "enum": [
+                      "NOT_CLEAN",
+                      "ODOR",
+                      "SMOKE",
+                      "DAMAGE",
+                      "DIFFERENT_CAR"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "issue"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recorded": {
+                      "type": "boolean"
+                    },
+                    "hold": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "recorded",
+                    "hold"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests/{id}/checkout": {
       "post": {
         "operationId": "postRequestsByIdCheckout",
@@ -6407,6 +6513,801 @@
         }
       }
     },
+    "/vehicle-rules": {
+      "get": {
+        "operationId": "getVehicleRules",
+        "summary": "What a car needs: age, seats, classes, tiers, and the yearly upkeep",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleRules"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles": {
+      "get": {
+        "operationId": "getVehicles",
+        "summary": "Your cars: status, classes, what's due, holds",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Vehicle"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postVehicles",
+        "summary": "Add a car for review (test mode: SAMPLE VIN and test photos)",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "vin": {
+                    "type": "string"
+                  },
+                  "plate": {
+                    "type": "string"
+                  },
+                  "plate_state": {
+                    "type": "string"
+                  },
+                  "county": {
+                    "type": "string"
+                  },
+                  "make": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "model_year": {
+                    "type": "integer"
+                  },
+                  "body": {
+                    "type": "string",
+                    "enum": [
+                      "SEDAN",
+                      "HATCHBACK",
+                      "WAGON",
+                      "SUV",
+                      "MINIVAN",
+                      "PICKUP",
+                      "COUPE",
+                      "CONVERTIBLE",
+                      "VAN"
+                    ]
+                  },
+                  "doors": {
+                    "type": "integer"
+                  },
+                  "passenger_seats": {
+                    "type": "integer"
+                  },
+                  "exterior_color": {
+                    "type": "string",
+                    "enum": [
+                      "BLACK",
+                      "WHITE",
+                      "SILVER",
+                      "GRAY",
+                      "BLUE",
+                      "RED",
+                      "GREEN",
+                      "BROWN",
+                      "BEIGE",
+                      "GOLD",
+                      "OTHER"
+                    ]
+                  },
+                  "interior_color": {
+                    "type": "string",
+                    "enum": [
+                      "BLACK",
+                      "WHITE",
+                      "SILVER",
+                      "GRAY",
+                      "BLUE",
+                      "RED",
+                      "GREEN",
+                      "BROWN",
+                      "BEIGE",
+                      "GOLD",
+                      "OTHER"
+                    ]
+                  },
+                  "interior": {
+                    "type": "string"
+                  },
+                  "fuel": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "commercial_markings": {
+                    "type": "boolean"
+                  },
+                  "wheelchair_ramp": {
+                    "type": "boolean"
+                  },
+                  "registration_until": {
+                    "type": "string"
+                  },
+                  "insurance_until": {
+                    "type": "string"
+                  },
+                  "emissions_until": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "photos": {
+                    "type": "string",
+                    "enum": [
+                      "VALID_TEST_PHOTOS",
+                      "BLURRY_TEST_PHOTOS",
+                      "MISSING_TEST_PHOTOS"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "vin",
+                  "plate",
+                  "plate_state",
+                  "county",
+                  "make",
+                  "model",
+                  "model_year",
+                  "body",
+                  "doors",
+                  "passenger_seats",
+                  "exterior_color",
+                  "interior_color",
+                  "interior",
+                  "fuel",
+                  "title",
+                  "commercial_markings",
+                  "wheelchair_ramp"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles/preview": {
+      "post": {
+        "operationId": "postVehiclesPreview",
+        "summary": "Check a car before adding it: VIN, classes it fits, what keeps it out",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "vin": {
+                    "type": "string"
+                  },
+                  "plate": {
+                    "type": "string"
+                  },
+                  "plate_state": {
+                    "type": "string"
+                  },
+                  "county": {
+                    "type": "string"
+                  },
+                  "make": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "model_year": {
+                    "type": "integer"
+                  },
+                  "body": {
+                    "type": "string",
+                    "enum": [
+                      "SEDAN",
+                      "HATCHBACK",
+                      "WAGON",
+                      "SUV",
+                      "MINIVAN",
+                      "PICKUP",
+                      "COUPE",
+                      "CONVERTIBLE",
+                      "VAN"
+                    ]
+                  },
+                  "doors": {
+                    "type": "integer"
+                  },
+                  "passenger_seats": {
+                    "type": "integer"
+                  },
+                  "exterior_color": {
+                    "type": "string",
+                    "enum": [
+                      "BLACK",
+                      "WHITE",
+                      "SILVER",
+                      "GRAY",
+                      "BLUE",
+                      "RED",
+                      "GREEN",
+                      "BROWN",
+                      "BEIGE",
+                      "GOLD",
+                      "OTHER"
+                    ]
+                  },
+                  "interior_color": {
+                    "type": "string",
+                    "enum": [
+                      "BLACK",
+                      "WHITE",
+                      "SILVER",
+                      "GRAY",
+                      "BLUE",
+                      "RED",
+                      "GREEN",
+                      "BROWN",
+                      "BEIGE",
+                      "GOLD",
+                      "OTHER"
+                    ]
+                  },
+                  "interior": {
+                    "type": "string"
+                  },
+                  "fuel": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "commercial_markings": {
+                    "type": "boolean"
+                  },
+                  "wheelchair_ramp": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarClasses"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles/{id}/activate": {
+      "post": {
+        "operationId": "postVehiclesByIdActivate",
+        "summary": "Drive this approved car from now on",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version you last saw. A stale version is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles/{id}/retire": {
+      "post": {
+        "operationId": "postVehiclesByIdRetire",
+        "summary": "Remove a car you no longer drive",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version you last saw. A stale version is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles/{id}/update": {
+      "post": {
+        "operationId": "postVehiclesByIdUpdate",
+        "summary": "Send new documents, the yearly review, a clean-car fix or changed details",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version you last saw. A stale version is refused (409)."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "DOCUMENTS",
+                      "ANNUAL_REVIEW",
+                      "HOLD_FIX",
+                      "RESUBMIT"
+                    ]
+                  },
+                  "registration_until": {
+                    "type": "string"
+                  },
+                  "insurance_until": {
+                    "type": "string"
+                  },
+                  "emissions_until": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "photos": {
+                    "type": "string",
+                    "enum": [
+                      "VALID_TEST_PHOTOS",
+                      "BLURRY_TEST_PHOTOS",
+                      "MISSING_TEST_PHOTOS"
+                    ]
+                  },
+                  "car": {
+                    "type": "object",
+                    "properties": {
+                      "vin": {
+                        "type": "string"
+                      },
+                      "plate": {
+                        "type": "string"
+                      },
+                      "plate_state": {
+                        "type": "string"
+                      },
+                      "county": {
+                        "type": "string"
+                      },
+                      "make": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "model_year": {
+                        "type": "integer"
+                      },
+                      "body": {
+                        "type": "string",
+                        "enum": [
+                          "SEDAN",
+                          "HATCHBACK",
+                          "WAGON",
+                          "SUV",
+                          "MINIVAN",
+                          "PICKUP",
+                          "COUPE",
+                          "CONVERTIBLE",
+                          "VAN"
+                        ]
+                      },
+                      "doors": {
+                        "type": "integer"
+                      },
+                      "passenger_seats": {
+                        "type": "integer"
+                      },
+                      "exterior_color": {
+                        "type": "string",
+                        "enum": [
+                          "BLACK",
+                          "WHITE",
+                          "SILVER",
+                          "GRAY",
+                          "BLUE",
+                          "RED",
+                          "GREEN",
+                          "BROWN",
+                          "BEIGE",
+                          "GOLD",
+                          "OTHER"
+                        ]
+                      },
+                      "interior_color": {
+                        "type": "string",
+                        "enum": [
+                          "BLACK",
+                          "WHITE",
+                          "SILVER",
+                          "GRAY",
+                          "BLUE",
+                          "RED",
+                          "GREEN",
+                          "BROWN",
+                          "BEIGE",
+                          "GOLD",
+                          "OTHER"
+                        ]
+                      },
+                      "interior": {
+                        "type": "string"
+                      },
+                      "fuel": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "commercial_markings": {
+                        "type": "boolean"
+                      },
+                      "wheelchair_ramp": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": true
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "kind"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/verification": {
       "get": {
         "operationId": "getVerification",
@@ -9139,6 +10040,501 @@
           "number_last4",
           "source",
           "scanned_at"
+        ]
+      },
+      "Car": {
+        "type": "object",
+        "properties": {
+          "vin": {
+            "type": "string"
+          },
+          "plate": {
+            "type": "string"
+          },
+          "plate_state": {
+            "type": "string",
+            "enum": [
+              "TX"
+            ]
+          },
+          "county": {
+            "type": "string"
+          },
+          "make": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "model_year": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string",
+            "enum": [
+              "SEDAN",
+              "HATCHBACK",
+              "WAGON",
+              "SUV",
+              "MINIVAN",
+              "PICKUP",
+              "COUPE",
+              "CONVERTIBLE",
+              "VAN"
+            ]
+          },
+          "doors": {
+            "type": "integer"
+          },
+          "passenger_seats": {
+            "type": "integer"
+          },
+          "exterior_color": {
+            "type": "string",
+            "enum": [
+              "BLACK",
+              "WHITE",
+              "SILVER",
+              "GRAY",
+              "BLUE",
+              "RED",
+              "GREEN",
+              "BROWN",
+              "BEIGE",
+              "GOLD",
+              "OTHER"
+            ]
+          },
+          "interior_color": {
+            "type": "string",
+            "enum": [
+              "BLACK",
+              "WHITE",
+              "SILVER",
+              "GRAY",
+              "BLUE",
+              "RED",
+              "GREEN",
+              "BROWN",
+              "BEIGE",
+              "GOLD",
+              "OTHER"
+            ]
+          },
+          "interior": {
+            "type": "string",
+            "enum": [
+              "CLOTH",
+              "LEATHER",
+              "VEGAN_LEATHER"
+            ]
+          },
+          "fuel": {
+            "type": "string",
+            "enum": [
+              "GAS",
+              "HYBRID",
+              "PLUG_IN_HYBRID",
+              "EV"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "enum": [
+              "CLEAN",
+              "SALVAGE",
+              "REBUILT",
+              "FLOOD"
+            ]
+          },
+          "commercial_markings": {
+            "type": "boolean"
+          },
+          "wheelchair_ramp": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "vin",
+          "plate",
+          "plate_state",
+          "county",
+          "make",
+          "model",
+          "model_year",
+          "body",
+          "doors",
+          "passenger_seats",
+          "exterior_color",
+          "interior_color",
+          "interior",
+          "fuel",
+          "title",
+          "commercial_markings",
+          "wheelchair_ramp"
+        ]
+      },
+      "CarClasses": {
+        "type": "object",
+        "properties": {
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "SEDAN",
+                "COMFORT",
+                "XL",
+                "SUV",
+                "PREMIUM"
+              ]
+            }
+          },
+          "tiers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "STANDARD",
+                "BUSINESS",
+                "EXECUTIVE"
+              ]
+            }
+          },
+          "not_eligible": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "upgrades": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bags_estimate": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "classes",
+          "tiers",
+          "not_eligible",
+          "upgrades",
+          "bags_estimate"
+        ]
+      },
+      "Vehicle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "APPROVED",
+              "NEEDS_CHANGES",
+              "NOT_ELIGIBLE",
+              "PAUSED",
+              "RETIRED"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The version you last saw. A stale version is refused (409)."
+          },
+          "car": {
+            "$ref": "#/components/schemas/Car"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/CarClasses"
+          },
+          "approved_classes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "SEDAN",
+                "COMFORT",
+                "XL",
+                "SUV",
+                "PREMIUM"
+              ]
+            }
+          },
+          "class_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bags_by_occupied_seats": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "documents": {
+            "type": "object",
+            "properties": {
+              "registration_until": {
+                "type": "string"
+              },
+              "insurance_until": {
+                "type": "string"
+              },
+              "emissions_until": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "photos": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          },
+          "annual_review_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "what": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "what",
+                "until"
+              ]
+            }
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "reason",
+                "status"
+              ]
+            }
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "kind"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paused_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "status",
+          "active",
+          "version",
+          "car",
+          "proposed",
+          "approved_classes",
+          "class_names",
+          "bags_by_occupied_seats",
+          "documents",
+          "annual_review_until",
+          "due",
+          "holds",
+          "pending",
+          "review",
+          "paused_for"
+        ]
+      },
+      "VehicleRules": {
+        "type": "object",
+        "properties": {
+          "max_age_years": {
+            "type": "integer"
+          },
+          "oldest_model_year": {
+            "type": "integer"
+          },
+          "min_passenger_seats": {
+            "type": "integer"
+          },
+          "max_passenger_seats": {
+            "type": "integer"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "class": {
+                  "type": "string",
+                  "enum": [
+                    "SEDAN",
+                    "COMFORT",
+                    "XL",
+                    "SUV",
+                    "PREMIUM"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "oldest_model_year": {
+                  "type": "integer"
+                },
+                "min_passenger_seats": {
+                  "type": "integer"
+                },
+                "min_bags": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "class",
+                "name",
+                "oldest_model_year",
+                "min_passenger_seats",
+                "min_bags"
+              ]
+            }
+          },
+          "tiers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tier": {
+                  "type": "string"
+                },
+                "classes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "SEDAN",
+                      "COMFORT",
+                      "XL",
+                      "SUV",
+                      "PREMIUM"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "tier",
+                "classes"
+              ]
+            }
+          },
+          "emissions_counties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "upkeep": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "max_age_years",
+          "oldest_model_year",
+          "min_passenger_seats",
+          "max_passenger_seats",
+          "classes",
+          "tiers",
+          "emissions_counties",
+          "upkeep"
         ]
       },
       "Verification": {
