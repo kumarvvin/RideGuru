@@ -200,10 +200,11 @@ from .payment_choice import PaymentChoice  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
+from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTracking, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -220,6 +221,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
         self._proposals={}
         self._blocks={}
         self._verifications={}
+        self._vehicles={}
         self._staff_audit={}
         self._trip_points={}
         self._invites={}
@@ -866,6 +868,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             return   # a read just after a full refresh that changed nothing (see SQLiteMarket)
         if self.VERIFICATION:
             self.check_all_expiry()
+        self.vehicle_upkeep()
         if self.FLIGHT_TRACKING:
             self.track_flights()
         self._expire_market()
@@ -1378,6 +1381,19 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             if path=="/collections" and role=="driver" and method=="GET":
                 return 200,self.collections(uid)
             if role=="driver" and path=="/verification" and method=="GET":return 200,self.verification(uid)
+            if path=="/vehicle-rules" and method=="GET":return 200,self.vehicle_rules(self.clock().date())
+            if role=="driver" and path=="/vehicles" and method=="GET":
+                self._refresh()
+                return 200,self.vehicle_list(uid)
+            if role=="driver" and path=="/vehicles" and method=="POST":return self.vehicle_add(uid,body)
+            if role=="driver" and path=="/vehicles/preview" and method=="POST":return 200,self.vehicle_preview(body)
+            m=re.fullmatch(r"/vehicles/vin/([A-Za-z0-9-]{1,40})",path)
+            if m and role=="driver" and method=="GET":return 200,self.vehicle_vin(m.group(1))
+            m=re.fullmatch(r"/vehicles/([A-Za-z0-9-]{1,40})/(activate|update|retire)",path)
+            if m and role=="driver" and method=="POST":
+                return {"activate":self.vehicle_activate,"update":self.vehicle_update,"retire":self.vehicle_retire}[m.group(2)](uid,m.group(1),body)
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/car-report",path)
+            if m and role=="passenger" and method=="POST":return self.car_report(uid,m.group(1),body)
             if role=="driver" and path=="/verification/scan" and method=="POST":return 200,self.scan(uid,body)
             if role=="driver" and path=="/verification/work-status" and method=="POST":return 200,self.set_work_status(uid,body)
             if role=="driver" and path=="/verification/dispute" and method=="POST":return 200,self.dispute(uid,body)

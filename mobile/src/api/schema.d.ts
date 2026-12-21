@@ -674,6 +674,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/car-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell the co-op the car wasn't clean, smelled, was damaged or wasn't the listed car */
+        post: operations["postRequestsByIdCarReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/checkout": {
         parameters: {
             query?: never;
@@ -1318,6 +1335,126 @@ export interface paths {
         get: operations["getTripHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicle-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a car needs: age, seats, classes, tiers, and the yearly upkeep */
+        get: operations["getVehicleRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your cars: status, classes, what's due, holds */
+        get: operations["getVehicles"];
+        put?: never;
+        /** Add a car for review (test mode: SAMPLE VIN and test photos) */
+        post: operations["postVehicles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a car before adding it: VIN, classes it fits, what keeps it out */
+        post: operations["postVehiclesPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles/vin/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a car by its VIN: make, model, year, body, doors, seats and fuel, filled in for the driver */
+        get: operations["getVehiclesVinById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drive this approved car from now on */
+        post: operations["postVehiclesByIdActivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a car you no longer drive */
+        post: operations["postVehiclesByIdRetire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles/{id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send new documents, the yearly review, a clean-car fix or changed details */
+        post: operations["postVehiclesByIdUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2079,6 +2216,143 @@ export interface components {
             /** Format: date-time */
             scanned_at: string;
             approved?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        Car: {
+            vin: string;
+            plate: string;
+            /** @enum {string} */
+            plate_state: "TX";
+            county: string;
+            make: string;
+            model: string;
+            model_year: number;
+            /** @enum {string} */
+            body: "SEDAN" | "HATCHBACK" | "WAGON" | "SUV" | "MINIVAN" | "PICKUP" | "COUPE" | "CONVERTIBLE" | "VAN";
+            doors: number;
+            passenger_seats: number;
+            /** @enum {string} */
+            exterior_color: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+            /** @enum {string} */
+            interior_color: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+            /** @enum {string} */
+            interior: "CLOTH" | "LEATHER" | "VEGAN_LEATHER";
+            /** @enum {string} */
+            fuel: "GAS" | "HYBRID" | "PLUG_IN_HYBRID" | "EV";
+            /** @enum {string} */
+            title: "CLEAN" | "SALVAGE" | "REBUILT" | "FLOOD";
+            commercial_markings: boolean;
+            wheelchair_ramp: boolean;
+            /** @enum {string} */
+            vin_source?: "NHTSA" | "TEST" | "SAMPLE" | "DRIVER";
+            trim?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        VinLookup: {
+            vin: string;
+            found: boolean;
+            source: ("NHTSA" | "TEST" | "SAMPLE") | null;
+            make: string | null;
+            model: string | null;
+            model_year: number | null;
+            trim: string | null;
+            body: ("SEDAN" | "HATCHBACK" | "WAGON" | "SUV" | "MINIVAN" | "PICKUP" | "COUPE" | "CONVERTIBLE" | "VAN") | null;
+            doors: number | null;
+            passenger_seats: number | null;
+            seat_choices: number[];
+            fuel: string | null;
+            locked: string[];
+            note: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        CarClasses: {
+            classes: ("SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM")[];
+            tiers: ("STANDARD" | "BUSINESS" | "EXECUTIVE")[];
+            not_eligible: string[];
+            upgrades: string[];
+            bags_estimate: number;
+        } & {
+            [key: string]: unknown;
+        };
+        Vehicle: {
+            id: string;
+            /** @enum {string} */
+            status: "SUBMITTED" | "APPROVED" | "NEEDS_CHANGES" | "NOT_ELIGIBLE" | "PAUSED" | "RETIRED";
+            active: boolean;
+            /** @description The version you last saw. A stale version is refused (409). */
+            version: number;
+            car: components["schemas"]["Car"];
+            proposed: components["schemas"]["CarClasses"];
+            approved_classes: ("SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM")[];
+            class_names: string[];
+            bags_by_occupied_seats: {
+                [key: string]: number;
+            };
+            documents: {
+                registration_until?: string;
+                insurance_until?: string;
+                emissions_until?: string | null;
+                photos?: string;
+            } & {
+                [key: string]: unknown;
+            };
+            annual_review_until: string | null;
+            due: ({
+                what: string;
+                until: string;
+            } & {
+                [key: string]: unknown;
+            })[];
+            holds: ({
+                reason: string;
+                status: string;
+                at?: string;
+                note?: string;
+            } & {
+                [key: string]: unknown;
+            })[];
+            pending: ({
+                kind: string;
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            review: ({
+                by?: string;
+                at?: string;
+                note?: string;
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            paused_for: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        VehicleRules: {
+            max_age_years: number;
+            oldest_model_year: number;
+            min_passenger_seats: number;
+            max_passenger_seats: number;
+            classes: ({
+                /** @enum {string} */
+                class: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
+                name: string;
+                oldest_model_year: number;
+                min_passenger_seats: number;
+                min_bags: number;
+            } & {
+                [key: string]: unknown;
+            })[];
+            tiers: ({
+                tier: string;
+                classes: ("SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM")[];
+            } & {
+                [key: string]: unknown;
+            })[];
+            emissions_counties: string[];
+            upkeep: string[];
         } & {
             [key: string]: unknown;
         };
@@ -3898,6 +4172,51 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdCarReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    issue: "NOT_CLEAN" | "ODOR" | "SMOKE" | "DAMAGE" | "DIFFERENT_CAR";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        recorded: boolean;
+                        hold: string | null;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postRequestsByIdCheckout: {
         parameters: {
             query?: never;
@@ -5529,6 +5848,363 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ride"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getVehicleRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleRules"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getVehicles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVehicles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    vin: string;
+                    plate: string;
+                    plate_state: string;
+                    county: string;
+                    make: string;
+                    model: string;
+                    model_year: number;
+                    /** @enum {string} */
+                    body: "SEDAN" | "HATCHBACK" | "WAGON" | "SUV" | "MINIVAN" | "PICKUP" | "COUPE" | "CONVERTIBLE" | "VAN";
+                    doors: number;
+                    passenger_seats: number;
+                    /** @enum {string} */
+                    exterior_color: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+                    /** @enum {string} */
+                    interior_color: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+                    interior: string;
+                    fuel: string;
+                    title: string;
+                    commercial_markings: boolean;
+                    wheelchair_ramp: boolean;
+                    registration_until?: string;
+                    insurance_until?: string;
+                    emissions_until?: string | null;
+                    /** @enum {string} */
+                    photos?: "VALID_TEST_PHOTOS" | "BLURRY_TEST_PHOTOS" | "MISSING_TEST_PHOTOS";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVehiclesPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    vin?: string;
+                    plate?: string;
+                    plate_state?: string;
+                    county?: string;
+                    make?: string;
+                    model?: string;
+                    model_year?: number;
+                    /** @enum {string} */
+                    body?: "SEDAN" | "HATCHBACK" | "WAGON" | "SUV" | "MINIVAN" | "PICKUP" | "COUPE" | "CONVERTIBLE" | "VAN";
+                    doors?: number;
+                    passenger_seats?: number;
+                    /** @enum {string} */
+                    exterior_color?: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+                    /** @enum {string} */
+                    interior_color?: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+                    interior?: string;
+                    fuel?: string;
+                    title?: string;
+                    commercial_markings?: boolean;
+                    wheelchair_ramp?: boolean;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarClasses"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getVehiclesVinById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VinLookup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVehiclesByIdActivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVehiclesByIdRetire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postVehiclesByIdUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                    /** @enum {string} */
+                    kind: "DOCUMENTS" | "ANNUAL_REVIEW" | "HOLD_FIX" | "RESUBMIT";
+                    registration_until?: string;
+                    insurance_until?: string;
+                    emissions_until?: string | null;
+                    /** @enum {string} */
+                    photos?: "VALID_TEST_PHOTOS" | "BLURRY_TEST_PHOTOS" | "MISSING_TEST_PHOTOS";
+                    car?: {
+                        vin?: string;
+                        plate?: string;
+                        plate_state?: string;
+                        county?: string;
+                        make?: string;
+                        model?: string;
+                        model_year?: number;
+                        /** @enum {string} */
+                        body?: "SEDAN" | "HATCHBACK" | "WAGON" | "SUV" | "MINIVAN" | "PICKUP" | "COUPE" | "CONVERTIBLE" | "VAN";
+                        doors?: number;
+                        passenger_seats?: number;
+                        /** @enum {string} */
+                        exterior_color?: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+                        /** @enum {string} */
+                        interior_color?: "BLACK" | "WHITE" | "SILVER" | "GRAY" | "BLUE" | "RED" | "GREEN" | "BROWN" | "BEIGE" | "GOLD" | "OTHER";
+                        interior?: string;
+                        fuel?: string;
+                        title?: string;
+                        commercial_markings?: boolean;
+                        wheelchair_ramp?: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
                 };
             };
             /** @description Error */

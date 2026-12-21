@@ -17,6 +17,7 @@ import { SharingBlock } from "./Sharing";
 import { MyDriversCard, ProposalCards } from "./Business";
 import { RiderFlight } from "./Flight";
 import { comfortChips, type Comfort } from "./Comfort";
+import { CarReport } from "./Cars";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 type Seg = "ACTIVE" | "UPCOMING" | "PAST";
@@ -235,6 +236,7 @@ export function TripsScreen() {
             <ReceiptButton r={r} />
           ) : null}
           {pilot && r.status === "COMPLETED" ? <RideAgainBox r={r} onBooked={() => setChosen("UPCOMING")} /> : null}
+          <CarReport r={r} />
         </Card>
       ))}
       {pilot ? null : <MyDriversCard />}

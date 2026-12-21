@@ -56,6 +56,14 @@ def obj(required=None, optional=None, extra=True):
     return out
 
 
+CAR_CLASS = enum("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
+CAR_BODY = enum("SEDAN", "HATCHBACK", "WAGON", "SUV", "MINIVAN", "PICKUP", "COUPE", "CONVERTIBLE", "VAN")
+CAR_COLOUR = enum("BLACK", "WHITE", "SILVER", "GRAY", "BLUE", "RED", "GREEN", "BROWN", "BEIGE", "GOLD", "OTHER")
+CAR_IN = {"vin": S, "plate": S, "plate_state": S, "county": S, "make": S, "model": S, "model_year": INT, "body": CAR_BODY,
+          "doors": INT, "passenger_seats": INT, "exterior_color": CAR_COLOUR, "interior_color": CAR_COLOUR, "interior": S,
+          "fuel": S, "title": S, "commercial_markings": BOOL, "wheelchair_ramp": BOOL}
+CAR_DOCS = {"registration_until": S, "insurance_until": S, "emissions_until": nullable(S),
+            "photos": enum("VALID_TEST_PHOTOS", "BLURRY_TEST_PHOTOS", "MISSING_TEST_PHOTOS")}
 FLIGHT_STATUS = enum("SCHEDULED", "DELAYED", "EARLY", "IN_AIR", "LANDED", "AT_GATE", "CANCELLED", "DIVERTED")
 FLIGHT_IN = obj({"airline": S, "number": S, "date": S}, {"international": BOOL}, extra=False)
 DOC_KIND = enum("DRIVERS_LICENSE", "US_PASSPORT", "US_PASSPORT_CARD", "GREEN_CARD", "EAD", "EAD_RENEWAL_RECEIPT")
@@ -187,6 +195,28 @@ COMPONENTS = {
     "Block": obj({"id": UUID, "start": TIME, "end": TIME, "note": S}),
     "VerificationDocument": obj({"id": UUID, "kind": DOC_KIND, "scenario": S, "checks": ANY_OBJ, "expires_on": nullable(S),
                                  "number_last4": S, "source": enum("SAMPLE"), "scanned_at": TIME}, {"approved": BOOL}),
+    "Car": obj({"vin": S, "plate": S, "plate_state": enum("TX"), "county": S, "make": S, "model": S, "model_year": INT,
+                "body": CAR_BODY, "doors": INT, "passenger_seats": INT, "exterior_color": CAR_COLOUR, "interior_color": CAR_COLOUR,
+                "interior": enum("CLOTH", "LEATHER", "VEGAN_LEATHER"), "fuel": enum("GAS", "HYBRID", "PLUG_IN_HYBRID", "EV"),
+                "title": enum("CLEAN", "SALVAGE", "REBUILT", "FLOOD"), "commercial_markings": BOOL, "wheelchair_ramp": BOOL},
+               {"vin_source": enum("NHTSA", "TEST", "SAMPLE", "DRIVER"), "trim": nullable(S)}),
+    "VinLookup": obj({"vin": S, "found": BOOL, "source": nullable(enum("NHTSA", "TEST", "SAMPLE")), "make": nullable(S), "model": nullable(S),
+                      "model_year": nullable(INT), "trim": nullable(S), "body": nullable(CAR_BODY), "doors": nullable(INT),
+                      "passenger_seats": nullable(INT), "seat_choices": array(INT), "fuel": nullable(S),
+                      "locked": array(S), "note": nullable(S)}),
+    "CarClasses": obj({"classes": array(CAR_CLASS), "tiers": array(enum("STANDARD", "BUSINESS", "EXECUTIVE")),
+                       "not_eligible": array(S), "upgrades": array(S), "bags_estimate": INT}),
+    "Vehicle": obj({"id": S, "status": enum("SUBMITTED", "APPROVED", "NEEDS_CHANGES", "NOT_ELIGIBLE", "PAUSED", "RETIRED"),
+                    "active": BOOL, "version": VERSION, "car": ref("Car"), "proposed": ref("CarClasses"),
+                    "approved_classes": array(CAR_CLASS), "class_names": array(S),
+                    "bags_by_occupied_seats": {"type": "object", "additionalProperties": INT},
+                    "documents": obj({}, {"registration_until": S, "insurance_until": S, "emissions_until": nullable(S), "photos": S}),
+                    "annual_review_until": nullable(S), "due": array(obj({"what": S, "until": S})),
+                    "holds": array(obj({"reason": S, "status": S}, {"at": S, "note": S})), "pending": nullable(obj({"kind": S})),
+                    "review": nullable(obj({}, {"by": S, "at": S, "note": S})), "paused_for": array(S)}),
+    "VehicleRules": obj({"max_age_years": INT, "oldest_model_year": INT, "min_passenger_seats": INT, "max_passenger_seats": INT,
+                         "classes": array(obj({"class": CAR_CLASS, "name": S, "oldest_model_year": INT, "min_passenger_seats": INT, "min_bags": INT})),
+                         "tiers": array(obj({"tier": S, "classes": array(CAR_CLASS)})), "emissions_counties": array(S), "upkeep": array(S)}),
     "Verification": obj({"status": enum("NOT_STARTED", "CHECKING", "NEEDS_REVIEW", "ACTIVE", "PAUSED", "NOT_APPROVED"),
                          "work_status": nullable(WORK_STATUS), "documents": {"type": "object", "additionalProperties": ref("VerificationDocument")},
                          "reasons": array(S), "reason_text": array(S), "reminders": array(S), "needs": array(S), "version": INT,
@@ -265,6 +295,25 @@ OPS = [
           "scenario": enum("CLEAN", "BARCODE_MISMATCH", "RECORDS_NO_MATCH", "FACE_NO_MATCH", "BACKGROUND_RECORD", "UNREADABLE"),
           "expires_on": nullable(S)}, extra=False), ref("Verification")),
     ("POST", "/verification/dispute", D, BOTH, "Answer a notice about your background check", obj({"request_id": KEY, "message": S}, extra=False), ref("Verification")),
+    # Driver cars (quick demo): add, classify, review, switch, keep registered and clean
+    ("GET", "/vehicle-rules", D, BOTH, "What a car needs: age, seats, classes, tiers, and the yearly upkeep", None, ref("VehicleRules")),
+    ("GET", "/vehicles", D, BOTH, "Your cars: status, classes, what's due, holds", None, array(ref("Vehicle"))),
+    ("GET", "/vehicles/vin/{id}", D, BOTH, "Look up a car by its VIN: make, model, year, body, doors, seats and fuel, filled in for the driver",
+     None, ref("VinLookup")),
+    ("POST", "/vehicles/preview", D, BOTH, "Check a car before adding it: VIN, classes it fits, what keeps it out",
+     obj({}, CAR_IN), ref("CarClasses")),
+    ("POST", "/vehicles", D, BOTH, "Add a car for review (test mode: SAMPLE VIN and test photos)",
+     obj({"request_id": KEY, **CAR_IN}, CAR_DOCS, extra=False), ref("Vehicle")),
+    ("POST", "/vehicles/{id}/activate", D, BOTH, "Drive this approved car from now on",
+     obj({"request_id": KEY, "expected_version": VERSION}, extra=False), ref("Vehicle")),
+    ("POST", "/vehicles/{id}/update", D, BOTH, "Send new documents, the yearly review, a clean-car fix or changed details",
+     obj({"request_id": KEY, "expected_version": VERSION, "kind": enum("DOCUMENTS", "ANNUAL_REVIEW", "HOLD_FIX", "RESUBMIT")},
+         {**CAR_DOCS, "car": obj({}, CAR_IN)}, extra=False), ref("Vehicle")),
+    ("POST", "/vehicles/{id}/retire", D, BOTH, "Remove a car you no longer drive",
+     obj({"request_id": KEY, "expected_version": VERSION}, extra=False), ref("Vehicle")),
+    ("POST", "/requests/{id}/car-report", R, BOTH, "Tell the co-op the car wasn't clean, smelled, was damaged or wasn't the listed car",
+     obj({"request_id": KEY, "issue": enum("NOT_CLEAN", "ODOR", "SMOKE", "DAMAGE", "DIFFERENT_CAR")}, extra=False),
+     obj({"recorded": BOOL, "hold": nullable(S)})),
     # Driver businesses: own customers, bookings and calendar (quick demo)
     ("GET", "/business", D, BOTH, "Your business: settings, booking rules and invite code", None, ref("Business")),
     ("POST", "/business", D, BOTH, "Turn on or change your business and booking rules",

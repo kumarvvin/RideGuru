@@ -84,6 +84,7 @@ class PilotHandler(BaseHTTPRequestHandler):
         self.end_headers();self.wfile.write(json.dumps(result).encode())
 
 def main():
+    os.environ.setdefault("RIDEGURU_VIN_LOOKUP","nhtsa")  # live VIN lookup (NHTSA, free, no key); tests use the test table
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("--init-reviewer",metavar="SYNTHETIC_USERNAME")
     args=parser.parse_args()

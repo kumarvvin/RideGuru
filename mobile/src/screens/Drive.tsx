@@ -17,6 +17,7 @@ import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
 import { VerificationCard, useVerification } from "./Verify";
+import { CarsCard } from "./Cars";
 import { DriverFlight, FlightLine } from "./Flight";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
@@ -204,6 +205,7 @@ export function TodayScreen() {
       <H1>Today</H1>
       {verification && (verification.reminders ?? []).length ? <VerificationCard v={verification} /> : null}
       <AvailabilityCard />
+      <CarsCard />
       {conn.mode === "pilot" ? null : <PaySettingsCard />}
       {error ? <Banner kind="warn">{error}</Banner> : null}
       <H2>Ride invitations</H2>
