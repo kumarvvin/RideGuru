@@ -583,7 +583,6 @@
     "At the airport": "En el aeropuerto",
     "Where to?": "¿A dónde vas?",
     "Pickup address or place": "Dirección o lugar de recogida",
-    "📍 Use my current location": "📍 Usar mi ubicación actual",
     "Finding you…": "Buscando tu ubicación…",
     "Later": "Más tarde",
     "Quick picks": "Accesos rápidos",
@@ -649,8 +648,6 @@
     "Pay your driver directly when you get in or out: cash, Zelle, Venmo or Cash App. Same price.": "Paga directamente a tu conductor al subir o al bajar: efectivo, Zelle, Venmo o Cash App. Mismo precio.",
     "Pay in the app when your driver asks. Same price.": "Paga en la app cuando tu conductor lo pida. Mismo precio.",
     "Either way, same price. Your driver's offer shows which.": "De cualquier forma, mismo precio. La oferta del conductor dice cuál.",
-    "💵 Rider pays you directly": "💵 El pasajero te paga directamente",
-    "💳 Paid in the app": "💳 Pagado en la app",
     "Paid in the app": "Pagado en la app",
     "To be paid in the app": "Se paga en la app",
     "Paid to the driver directly": "Pagado directamente al conductor",
@@ -658,7 +655,6 @@
     "Total, paid in the app": "Total, pagado en la app",
     "How you were paid": "Cómo te pagaron",
     "Request payment": "Pedir pago",
-    "💳 Paid in the app · 5% fee": "💳 Pagado en la app · cargo de 5%",
     "No commission.": "Sin comisión.",
     "Payment to collect": "Pagos por cobrar",
     "The co-op team works in the admin console: rides, safety reports, dispatch, money, team roles and the audit log.": "El equipo de la cooperativa trabaja en la consola de administración: viajes, reportes de seguridad, despacho, dinero, roles del equipo y el registro de auditoría.",
@@ -810,7 +806,24 @@
     "New flight number (RG)": "Nuevo número de vuelo (RG)",
     "I'm flying in": "Llego en avión",
     "I've already landed": "Ya aterricé",
-    "No flight to track. Your driver is invited for the pickup time you choose.": "No hay vuelo que seguir. Se invita a tu conductor para la hora de recogida que elijas."
+    "No flight to track. Your driver is invited for the pickup time you choose.": "No hay vuelo que seguir. Se invita a tu conductor para la hora de recogida que elijas.",
+    "Use my current location": "Usar mi ubicación actual",
+    "Rider pays you directly": "El pasajero te paga directamente",
+    "Paid in the app · 5% fee": "Pagado en la app · cargo de 5%",
+    "True net at your price": "Ganancia neta real a tu precio",
+    "True net at the suggested fare": "Ganancia neta real a la tarifa sugerida",
+    "Copy PIN": "Copiar PIN",
+    "Copy": "Copiar",
+    "PIN copied.": "PIN copiado.",
+    "Couldn't copy. Read the PIN from the screen.": "No se pudo copiar. Lee el PIN en la pantalla.",
+    "I'm at the curb": "Estoy en la acera",
+    "At baggage claim": "En el reclamo de equipaje",
+    "Wearing a blue jacket": "Llevo una chaqueta azul",
+    "Saved driver": "Conductor guardado",
+    "Driver keeps 100% · direct pay, no app fee": "El conductor se queda con el 100% · pago directo, sin cargo de la app",
+    "PIN keypad": "Teclado del PIN",
+    "Delete digit": "Borrar dígito",
+    "Clear PIN": "Borrar PIN"
   },
   "patterns": [
     [
@@ -1578,14 +1591,6 @@
       "Pagar directamente al conductor: {1}"
     ],
     [
-      "^💵 Pay the driver directly: (.+)$",
-      "💵 Pagar directamente al conductor: {1}"
-    ],
-    [
-      "^💳 Pay in the app$",
-      "💳 Pagar en la app"
-    ],
-    [
       "^Your driver confirmed payment: (.+)\\.$",
       "Tu conductor confirmó el pago: {1}."
     ],
@@ -1682,10 +1687,6 @@
       "{1} · tarifa del conductor {2}"
     ],
     [
-      "^🚗 (\\d+) min drive$",
-      "🚗 {1} min de manejo"
-    ],
-    [
       "^Fare (\\$[\\d,.]+)$",
       "Tarifa {1}"
     ],
@@ -1742,10 +1743,6 @@
       "{1} {2} · {3} · llega {4}{5}, terminal {7}. Recogida {8}, después de {9} min para salir."
     ],
     [
-      "^✈ (\\S+) (\\d+) · arrives (.+)$",
-      "✈ {1} {2} · llega {3}"
-    ],
-    [
       "^Your flight is late, so your pickup moved from (.+) to (.+)\\. Your driver has been told\\.$",
       "Tu vuelo viene tarde, así que tu recogida pasó de {1} a {2}. Ya le avisamos a tu conductor."
     ],
@@ -1764,6 +1761,42 @@
     [
       "^Flight (.+)\\. The ride is on hold; no no-show while the rider rebooks\\.$",
       "Vuelo {1}. El viaje está en espera; no hay no-show mientras el pasajero cambia su vuelo."
+    ],
+    [
+      "^about (\\$[\\d,.]+) per hour$",
+      "unos {1} por hora"
+    ],
+    [
+      "^(\\$[\\d,.]+) fare − (\\$[\\d,.]+) car costs for ([\\d.]+) mi at (\\d+)¢/mi \\(your setting in Earnings\\) − (\\$[\\d,.]+) in-app fee$",
+      "tarifa {1} − {2} de costos del auto por {3} mi a {4}¢/mi (tu ajuste en Ganancias) − {5} de cargo de la app"
+    ],
+    [
+      "^(\\$[\\d,.]+) fare − (\\$[\\d,.]+) car costs for ([\\d.]+) mi at (\\d+)¢/mi \\(your setting in Earnings\\)$",
+      "tarifa {1} − {2} de costos del auto por {3} mi a {4}¢/mi (tu ajuste en Ganancias)"
+    ],
+    [
+      "^Driver keeps (\\d+)% of the fare · (\\$[\\d,.]+)$",
+      "El conductor se queda con el {1}% de la tarifa · {2}"
+    ],
+    [
+      "^Driver keeps the whole fare · (\\$[\\d,.]+)$",
+      "El conductor se queda con toda la tarifa · {1}"
+    ],
+    [
+      "^★ ([\\d.]+) · (\\d+) ratings?$",
+      "★ {1} · {2} calificaciones"
+    ],
+    [
+      "^About (.+) · (\\d+) min drive$",
+      "Unas {1} · {2} min de manejo"
+    ],
+    [
+      "^(\\S+) (\\d+) · arrives (.+)$",
+      "{1} {2} · llega {3}"
+    ],
+    [
+      "^Flight (\\S+) (\\d+)$",
+      "Vuelo {1} {2}"
     ]
   ]
 }

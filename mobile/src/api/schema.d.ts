@@ -1884,6 +1884,13 @@ export interface components {
             driver_label: string;
             pricing: components["schemas"]["Pricing"];
             direct_methods?: ("CASH" | "ZELLE" | "VENMO" | "CASH_APP" | "OTHER")[];
+            saved_driver?: boolean;
+            driver_rating?: ({
+                average10: number;
+                count: number;
+            } & {
+                [key: string]: unknown;
+            }) | null;
         } & {
             [key: string]: unknown;
         };

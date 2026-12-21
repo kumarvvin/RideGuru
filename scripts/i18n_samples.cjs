@@ -29,6 +29,14 @@ const SAMPLES = [
   ["Sedan · 4 seats", "Sedán · 4 asientos"],
   ["Book now · $91.77", "Reservar ahora · $91.77"],
   ["About 39.8 mi · 74 min · Katy → IAH", "Unas 39.8 mi · 74 min · Katy → IAH"],
+  ["$83.97 fare − $13.50 car costs for 45.0 mi at 30¢/mi (your setting in Earnings) − $4.50 in-app fee",
+   "tarifa $83.97 − $13.50 de costos del auto por 45.0 mi a 30¢/mi (tu ajuste en Ganancias) − $4.50 de cargo de la app"],
+  ["about $52.10 per hour", "unos $52.10 por hora"],
+  ["Driver keeps 95% of the fare · $52.25", "El conductor se queda con el 95% de la tarifa · $52.25"],
+  ["Driver keeps the whole fare · $55.00", "El conductor se queda con toda la tarifa · $55.00"],
+  ["★ 4.8 · 12 ratings", "★ 4.8 · 12 calificaciones"],
+  ["About 45.0 mi · 60 min drive", "Unas 45.0 mi · 60 min de manejo"],
+  ["UA 1420 · arrives 6:15 AM", "UA 1420 · llega 6:15 AM"],
 ];
 let bad = 0;
 for (const [en, es] of SAMPLES) {

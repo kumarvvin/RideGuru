@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
 import React, { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
-import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, money, niceName, routeText, when } from "../format";
+import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, keepsLine, money, niceName, routeText, when } from "../format";
 import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
@@ -69,10 +70,17 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
                 </View>
                 <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
               </Row>
-              {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <Row>
+                {i === 0 ? <Chip ok>Lowest price</Chip> : null}
+                {conn.mode === "pilot" ? (o.driver_rating
+                  ? <Chip icon="star">{"★ " + (o.driver_rating.average10 / 10).toFixed(1) + " · " + count(o.driver_rating.count, "rating")}</Chip>
+                  : <Chip>New driver</Chip>) : null}
+                {o.saved_driver ? <Chip ok>Saved driver</Chip> : null}
+              </Row>
               <FlashChips pricing={o.pricing} />
+              <View testID="offer-keeps"><Chip ok>{keepsLine(o.pricing)}</Chip></View>
               <Muted small>{feeLine(o.pricing)}</Muted>
-              {o.pricing.collection ? <Row><Chip>{(o.pricing.collection === "DIRECT" ? "💵 " : "💳 ") + payLine(o.pricing, (o as Offer & { direct_methods?: string[] }).direct_methods)}</Chip></Row> : null}
+              {o.pricing.collection ? <Row><Chip icon={o.pricing.collection === "DIRECT" ? "cash" : "card"}>{payLine(o.pricing, o.direct_methods)}</Chip></Row> : null}
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
             </Card>
@@ -94,9 +102,22 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
   const shown = pins[r.id];
   if (shown && r.pin_status === "ACTIVE") {
     return (
-      <View style={{ backgroundColor: C.warnBg, borderRadius: 14, padding: 16, gap: 4 }}>
-        <Text style={{ fontWeight: "700", color: C.ink }}>Your pickup PIN</Text>
-        <Text testID="pin" accessibilityLabel={"PIN " + shown.split("").join(" ")} style={{ fontSize: 36, fontWeight: "800", letterSpacing: 6, color: C.ink }}>{shown}</Text>
+      <View style={{ backgroundColor: "rgba(245,166,35,0.08)", borderWidth: 1, borderColor: "rgba(245,166,35,0.4)", borderRadius: 18, padding: 16, gap: 6 }}>
+        <Row style={{ justifyContent: "space-between" }}>
+          <Row style={{ gap: 6 }}>
+            <Icon name="shield" size={16} color="#fcd34d" />
+            <Text style={{ fontWeight: "700", color: "#fcd34d" }}>Your pickup PIN</Text>
+          </Row>
+          {/* Shown once per window by design: no refresh. Copy where the platform allows it (web). */}
+          {globalThis.navigator?.clipboard ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Copy PIN" onPress={() => { void globalThis.navigator.clipboard.writeText(shown); }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: "rgba(245,166,35,0.4)" }}>
+              <Icon name="copy" size={16} color="#fcd34d" />
+              <Text style={{ color: "#fcd34d", fontWeight: "700", fontSize: 13 }}>Copy</Text>
+            </Pressable>
+          ) : null}
+        </Row>
+        <Text testID="pin" accessibilityLabel={"PIN " + shown.split("").join(" ")} style={{ fontSize: 38, fontWeight: "800", letterSpacing: 8, color: "#fcd34d", fontVariant: ["tabular-nums"] }}>{shown}</Text>
         <Text style={{ color: C.warn }}>Tell your driver. Valid until {r.pin_expires_at ? clock(r.pin_expires_at) : "soon"}.</Text>
       </View>
     );

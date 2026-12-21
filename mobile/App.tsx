@@ -12,6 +12,9 @@ import { EarningsScreen, RidesScreen, TodayScreen } from "./src/screens/Drive";
 import { TripsScreen } from "./src/screens/Trips";
 import { CalendarScreen } from "./src/screens/Business";
 import { C, Text } from "./src/ui";
+import { Icon } from "./src/icons";
+
+const TAB_ICONS: Record<string, string> = { book: "search", trips: "list", account: "user", today: "sun", rides: "route", calendar: "calendar", earnings: "trend" };
 import { tr } from "./src/i18n";
 
 const TABS = {
@@ -101,17 +104,18 @@ export default function App() {
           </ScrollView>
           {toastMsg ? (
             <View accessibilityLiveRegion="polite" accessibilityRole="alert" testID="toast"
-              style={{ position: "absolute", left: 16, right: 16, bottom: 16, backgroundColor: toastMsg.error ? C.dangerBg : "#1b2436", borderWidth: 1, borderColor: toastMsg.error ? "#7f1d33" : "#2f3b57", borderRadius: 14, padding: 14 }}>
+              style={{ position: "absolute", left: 16, right: 16, top: 10, backgroundColor: toastMsg.error ? C.dangerBg : "#1b2436", borderWidth: 1, borderColor: toastMsg.error ? "#7f1d33" : "#2f3b57", borderRadius: 14, padding: 14 }}>
               <Text style={{ color: C.white, fontSize: 15 }}>{toastMsg.text}</Text>
             </View>
           ) : null}
         </View>
-        <SafeAreaView edges={["bottom"]} style={{ backgroundColor: "#0d1322" }}>
+        <SafeAreaView edges={["bottom"]} style={{ backgroundColor: "rgba(11,15,26,0.92)" }}>
           <View accessibilityRole="tablist" style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: "#1e2940" }}>
             {tabs.map(([k, label]) => (
               <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: current === k }} accessibilityLabel={tr(label)}
-                onPress={() => go(k)} style={{ flex: 1, minHeight: 56, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ color: current === k ? C.white : C.muted, fontWeight: current === k ? "800" : "600", fontSize: 15 }}>{label}</Text>
+                onPress={() => go(k)} style={{ flex: 1, minHeight: 60, alignItems: "center", justifyContent: "center", gap: 2 }}>
+                <Icon name={TAB_ICONS[k] ?? "list"} size={22} color={current === k ? "#7dd3fc" : C.muted} />
+                <Text style={{ color: current === k ? C.white : C.muted, fontWeight: current === k ? "800" : "600", fontSize: 12 }}>{label}</Text>
                 {current === k ? <View style={{ height: 3, width: 28, backgroundColor: C.glowB, borderRadius: 2, marginTop: 4, shadowColor: "#818cf8", shadowOpacity: 0.8, shadowRadius: 6 }} /> : null}
               </Pressable>
             ))}
