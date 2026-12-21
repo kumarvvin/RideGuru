@@ -74,9 +74,9 @@ both (coordinate first).
 | Ride evidence upload: photo or audio after an incident (`RideEvidence.hs`) | Missing | The safety report is text only | P1 | Claude |
 | Rate the driver, with feedback tags (`Rating.hs`, `RideFeedback.hs`, `FeedbackForm.hs`) | Have | `POST /requests/{id}/feedback` | — | — |
 | Support case and lost items (`Support.hs`, `Issue.hs`) | Have | `/requests/{id}/support`, lost and found items | — | — |
-| **Tip after the ride (`RidePayment.hs`, `SharedLogic/RiderPayment/Purpose/Tip.hs`)** | **Missing** | No tip anywhere. Namma Yatri: editable while the ride runs, added once after it ends, no platform commission, card or cash, shown on the receipt | **P0** | Codex |
+| Tip during or after the ride (`RidePayment.hs`, `SharedLogic/RiderPayment/Purpose/Tip.hs`) | Have (in review) | Change or remove it during the ride; one tip within 24 hours after. All to the driver, no co-op fee; in-app tips add the card cost on top; direct-pay rides tip directly. Pilot: own balanced journal entry, receipt, wallet, payout. Built in #88's PR | — | Codex review |
 | Fare breakdown and receipt (`FareBreakup.hs`, `PriceBreakup.hs`, `Invoice.hs`) | Have | Receipt and breakdown in the ride | — | — |
-| Request a refund for a ride (`Payment.yaml` `refundRequest`) | Partial | Ledger supports refunds; the rider asks through a support case, with no direct "request refund" | P1 | Codex |
+| Request a refund for a ride (`Payment.yaml` `refundRequest`) | Partial | The signed-in pilot backend has `POST /requests/{id}/refund-request` (finance desk refunds or rejects; payout waits meanwhile), but neither app has a button for it yet and it isn't in the app contract. Riders use a support case | P1 | Codex |
 | Outstanding dues paid on the next ride (`getDueAmount`, `clearDues`, `customerCancellationDues`) | Missing | Unpaid cancellation fees aren't carried forward | P1 | Codex |
 | Rider profile: name, email, language (`Profile.hs`) | Partial | Username and language only | P1 | Codex |
 | **Delete my account (`DeletedPerson.hs`)** | **Missing** | Apple and Google require in-app account deletion for apps with sign-up | **P0** | Codex |
@@ -155,7 +155,7 @@ and there's no surge. These add itemised extras only.
 
 P0, before riders and drivers test the phone app:
 
-1. Tips after the ride (Codex lane: payments): #88.
+1. Tips during and after the ride (Codex lane: payments): #88, built, in review.
 2. Delete my account (Codex lane: identity). App Store and Play Store requirement: #89.
 3. Emergency contacts and SOS: alerts to contacts, "I'm safe", for riders and drivers: #90.
 4. Note for the driver at pickup (text, optional photo): #91.
