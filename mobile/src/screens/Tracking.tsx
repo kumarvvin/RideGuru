@@ -20,6 +20,12 @@ const H = 190;
 export type MapEnd = string | { lat: number; lon: number; label: string; area?: string | null };
 
 /** The trip on a map: OpenStreetMap streets when turned on, otherwise a plain background. */
+/** The route's colour along its length: cyan at the pickup to violet at the drop-off. */
+function glowAt(t: number): string {
+  const a = [0x38, 0xbd, 0xf8], b = [0xa7, 0x8b, 0xfa];
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+
 export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd; to: MapEnd; marks?: Marks }) {
   const [W, setW] = useState(340);
   const onLayout = (e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width) || 340);
@@ -68,28 +74,28 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
     <View key={key} style={{ position: "absolute", left: p[0] - size / 2, top: p[1] - size / 2, width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />
   );
   const end = (p: [number, number], area: string, start: boolean) => isAirport(area)
-    ? <View style={{ position: "absolute", left: p[0] - 9, top: p[1] - 9, width: 18, height: 18, borderRadius: 4, backgroundColor: C.accent, borderWidth: 2.5, borderColor: C.ink }} />
-    : <View style={{ position: "absolute", left: p[0] - 9, top: p[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: start ? C.ink : C.white, borderWidth: 3, borderColor: start ? C.white : C.ink }} />;
+    ? <View style={{ position: "absolute", left: p[0] - 9, top: p[1] - 9, width: 18, height: 18, borderRadius: 4, backgroundColor: C.accent, borderWidth: 2.5, borderColor: C.bg }} />
+    : <View style={{ position: "absolute", left: p[0] - 9, top: p[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: start ? C.bg : C.glowB, borderWidth: 3, borderColor: start ? C.glowA : "#ede9fe" }} />;
   const label = (p: [number, number], text: string) => (
     <Text style={{ position: "absolute", left: Math.min(Math.max(p[0], 44), W - 44) - 60, width: 120, top: p[1] > H - 34 ? p[1] - 28 : p[1] + 12,
-      textAlign: "center", fontSize: 12, fontWeight: "700", color: C.ink, textShadowColor: C.white, textShadowRadius: 3 }}>{text}</Text>
+      textAlign: "center", fontSize: 12, fontWeight: "700", color: C.ink, textShadowColor: C.bg, textShadowRadius: 4 }}>{text}</Text>
   );
   const car = marks.car ? xy(marks.car) : null;
   const person = marks.person ? xy(marks.person) : null;
   return (
     <View onLayout={onLayout} accessibilityRole="image" accessibilityLabel={`Map from ${from} to ${to}`}
-      style={{ height: H, borderRadius: 12, overflow: "hidden", backgroundColor: "#e4eaf3" }}>
-      {tiles.map((t) => <Image key={t.key} source={{ uri: t.uri }} style={{ position: "absolute", left: t.left, top: t.top, width: 256, height: 256, opacity: 0.85 }} />)}
-      {dots.map((p, i) => dot(p, 9, C.white, "w" + i))}
-      {dots.map((p, i) => dot(p, 5, "#2457c5", "r" + i))}
-      {approach.map((p, i) => dot(p, 4, "#007761", "a" + i))}
+      style={{ height: H, borderRadius: 12, overflow: "hidden", backgroundColor: "#0b1220" }}>
+      {tiles.map((t) => <Image key={t.key} source={{ uri: t.uri }} style={{ position: "absolute", left: t.left, top: t.top, width: 256, height: 256, opacity: 0.55 }} />)}
+      {dots.map((p, i) => dot(p, 12, glowAt(i / Math.max(1, dots.length - 1)) + "33", "w" + i))}
+      {dots.map((p, i) => dot(p, 5, glowAt(i / Math.max(1, dots.length - 1)), "r" + i))}
+      {approach.map((p, i) => dot(p, 4, "#86efac", "a" + i))}
       {end(a, areaOf(fromEnd), true)}
       {end(b, areaOf(toEnd), false)}
       {label(a, from)}
       {label(b, to)}
-      {person ? dot(person, 12, "#7a3cc3", "person") : null}
-      {car ? <View testID="map-car" style={{ position: "absolute", left: car[0] - 9, top: car[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: "#007761", borderWidth: 2.5, borderColor: C.white }} /> : null}
-      {street ? <Text style={{ position: "absolute", right: 4, bottom: 2, fontSize: 8, color: C.ink }}>© OpenStreetMap contributors</Text> : null}
+      {person ? dot(person, 12, "#c4b5fd", "person") : null}
+      {car ? <View testID="map-car" style={{ position: "absolute", left: car[0] - 9, top: car[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: "#86efac", borderWidth: 2.5, borderColor: C.bg }} /> : null}
+      {street ? <Text style={{ position: "absolute", right: 4, bottom: 2, fontSize: 8, color: "#cbd5e1" }}>© OpenStreetMap contributors</Text> : null}
     </View>
   );
 }
@@ -184,7 +190,7 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
   return (
     <View style={{ gap: 8 }}>
       <TripMap from={from} to={to} marks={marks} />
-      <Text testID="trip-eta" style={{ fontWeight: "700", color: peer ? "#007761" : C.ink }}>{status}</Text>
+      <Text testID="trip-eta" style={{ fontWeight: "700", color: peer ? C.ok : C.ink }}>{status}</Text>
       {error ? <Muted small>Location unavailable · {error}</Muted> : null}
       {driver ? (
         share ? (

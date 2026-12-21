@@ -34,7 +34,7 @@ export function NetBox({ i }: { i: Invitation }) {
   const miles = ((i.distance_miles10 ?? 0) + extra) / 10 + (empty ?? 0);
   const costs = Math.round(miles * carCost());
   return (
-    <View testID="net-box" style={{ gap: 2, backgroundColor: C.bg, borderRadius: 10, padding: 10 }}>
+    <View testID="net-box" style={{ gap: 2, backgroundColor: C.surface2, borderWidth: 1, borderColor: "#222d44", borderRadius: 10, padding: 10 }}>
       <Text style={{ color: C.ink }}>{empty !== null && i.approach
         ? `Empty drive to pickup: about ${empty.toFixed(1)} mi from ${i.approach.from_area} (your previous drop-off)`
         : "Empty drive to pickup: depends on where you are when you set off"}</Text>

@@ -63,7 +63,7 @@ export function SharingBlock({ r }: { r: Ride }) {
   }
   if (s.status === "PROPOSED" && !s.you_said_yes) {
     return (
-      <View testID="sharing-offer" style={{ gap: 6, backgroundColor: "#fff6dc", borderRadius: 12, padding: 12 }}>
+      <View testID="sharing-offer" style={{ gap: 6, backgroundColor: C.warnBg, borderWidth: 1, borderColor: "#5b4a1d", borderRadius: 12, padding: 12 }}>
         <Text style={{ fontWeight: "700", color: C.ink }}>{(s.riders === 2 ? "Another rider near you is" : `${(s.riders ?? 2) - 1} riders near you are`) + ` going to ${to} around the same time.`}</Text>
         <Text style={{ color: C.ink }}>{`Share and pay ${money(s.your_fare_cents ?? 0)} instead of ${money(s.solo_fare_cents ?? 0)} (save ${s.discount_percent}%, adds up to ${s.extra_minutes_max} min).`}</Text>
         <Muted small>{`Answer by ${clock(s.answer_by ?? r.pickup_at)}. No names or addresses are shared.`}</Muted>
