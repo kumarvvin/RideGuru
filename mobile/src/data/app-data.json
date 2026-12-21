@@ -1556,7 +1556,26 @@
    "Standard": "Estándar",
    "Business": "Negocios",
    "Executive": "Ejecutivo",
-   "Enter the 17-character VIN (on the dashboard by the windshield or the registration card) to see which classes the car fits.": "Escribe el VIN de 17 caracteres (en el tablero junto al parabrisas o en la tarjeta de registro) para ver en qué clases cabe el auto."
+   "Enter the 17-character VIN (on the dashboard by the windshield or the registration card) to see which classes the car fits.": "Escribe el VIN de 17 caracteres (en el tablero junto al parabrisas o en la tarjeta de registro) para ver en qué clases cabe el auto.",
+   "VIN": "Número VIN",
+   "Look up": "Buscar",
+   "VIN: on the dashboard by the windshield, the driver's door frame, or the registration card": "VIN: en el tablero junto al parabrisas, el marco de la puerta del conductor o la tarjeta de registro",
+   "Sample minivan (test)": "Minivan de muestra (prueba)",
+   "Sample electric SUV (test)": "SUV eléctrica de muestra (prueba)",
+   "Sample, choose details (test)": "Muestra, elegir detalles (prueba)",
+   "Enter the VIN and we fill in the make, model, year, body, doors, seats and fuel.": "Escribe el VIN y llenamos la marca, el modelo, el año, la carrocería, las puertas, los asientos y el combustible.",
+   "from the U.S. NHTSA VIN database": "de la base de datos de VIN de la NHTSA de EE. UU.",
+   "from the test VIN lookup": "de la búsqueda de VIN de prueba",
+   "sample VIN": "VIN de muestra",
+   "These come from the VIN and can't be changed.": "Estos datos vienen del VIN y no se pueden cambiar.",
+   "Choose the car's details.": "Elige los detalles del auto.",
+   "Gas": "Gasolina",
+   "Hybrid": "Híbrido",
+   "Plug-in hybrid": "Híbrido enchufable",
+   "Electric": "Eléctrico",
+   "Sample VIN for testing: choose the car's details.": "VIN de muestra para pruebas: elige los detalles del auto.",
+   "VIN lookup is unavailable right now. Choose the details; the co-op team checks them against the registration.": "La búsqueda de VIN no está disponible ahora. Elige los detalles; el equipo de la cooperativa los compara con el registro.",
+   "This VIN wasn't found. Check it on the registration card or the dashboard by the windshield.": "No se encontró este VIN. Revísalo en la tarjeta de registro o en el tablero junto al parabrisas."
   },
   "patterns": [
    [

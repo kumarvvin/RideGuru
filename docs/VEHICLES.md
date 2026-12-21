@@ -7,10 +7,13 @@ Tests: `tests/test_vehicles.py`.
 
 ## 1. What a driver does
 
-1. **Add a car** (up to 5). The driver enters the VIN, the Texas plate, make, model and model
-   year, body, passenger seats (not counting the driver), doors, colors outside and inside, seat
-   material, fuel, title and county. A live preview shows which classes and service tiers the car
-   fits, what keeps it out, and what other classes would need.
+1. **Add a car** (up to 5), starting with the **VIN**. The app looks the VIN up and fills in the
+   make, model, year, trim, body, doors, passenger seats and fuel. Those come from the VIN, are
+   shown as read-only, and are enforced by the server: a driver can't type over them. Everything
+   else is chosen from a list: seats when the VIN doesn't say (for example, 5 or 7 for a Model Y),
+   county, colors outside and inside, seat material and title. Only the plate is typed. A live
+   preview shows which classes and service tiers the car fits, what keeps it out, and what other
+   classes would need.
 2. **Documents.** The driver adds the registration date, the insurance date, the emissions test
    date (only in counties that test) and six photos: front, back, both sides, front seats and back
    seats, plus the registration and insurance cards. Test mode uses photo fixtures.
@@ -23,11 +26,33 @@ Tests: `tests/test_vehicles.py`.
 5. **Keep it current.** The driver sends renewed documents, the yearly review and clean-car photos
    from the same screen. They are reminded 30, 14, 7 and 1 days before anything ends.
 
-## 2. Car details kept
+## 2. VIN lookup
+
+| Situation | What the driver sees | What the reviewer sees |
+|---|---|---|
+| The VIN is found | Make, model, year, trim, body, doors, seats and fuel filled in and locked | "VIN checked" |
+| The VIN is not found | "This VIN wasn't found…"; the car can't be added | — |
+| The lookup is down or slow (5 s) | Every detail chosen from lists; adding still works | "The VIN lookup didn't answer: check against the registration card" |
+| SAMPLE VIN (`1RGTEST…`, test mode) | Every detail chosen, to try any kind of car | "Sample VIN" |
+
+- **Live lookup:** NHTSA vPIC `DecodeVinValues`, free and keyless. Local servers turn it on with
+  `RIDEGURU_VIN_LOOKUP=nhtsa`, the default when started from `community_local.py` or
+  `pilot_local.py`.
+- **Offline:** unit tests and offline runs use a small table shaped like NHTSA's answer
+  (`backend/vin_decode.py`). It covers the Toyota Sienna (`5TDYRKEC…`) and Tesla Model Y
+  (`7SAYGDED…`) patterns.
+- **Caching:** answers are kept in memory, up to 500 VINs.
+- **Seats:** NHTSA's `Seats` count includes the driver, so passenger seats are one less.
+- **Body and fuel mapping:** body comes from `BodyClass`. Fuel comes from `FuelTypePrimary` and
+  `ElectrificationLevel` (HEV → hybrid, PHEV → plug-in hybrid, BEV → electric).
+- **Test VINs:** the repository keeps only made-up VINs that share a maker's first 8 characters
+  with an invented serial. Real VINs from owners are used for live checks only, never committed.
+
+## 3. Car details kept
 
 | Field | Checked |
 |---|---|
-| VIN | 17 characters, no I, O or Q, a correct check digit (position 9), and a year code (position 10) that matches the model year. One VIN can be in RideGuru only once. |
+| VIN | 17 characters, no I, O or Q, a correct check digit (position 9), and a year code (position 10) that matches the model year. One VIN can be in RideGuru only once. Looked up as in section 2. |
 | Plate | 2 to 8 letters and digits. Plate state must be TX. |
 | County | Decides whether an emissions test is required. |
 | Make, model, model year | Model year from 1980 to next year. Age limits are in section 3. |
@@ -39,7 +64,7 @@ Tests: `tests/test_vehicles.py`.
 | Commercial signs, wheelchair ramp | Commercial signs or wraps are refused. A ramp is recorded for accessible matching. |
 | Measured luggage | Bags that fit with 1, 2, … all seats taken, never more as seats fill. Set only by a reviewer. |
 
-## 3. How a car is classified
+## 4. How a car is classified
 
 The server classifies every car and never lets a reviewer approve a class the car doesn't fit.
 The reviewer's trunk measurement replaces the estimate, so a roomy sedan can earn Comfort and a
@@ -73,7 +98,7 @@ Luxury makes accepted for Premium (a reviewer still checks model and trim): Acur
 Cadillac, Genesis, Infiniti, Jaguar, Land Rover, Lexus, Lincoln, Mercedes-Benz, Porsche, Tesla,
 Volvo.
 
-## 4. Keeping a car on the road
+## 5. Keeping a car on the road
 
 | What | How often | What happens when it ends |
 |---|---|---|
@@ -90,7 +115,7 @@ is back on the road. Eligibility (`backend/eligibility.py`) is unchanged and sti
 The active car is copied into the driver's profile (`vehicle`), so an expired date, a hold, or no
 active car blocks invitations.
 
-## 5. Research behind the rules
+## 6. Research behind the rules
 
 - **Uber, Houston** ([vehicle requirements](https://www.uber.com/us/en/drive/houston/vehicle-requirements/)):
   - UberX takes cars up to 15 years old. RideGuru keeps its stricter 12-year Standard limit from
@@ -109,14 +134,12 @@ active car blocks invitations.
     [Texas DPS: inspection program overview](https://www.dps.texas.gov/section/vehicle-inspection/vehicle-inspection-program-overview),
     [Texas Tribune, 1 June 2023](https://www.texastribune.org/2023/06/01/texas-car-safety-inspection-changes/).
 - **VIN decoding and recalls**: NHTSA's [vPIC API](https://vpic.nhtsa.dot.gov/api/) decodes a VIN
-  for free with no key. Recalls are looked up by make, model and year. Neither is called yet:
-  test mode checks the VIN's format, check digit and year only.
+  for free with no key, and is used for the lookup in section 2. Recalls are looked up by make,
+  model and year; that check is not built yet.
 
-## 6. Still to build before real cars
+## 7. Still to build before real cars
 
-- Decode each VIN with NHTSA vPIC, and refuse a car whose decoded make, model or year differs.
-  Check open recalls and refuse a car with an open safety recall until it is fixed. (A free API
-  with no key, but a new outside call.)
+- Check open NHTSA recalls, and refuse a car with an open safety recall until it is fixed.
 - Verify registration with TxDMV and insurance with an insurer or verification vendor; both need
   vendor contracts and keys, which assistants do not create.
 - Real in-app photo capture with time and place stamps, kept outside the booking database.
@@ -124,7 +147,7 @@ active car blocks invitations.
 - Decide: the age limit for Standard (12 or Uber's 15), the luxury make list, and whether Premium
   must be black.
 
-## 7. Ownership
+## 8. Ownership
 
 This touches driver verification and dispatch eligibility, which are in Codex's lane (#54). The
 owner asked Claude to build it and flag it. Eligibility code is unchanged: the garage only feeds

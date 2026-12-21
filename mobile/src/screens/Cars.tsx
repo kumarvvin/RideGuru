@@ -20,16 +20,16 @@ export const CLASS_LABEL: Record<string, string> = { SEDAN: "Standard", COMFORT:
 const TIER: Record<string, string> = { STANDARD: "Standard", BUSINESS: "Business", EXECUTIVE: "Executive" };
 const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const cap = (s: string) => s.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-const BODIES = ["SEDAN", "HATCHBACK", "WAGON", "SUV", "MINIVAN", "PICKUP"] as const;
-const COLOURS = ["BLACK", "WHITE", "SILVER", "GRAY", "BLUE", "RED", "OTHER"] as const;
+const BODIES = ["SEDAN", "HATCHBACK", "WAGON", "SUV", "MINIVAN", "PICKUP", "VAN", "COUPE", "CONVERTIBLE"] as const;
+const COLOURS = ["BLACK", "WHITE", "SILVER", "GRAY", "BLUE", "RED", "GREEN", "BROWN", "BEIGE", "GOLD", "OTHER"] as const;
 
 // A synthetic VIN with a correct check digit, so the sample car passes the same checks as a real one.
-export function sampleVin(year: number): string {
+export function sampleVin(year: number, prefix = "1RGTEST0", plant = "H"): string {
   const val = (c: string) => (/\d/.test(c) ? +c : "ABCDEFGH".includes(c) ? "ABCDEFGH".indexOf(c) + 1 : "JKLMN".includes(c) ? "JKLMN".indexOf(c) + 1
     : c === "P" ? 7 : c === "R" ? 9 : "STUVWXYZ".indexOf(c) + 2);
   const W = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2];
   const years = "ABCDEFGHJKLMNPRSTVWXY123456789";
-  const body = "1RGTEST00" + years[(year - 1980) % 30] + "H" + String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+  const body = prefix + "0" + years[(year - 1980) % 30] + plant + "9" + String(Math.floor(Math.random() * 1e5)).padStart(5, "0");
   const sum = [...body].reduce((t, c, i) => t + val(c) * W[i], 0) % 11;
   return body.slice(0, 8) + (sum === 10 ? "X" : String(sum)) + body.slice(9);
 }
@@ -75,47 +75,96 @@ function CarRow({ v }: { v: Vehicle }) {
   );
 }
 
+type Lookup = components["schemas"]["VinLookup"];
+const SAMPLES: [string, number, string, string][] = [["Sample minivan", 2022, "5TDYRKEC", "S"], ["Sample electric SUV", 2025, "7SAYGDED", "A"],
+  ["Sample, choose details", 2023, "1RGTEST0", "H"]];
+const MAKES = ["ACURA", "AUDI", "BMW", "CADILLAC", "CHEVROLET", "FORD", "GENESIS", "HONDA", "HYUNDAI", "KIA", "LEXUS", "LINCOLN", "MAZDA",
+  "MERCEDES-BENZ", "NISSAN", "SUBARU", "TESLA", "TOYOTA", "VOLKSWAGEN", "VOLVO", "OTHER"];
+const FUEL: Record<string, string> = { GAS: "Gas", HYBRID: "Hybrid", PLUG_IN_HYBRID: "Plug-in hybrid", EV: "Electric" };
+const SOURCE: Record<string, string> = { NHTSA: "From the U.S. NHTSA VIN database", TEST: "From the test VIN lookup", SAMPLE: "Sample VIN" };
+const opts = (values: readonly (string | number)[], name?: (v: string) => string) =>
+  values.map((v) => [String(v), name ? name(String(v)) : typeof v === "number" ? String(v) : cap(String(v))] as [string, string]);
+
+// Adding a car starts with the VIN. What the VIN says is filled in and locked; the rest is chosen from lists.
 function AddCar({ onDone }: { onDone: () => void }) {
   const { api } = useApp();
   const act = useAct();
-  const year = new Date().getFullYear() - 2;
-  const [f, setF] = useState({ vin: "", plate: "", make: "", model: "", model_year: String(year), passenger_seats: "4",
-    body: "SEDAN" as string, exterior_color: "BLACK" as string, interior_color: "BLACK" as string, interior: "CLOTH" as string });
+  const year = new Date().getFullYear();
+  const [vin, setVin] = useState("");
+  const [look, setLook] = useState<Lookup | string | null>(null);
+  const [f, setF] = useState({ plate: "", make: "TOYOTA", model: "", model_year: String(year - 2), passenger_seats: "4", doors: "4", fuel: "HYBRID",
+    body: "SEDAN", exterior_color: "BLACK", interior_color: "BLACK", interior: "CLOTH", county: "HARRIS" });
   const [fit, setFit] = useState<Classes | string | null>(null);
   const set = (k: keyof typeof f) => (value: string) => setF((x) => ({ ...x, [k]: value }));
-  const car = { ...f, vin: f.vin.toUpperCase(), plate: f.plate.toUpperCase(), model_year: Number(f.model_year), passenger_seats: Number(f.passenger_seats),
-    plate_state: "TX", county: "HARRIS", doors: 4, fuel: "HYBRID", title: "CLEAN", commercial_markings: false, wheelchair_ramp: false };
+  const lookUp = async (raw: string, plate?: string) => {
+    const v = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    setVin(v);
+    if (plate) setF((x) => ({ ...x, plate }));
+    if (v.length !== 17) return;
+    try {
+      const out = await api.get<Lookup>("/vehicles/vin/{id}", v);
+      setLook(out);
+      setF((x) => {
+        const next = { ...x };
+        for (const k of out.locked) (next as Record<string, string>)[k] = String(out[k as keyof Lookup]);
+        if (!out.locked.includes("passenger_seats") && out.seat_choices.length && !out.seat_choices.includes(Number(x.passenger_seats))) next.passenger_seats = String(out.seat_choices[0]);
+        return next;
+      });
+    } catch (e) { setLook((e as Error).message); }
+  };
+  const L = typeof look === "object" ? look : null;
+  const blocked = typeof look === "string" || (L && L.source && L.source !== "SAMPLE" && !L.found);
+  const locked = new Set(L?.locked ?? []);
+  const car = { ...f, vin, plate: f.plate.toUpperCase(), model_year: Number(f.model_year), passenger_seats: Number(f.passenger_seats), doors: Number(f.doors),
+    plate_state: "TX", title: "CLEAN", commercial_markings: false, wheelchair_ramp: false };
   useEffect(() => {
-    if (!/^[A-Z0-9]{17}$/i.test(f.vin)) { setFit(null); return; }
+    if (!L || blocked) { setFit(null); return; }
     api.post<Classes>("/vehicles/preview", car).then(setFit, (e: Error) => setFit(e.message));
-  }, [JSON.stringify(f)]);
+  }, [JSON.stringify(car), L]);
   return (
     <View style={{ gap: 8 }}>
-      <Button kind="ghost" label="Fill a sample car (test)" testID="sample-car"
-        onPress={() => setF((x) => ({ ...x, vin: sampleVin(Number(x.model_year) || year), plate: "TEST" + (100 + Math.floor(Math.random() * 900)),
-          make: x.make || "SAMPLE", model: x.model || "Test sedan" }))} />
-      <Field label="VIN (17 characters)" value={f.vin} onChangeText={set("vin")} autoCapitalize="characters" testID="car-vin" />
-      <Field label="License plate (Texas)" value={f.plate} onChangeText={set("plate")} autoCapitalize="characters" />
-      <Field label="Make" value={f.make} onChangeText={set("make")} />
-      <Field label="Model" value={f.model} onChangeText={set("model")} />
-      <Field label="Model year" value={f.model_year} onChangeText={set("model_year")} keyboardType="number-pad" />
-      <Field label="Passenger seats (not the driver)" value={f.passenger_seats} onChangeText={set("passenger_seats")} keyboardType="number-pad" />
-      <Choices label="Body" value={f.body} onChange={set("body")} options={BODIES.map((b) => [b, cap(b)] as [string, string])} />
-      <Choices label="Outside color" value={f.exterior_color} onChange={set("exterior_color")} options={COLOURS.map((b) => [b, cap(b)] as [string, string])} />
-      <Choices label="Inside" value={f.interior} onChange={set("interior")} options={[["CLOTH", "Cloth"], ["LEATHER", "Leather"], ["VEGAN_LEATHER", "Vegan leather"]]} />
-      {typeof fit === "string" ? <Banner kind="warn">{fit}</Banner> : fit ? (
-        <View style={{ gap: 4 }}>
-          {fit.classes.length ? <Banner kind="ok">{"Fits: " + fit.classes.map((k) => CLASS_LABEL[k]).join(", ") + " · Service: " + fit.tiers.map((t) => TIER[t]).join(", ")}</Banner> : null}
-          {fit.not_eligible.map((t) => <Banner key={t} kind="warn">{"Not eligible: " + t}</Banner>)}
-          {fit.upgrades.slice(0, 3).map((u) => <Muted key={u} small>{u}</Muted>)}
+      <Field label="VIN (dashboard, door frame or registration card)" value={vin} autoCapitalize="characters" testID="car-vin"
+        onChangeText={(t) => { setVin(t.toUpperCase()); if (t.trim().length === 17) lookUp(t); }} />
+      <Row style={{ flexWrap: "wrap", gap: 6, justifyContent: "flex-start" }}>
+        {SAMPLES.map(([label, y, prefix, plant]) => <Button key={prefix} kind="ghost" label={label + " (test)"} testID={"sample-" + prefix}
+          onPress={() => lookUp(sampleVin(y, prefix, plant), "TEST" + (100 + Math.floor(Math.random() * 900)))} />)}
+      </Row>
+      {!look ? <Muted small>Enter the VIN and we fill in the make, model, year, body, doors, seats and fuel.</Muted> : null}
+      {blocked ? <Banner kind="warn">{typeof look === "string" ? look : L?.note ?? ""}</Banner> : null}
+      {L && !blocked ? (
+        <View style={{ gap: 8 }}>
+          {L.found ? (
+            <Banner kind="ok">{`${f.model_year} ${cap(f.make)} ${f.model}${L.trim ? " " + L.trim : ""} · ${[L.body && (L.body === "SUV" ? "SUV" : cap(L.body)), L.doors && L.doors + " doors",
+              L.passenger_seats && L.passenger_seats + " passenger seats", L.fuel && FUEL[L.fuel]].filter(Boolean).join(" · ")}\n${SOURCE[L.source ?? ""] ?? ""}. These come from the VIN and can't be changed.`}</Banner>
+          ) : <Muted small>{L.note ?? "Choose the car's details."}</Muted>}
+          {locked.has("make") ? null : <Choices label="Make" value={f.make} onChange={set("make")} options={opts(MAKES)} />}
+          {locked.has("model") ? null : <Field label="Model" value={f.model} onChangeText={set("model")} />}
+          {locked.has("model_year") ? null : <Choices label="Model year" value={f.model_year} onChange={set("model_year")} options={opts(Array.from({ length: 14 }, (_, i) => year + 1 - i))} />}
+          {locked.has("body") ? null : <Choices label="Body" value={f.body} onChange={set("body")} options={opts(BODIES)} />}
+          {locked.has("passenger_seats") ? null : <Choices label="Passenger seats (not the driver)" value={f.passenger_seats} onChange={set("passenger_seats")}
+            options={opts(L.seat_choices.length ? L.seat_choices : [2, 3, 4, 5, 6, 7, 8])} />}
+          {locked.has("doors") ? null : <Choices label="Doors" value={f.doors} onChange={set("doors")} options={opts([2, 3, 4, 5])} />}
+          {locked.has("fuel") ? null : <Choices label="Fuel" value={f.fuel} onChange={set("fuel")} options={opts(Object.keys(FUEL), (v) => FUEL[v])} />}
+          <Field label="License plate (Texas)" value={f.plate} onChangeText={set("plate")} autoCapitalize="characters" testID="car-plate" />
+          <Choices label="County where it's registered" value={f.county} onChange={set("county")} options={opts(["HARRIS", "FORT BEND", "MONTGOMERY", "BRAZORIA", "GALVESTON", "OTHER"])} />
+          <Choices label="Outside color" value={f.exterior_color} onChange={set("exterior_color")} options={opts(COLOURS)} />
+          <Choices label="Inside color" value={f.interior_color} onChange={set("interior_color")} options={opts(COLOURS)} />
+          <Choices label="Seats" value={f.interior} onChange={set("interior")} options={[["CLOTH", "Cloth"], ["LEATHER", "Leather"], ["VEGAN_LEATHER", "Vegan leather"]]} />
+          {typeof fit === "string" ? <Banner kind="warn">{fit}</Banner> : fit ? (
+            <View style={{ gap: 4 }}>
+              {fit.classes.length ? <Banner kind="ok">{"Fits: " + fit.classes.map((k) => CLASS_LABEL[k]).join(", ") + " · Service: " + fit.tiers.map((t) => TIER[t]).join(", ")}</Banner> : null}
+              {fit.not_eligible.map((t) => <Banner key={t} kind="warn">{"Not eligible: " + t}</Banner>)}
+              {fit.upgrades.slice(0, 3).map((u) => <Muted key={u} small>{u}</Muted>)}
+            </View>
+          ) : null}
+          <Muted small>Test mode: sample photos, registration for a year, insurance for six months.</Muted>
+          <Button label="Send for review" testID="send-car" onPress={act(async () => {
+            await api.post("/vehicles", { ...car, registration_until: inDays(300), insurance_until: inDays(180), emissions_until: inDays(300), photos: "VALID_TEST_PHOTOS" },
+              { action: "vehicle-add:" + vin });
+            onDone();
+          }, "Sent. The co-op team checks the photos and measures the trunk.")} />
         </View>
-      ) : <Muted small>Enter the VIN to see which classes the car fits.</Muted>}
-      <Muted small>Test mode: sample photos, registration for a year, insurance for six months.</Muted>
-      <Button label="Send for review" testID="send-car" onPress={act(async () => {
-        await api.post("/vehicles", { ...car, registration_until: inDays(300), insurance_until: inDays(180), emissions_until: inDays(300), photos: "VALID_TEST_PHOTOS" },
-          { action: "vehicle-add:" + car.vin });
-        onDone();
-      }, "Sent. The co-op team checks the photos and measures the trunk.")} />
+      ) : null}
     </View>
   );
 }

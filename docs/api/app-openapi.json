@@ -6937,6 +6937,60 @@
         }
       }
     },
+    "/vehicles/vin/{id}": {
+      "get": {
+        "operationId": "getVehiclesVinById",
+        "summary": "Look up a car by its VIN: make, model, year, body, doors, seats and fuel, filled in for the driver",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VinLookup"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/vehicles/{id}/activate": {
       "post": {
         "operationId": "postVehiclesByIdActivate",
@@ -10152,6 +10206,25 @@
           },
           "wheelchair_ramp": {
             "type": "boolean"
+          },
+          "vin_source": {
+            "type": "string",
+            "enum": [
+              "NHTSA",
+              "TEST",
+              "SAMPLE",
+              "DRIVER"
+            ]
+          },
+          "trim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": true,
@@ -10173,6 +10246,162 @@
           "title",
           "commercial_markings",
           "wheelchair_ramp"
+        ]
+      },
+      "VinLookup": {
+        "type": "object",
+        "properties": {
+          "vin": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NHTSA",
+                  "TEST",
+                  "SAMPLE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SEDAN",
+                  "HATCHBACK",
+                  "WAGON",
+                  "SUV",
+                  "MINIVAN",
+                  "PICKUP",
+                  "COUPE",
+                  "CONVERTIBLE",
+                  "VAN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passenger_seats": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seat_choices": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "fuel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "vin",
+          "found",
+          "source",
+          "make",
+          "model",
+          "model_year",
+          "trim",
+          "body",
+          "doors",
+          "passenger_seats",
+          "seat_choices",
+          "fuel",
+          "locked",
+          "note"
         ]
       },
       "CarClasses": {

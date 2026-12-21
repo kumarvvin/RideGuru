@@ -71,6 +71,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(result).encode())
 if __name__=="__main__":
+    os.environ.setdefault("RIDEGURU_VIN_LOOKUP","nhtsa")  # live VIN lookup (NHTSA, free, no key); tests use the test table
     port=int(os.getenv("AERO_COMMUNITY_PORT","8081"))
     print(f"RideGuru synthetic community demo: http://127.0.0.1:{port}",flush=True)
     seconds=int(os.getenv("AERO_COMMUNITY_TICK_SECONDS","30"))

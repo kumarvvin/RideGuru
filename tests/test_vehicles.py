@@ -220,3 +220,68 @@ class Garage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Synthetic VINs shaped like real makers' patterns (first 8 characters), with made-up serials.
+SIENNA = V.sample_vin(2022, 900101, prefix="5TDYRKEC", plant="S")
+MODEL_Y = V.sample_vin(2025, 900102, prefix="7SAYGDED", plant="A")
+
+
+class VinLookup(unittest.TestCase):
+    def setUp(self):
+        from backend import vin_decode
+        self.vd = vin_decode
+        vin_decode._cache.clear()
+        self.addCleanup(vin_decode._cache.clear)
+
+    def test_vin_fills_in_and_locks_what_it_knows(self):
+        out = self.vd.decode(SIENNA, TODAY)
+        self.assertEqual((out["source"], out["make"], out["model"], out["model_year"], out["body"], out["passenger_seats"], out["fuel"]),
+                         ("TEST", "TOYOTA", "Sienna", 2022, "MINIVAN", 7, "HYBRID"))
+        self.assertIn("make", out["locked"])
+        typed = V.parse_car(car(vin=SIENNA, make="Honda", model="Civic", model_year=2022, body="SEDAN", passenger_seats=4, fuel="GAS"), TODAY)
+        self.assertEqual((typed["make"], typed["model"], typed["body"], typed["passenger_seats"], typed["fuel"], typed["vin_source"]),
+                         ("TOYOTA", "Sienna", "MINIVAN", 7, "HYBRID", "TEST"), "the VIN wins over what was typed")
+        self.assertEqual(V.classify(typed, TODAY)["classes"], ["SEDAN", "COMFORT", "XL", "SUV"])
+
+    def test_seats_the_vin_doesnt_know_are_chosen(self):
+        out = self.vd.decode(MODEL_Y, TODAY)
+        self.assertEqual((out["make"], out["body"], out["fuel"], out["passenger_seats"]), ("TESLA", "SUV", "EV", None))
+        self.assertEqual(out["seat_choices"], [4, 6, 7])
+        self.assertNotIn("passenger_seats", out["locked"])
+        self.assertEqual(V.parse_car(car(vin=MODEL_Y, model_year=2025, passenger_seats=6), TODAY)["passenger_seats"], 6)
+
+    def test_sample_and_unknown_vins_are_chosen_by_hand(self):
+        self.assertEqual(self.vd.decode(V.sample_vin(2023, 5), TODAY)["source"], "SAMPLE")
+        other = V.sample_vin(2023, 5, prefix="2ABCDEF0")
+        self.assertIsNone(self.vd.decode(other, TODAY)["source"])
+        self.assertEqual(V.parse_car(car(vin=other, model_year=2023), TODAY)["vin_source"], "DRIVER")
+
+    def test_nhtsa_answer_outage_and_not_found(self):
+        vin = V.sample_vin(2024, 3, prefix="JTHB11B1")
+        os_env = {"RIDEGURU_VIN_LOOKUP": "nhtsa"}
+        from unittest import mock
+        row = {"Make": "LEXUS", "Model": "ES", "ModelYear": "2024", "BodyClass": "Sedan/Saloon", "Doors": "4", "Seats": "5",
+               "FuelTypePrimary": "Gasoline", "ElectrificationLevel": "", "Trim": "350", "ErrorCode": "0"}
+        with mock.patch.dict("os.environ", os_env), mock.patch.object(self.vd, "_nhtsa", return_value=row):
+            out = self.vd.decode(vin, TODAY)
+        self.assertEqual((out["source"], out["make"], out["body"], out["passenger_seats"], out["fuel"], out["trim"]), ("NHTSA", "LEXUS", "SEDAN", 4, "GAS", "350"))
+        self.vd._cache.clear()
+        with mock.patch.dict("os.environ", os_env), mock.patch.object(self.vd, "_nhtsa", side_effect=OSError("offline")):
+            out = self.vd.decode(vin, TODAY)
+            self.assertEqual((out["found"], out["source"], out["locked"]), (False, None, []))
+            self.assertEqual(V.parse_car(car(vin=vin, model_year=2024), TODAY)["vin_source"], "DRIVER", "an outage never blocks a driver")
+        self.vd._cache.clear()
+        with mock.patch.dict("os.environ", os_env), mock.patch.object(self.vd, "_nhtsa", return_value={"Make": "", "Model": "", "ErrorCode": "11"}):
+            with self.assertRaises(Problem) as ctx:
+                V.parse_car(car(vin=vin, model_year=2024), TODAY)
+        self.assertIn("wasn't found", ctx.exception.args[1])
+
+    def test_lookup_endpoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = SQLiteMarket(Path(d) / "m.db", mode="demo")
+            out = m.dispatch("GET", "/vehicles/vin/" + SIENNA.lower(), DEMO_ACTORS["driver-a"], None)[1]
+            self.assertEqual((out["make"], out["model_year"]), ("TOYOTA", 2022))
+            with self.assertRaises(Problem) as ctx:
+                m.dispatch("GET", "/vehicles/vin/" + SIENNA[:16] + "0", DEMO_ACTORS["driver-a"], None)
+            self.assertEqual(ctx.exception.status, 400)

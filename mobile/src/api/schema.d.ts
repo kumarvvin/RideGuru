@@ -1393,6 +1393,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vehicles/vin/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a car by its VIN: make, model, year, body, doors, seats and fuel, filled in for the driver */
+        get: operations["getVehiclesVinById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vehicles/{id}/activate": {
         parameters: {
             query?: never;
@@ -2227,6 +2244,27 @@ export interface components {
             title: "CLEAN" | "SALVAGE" | "REBUILT" | "FLOOD";
             commercial_markings: boolean;
             wheelchair_ramp: boolean;
+            /** @enum {string} */
+            vin_source?: "NHTSA" | "TEST" | "SAMPLE" | "DRIVER";
+            trim?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        VinLookup: {
+            vin: string;
+            found: boolean;
+            source: ("NHTSA" | "TEST" | "SAMPLE") | null;
+            make: string | null;
+            model: string | null;
+            model_year: number | null;
+            trim: string | null;
+            body: ("SEDAN" | "HATCHBACK" | "WAGON" | "SUV" | "MINIVAN" | "PICKUP" | "COUPE" | "CONVERTIBLE" | "VAN") | null;
+            doors: number | null;
+            passenger_seats: number | null;
+            seat_choices: number[];
+            fuel: string | null;
+            locked: string[];
+            note: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -5985,6 +6023,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CarClasses"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getVehiclesVinById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VinLookup"];
                 };
             };
             /** @description Error */

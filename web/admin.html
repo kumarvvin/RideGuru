@@ -416,7 +416,11 @@ function carReviewCard(v) {
     h("div", { class: "row" }, h("b", {}, c.model_year + " " + cap(c.make) + " " + c.model + " · " + name(v.driver)), chip(cap(v.status), CAR_KIND[v.status])),
     h("div", { class: "small" }, [cap(c.body), c.passenger_seats + " passenger seats", c.doors + " doors", cap(c.exterior_color) + " outside",
       cap(c.interior_color) + " " + cap(c.interior).toLowerCase() + " inside", cap(c.fuel), c.title.toLowerCase() + " title", c.plate + " (" + c.plate_state + ", " + cap(c.county) + ")"].join(" · ")),
-    h("div", { class: "small muted" }, "VIN " + c.vin + (c.commercial_markings ? " · commercial signs" : "") + (c.wheelchair_ramp ? " · wheelchair ramp" : "")),
+    h("div", { class: "small muted" }, "VIN " + c.vin + (c.trim ? " · trim " + c.trim : "") + (c.commercial_markings ? " · commercial signs" : "") + (c.wheelchair_ramp ? " · wheelchair ramp" : "")),
+    c.vin_source === "NHTSA" || c.vin_source === "TEST"
+      ? h("div", { class: "small" }, chip("VIN checked", "ok"), " Make, model, year, body and fuel came from the " + (c.vin_source === "NHTSA" ? "NHTSA VIN database" : "test VIN lookup") + ".")
+      : h("div", { class: "banner warn small", "data-vin-unchecked": "1" }, c.vin_source === "SAMPLE" ? "Sample VIN: the details were chosen by the driver."
+        : "The VIN lookup didn't answer: check the make, model and year against the registration card."),
     v.pending ? h("div", { class: "banner" }, "Waiting: " + PENDING_NAMES[v.pending.kind] + ", sent " + when(v.pending.submitted_at)) : null,
     ...v.holds.filter(x => x.status === "ACTIVE").map(x => h("div", { class: "banner warn small" }, "On hold: " + HOLD_NAMES[x.reason] + (x.note ? " — " + x.note : ""))),
     v.reports && v.reports.length ? h("div", { class: "small" }, "Rider reports: " + v.reports.map(r => HOLD_NAMES[r.issue] || cap(r.issue)).join(", ")) : null,

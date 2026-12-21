@@ -1387,6 +1387,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                 return 200,self.vehicle_list(uid)
             if role=="driver" and path=="/vehicles" and method=="POST":return self.vehicle_add(uid,body)
             if role=="driver" and path=="/vehicles/preview" and method=="POST":return 200,self.vehicle_preview(body)
+            m=re.fullmatch(r"/vehicles/vin/([A-Za-z0-9-]{1,40})",path)
+            if m and role=="driver" and method=="GET":return 200,self.vehicle_vin(m.group(1))
             m=re.fullmatch(r"/vehicles/([A-Za-z0-9-]{1,40})/(activate|update|retire)",path)
             if m and role=="driver" and method=="POST":
                 return {"activate":self.vehicle_activate,"update":self.vehicle_update,"retire":self.vehicle_retire}[m.group(2)](uid,m.group(1),body)

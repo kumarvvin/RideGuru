@@ -27,6 +27,7 @@ import re
 from .app import Problem, dt, integer
 from .eligibility import CLASS_RULES, CLEAN_FLAGS, VEHICLE_FLAGS
 from .service_packages import PACKAGES
+from . import vin_decode
 
 MAX_AGE = max(rule[0] for rule in CLASS_RULES.values())   # the oldest any class accepts (12); Uber Houston allows 15
 MIN_SEATS, MAX_SEATS = 4, 7        # passengers, not counting the driver; 8 people at most in the car
@@ -73,9 +74,10 @@ def valid_vin(vin, model_year):
     return None
 
 
-def sample_vin(model_year, serial=1):
-    """A synthetic, well-formed VIN for tests and the 'sample car' button. Not a real vehicle."""
-    body = "1RG" + "TEST" + "0" + "0" + _YEAR_CODES[(model_year - 1980) % 30] + "H" + f"{serial % 1000000:06d}"
+def sample_vin(model_year, serial=1, prefix="1RGTEST0", plant="H"):
+    """A synthetic, well-formed VIN: a maker and model prefix (8 characters), a correct check
+    digit and year code, and a made-up serial. For tests and the sample-car buttons only."""
+    body = prefix + "0" + _YEAR_CODES[(model_year - 1980) % 30] + plant + f"{serial % 1000000:06d}"
     return body[:8] + vin_check_digit(body) + body[9:]
 
 
@@ -143,19 +145,28 @@ CAR_FIELDS = ("vin", "plate", "plate_state", "county", "make", "model", "model_y
 DOC_FIELDS = ("registration_until", "insurance_until", "emissions_until")
 
 
-def parse_car(body, today):
-    """Validate a car's details. Raises 400 with a plain message."""
+def parse_car(body, today, lookup=None):
+    """Validate a car's details. What the VIN lookup knows replaces what the driver sent.
+    Raises 400 with a plain message."""
     if not isinstance(body, dict):
         raise Problem(400, "Car details required")
+    vin = body.get("vin")
+    vin = vin.strip().upper() if isinstance(vin, str) else vin
+    if not isinstance(vin, str) or not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
+        raise Problem(400, "VIN must be 17 letters and digits, without I, O or Q")
+    found = (lookup or vin_decode.decode)(vin, today)
+    if found["source"] in ("NHTSA", "TEST") and not found["found"]:
+        raise Problem(400, found["note"])
+    body = {**body, **{k: found[k] for k in found["locked"]}}
     car = {}
     year = integer(body.get("model_year"), 1980, today.year + 1, "model year")
     car["model_year"] = year
-    vin = body.get("vin")
-    vin = vin.strip().upper() if isinstance(vin, str) else vin
     problem = valid_vin(vin, year)
     if problem:
         raise Problem(400, problem)
     car["vin"] = vin
+    car["vin_source"] = found["source"] if found["found"] else ("SAMPLE" if found["source"] == "SAMPLE" else "DRIVER")
+    car["trim"] = found["trim"]
     plate = body.get("plate")
     if not isinstance(plate, str) or not re.fullmatch(r"[A-Z0-9 -]{2,8}", plate.strip().upper()):
         raise Problem(400, "Plate is 2 to 8 letters and digits")
@@ -169,7 +180,7 @@ def parse_car(body, today):
     car["county"] = county.strip().upper()
     for key, n in (("make", 30), ("model", 40)):
         value = body.get(key)
-        if not isinstance(value, str) or not 1 <= len(value.strip()) <= n or not re.fullmatch(r"[A-Za-z0-9 .\-]+", value.strip()):
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= n or not re.fullmatch(r"[A-Za-z0-9 .\-/&+'()]+", value.strip()):
             raise Problem(400, key.capitalize() + " required: letters, digits, spaces")
         car[key] = value.strip().upper() if key == "make" else value.strip()
     for key, options in (("body", BODIES), ("exterior_color", COLOURS), ("interior_color", COLOURS),
@@ -259,7 +270,7 @@ class DriverVehicles:
                "body": "SUV" if pv.get("passenger_seats", 4) >= 6 else "SEDAN", "doors": pv.get("doors", 4),
                "passenger_seats": pv.get("passenger_seats", 4), "exterior_color": "GRAY", "interior_color": "BLACK",
                "interior": "CLOTH", "fuel": "HYBRID", "title": "CLEAN", "commercial_markings": False,
-               "wheelchair_ramp": bool(pv.get("test_wheelchair_accessible"))}
+               "wheelchair_ramp": bool(pv.get("test_wheelchair_accessible")), "vin_source": "SAMPLE", "trim": None}
         vid = f"car-{len(self._vehicles) + 1:06d}"
         self._vehicles[vid] = {
             "id": vid, "driver": driver, "status": "APPROVED", "active": True, "version": 1, "synthetic": True,
@@ -275,6 +286,19 @@ class DriverVehicles:
     # ---------- driver ----------
     def vehicle_list(self, driver):
         return [self._car_view(v) for v in self._cars_of(driver)]
+
+    def vehicle_vin(self, vin):
+        """What the VIN says: the details the driver doesn't have to type, and the ones left to choose."""
+        vin = vin.strip().upper()
+        if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
+            raise Problem(400, "VIN must be 17 letters and digits, without I, O or Q")
+        today = self.clock().date()
+        out = vin_decode.decode(vin, today)
+        year = out["model_year"]
+        problem = valid_vin(vin, year) if year else "VIN year code doesn't match the model year"
+        if problem:
+            raise Problem(400, problem)
+        return out
 
     def vehicle_preview(self, body):
         today = self.clock().date()
