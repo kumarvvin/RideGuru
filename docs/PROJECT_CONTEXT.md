@@ -218,3 +218,46 @@ Sensors, or test on a phone with `--https`).
 - Real flight data provider and cost; ID-check vendor; attorney policy on work
   authorization.
 - PostgreSQL and AWS step for production.
+
+## 11. Everything the owner has asked for (running checklist)
+
+This list comes from the owner's requests across sessions. "Evidence" names the code or
+test that exists today; confirm in the repo before claiming a status. Detailed
+requirement-by-requirement status lives in [FUNCTIONAL_COMPLETENESS.md](FUNCTIONAL_COMPLETENESS.md).
+
+| Owner request | Evidence in repo (verify) | Still open |
+|---|---|---|
+| Usable app, UI and UX first, "similar to Uber", clean Dribbble-style look | web/app.html, mobile/ | Booking screen simplification, plain wording, test controls hidden, lighter driver screens (section 6) |
+| Namma Yatri style: no commission, driver subscription, public books | README, `backend/subscriptions.py`, `backend/ledger.py` | Real accounting, bounty payouts |
+| Cooperative governance, bounties, open source, Colorado-style co-op reference | governance/, CONTRIBUTION_WORKFLOW.md | Runtime voting and membership (register item 17) |
+| Phone apps for iOS and Android | `mobile/` (Expo) | Store builds, push notifications, background updates |
+| Web app and phone app stay in step | contract test `tests/test_app_contract.py` | Phone parity after each web change |
+| Spanish interface | `web/i18n/es.json`, `tests/test_i18n.py` | Translate every new string |
+| Shared rides | `backend/shared_rides.py`, journey `shared_rides` | Pooling policy |
+| Empty-leg discounts and return trips | `backend/empty_legs.py`, `return_optimizer.py`, `RETURN_OPTIMIZATION.md` | Real road and traffic validation |
+| Passenger and driver avatars, business and personal profiles | web and mobile profile screens | Driver photo, car and plate for riders (section 6) |
+| Drivers bring their own clients and run their business in the app | `backend/driver_business.py`, `driver_economics.py`, journey `own_rides` | Public explanation of why not to bypass the app |
+| Driver verification: scan a real license, work authorization for non-citizens | `backend/driver_verification.py`, journey `driver_verification` | Real ID-check vendor, attorney policy on work authorization |
+| Pay options and a 5% payment fee question | `backend/payment_choice.py`, journey `pay_options` | Real payment provider (Codex lane) |
+| Admin login and console | `backend/staff_console.py`, journey `admin_console` | MFA, audit retention |
+| Flight tracking and delay notice to drivers | `backend/flight_tracking.py`, journeys `flight_tracking`, `mobile_flight_tracking` | Real flight data, push to drivers |
+| Live tracking and trip share link | journeys `live_tracking`, `trip_link` | Real device GPS, ETA |
+| Data layer that holds at 30,000 rides per month | `backend/community_store.py`, benchmark scripts | Section 3 open items, PostgreSQL |
+| Exact house-number address search, maps, road distance | branch `claude/maps-routing` (in progress) | Section 5 |
+| Booking numbers like an Amazon order ID, gapless receipts | Proposed only | Owner approval |
+| Test each feature properly, not only the happy path | tests/, scripts/ journeys | Real-address test (50 Katy addresses) |
+| Work with Codex/ChatGPT and other assistants through GitHub | AGENTS.md, CO_DEVELOPMENT.md | Add link to this file in AGENTS.md (human) |
+
+## 12. For any new model or contributor
+
+Models differ in speed and cost, so match the work to the model:
+
+- **Faster models, medium effort:** UI changes, map and address fixes, tests, docs, translations.
+- **Strongest models, high effort:** dispatch, payments, identity, the data layer and
+  security review. Another contributor reviews these and a human merges.
+- **Any model:** read sections 1, 2 and 9 first; keep PRs to one topic; leave a handoff
+  note on the issue with the commit SHA, tests run, what is unresolved and what comes next.
+
+Before closing a task, record any new decision in this file so the next contributor
+does not need the chat that produced it. If this file and the code disagree, trust the
+code and fix this file in the same PR.
