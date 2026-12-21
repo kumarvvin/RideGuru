@@ -22,6 +22,7 @@ const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 type Seg = "ACTIVE" | "UPCOMING" | "PAST";
 const SEGS: [Seg, string][] = [["ACTIVE", "Active"], ["UPCOMING", "Upcoming"], ["PAST", "Past"]];
 const SOON_MS = 12 * 3600000;
+const JUST_FINISHED_MS = 3 * 3600000;
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
 
 export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[]; comfort?: Comfort | null } }) {
@@ -185,7 +186,12 @@ export function TripsScreen() {
   const rides = data ?? [];
   const byTime = (a: Ride, b: Ride) => a.pickup_at.localeCompare(b.pickup_at);
   // Active: on the way, or pickup in the next 12 hours. Upcoming: later. Past: done.
-  const segOf = (r: Ride): Seg => (!LIVE.includes(r.status) && !OPEN.includes(r.status)) ? "PAST"
+  // A ride finished in the last 3 hours stays under Active, to rate, tip or get the receipt.
+  const justFinished = (r: Ride) => {
+    const done = (r as Ride & { completed_at?: string }).completed_at;
+    return r.status === "COMPLETED" && !!done && Date.now() - Date.parse(done) < JUST_FINISHED_MS;
+  };
+  const segOf = (r: Ride): Seg => justFinished(r) ? "ACTIVE" : (!LIVE.includes(r.status) && !OPEN.includes(r.status)) ? "PAST"
     : LIVE.includes(r.status) || Date.parse(r.pickup_at) - Date.now() < SOON_MS ? "ACTIVE" : "UPCOMING";
   const groups: Record<Seg, Ride[]> = { ACTIVE: [], UPCOMING: [], PAST: [] };
   for (const r of rides) groups[segOf(r)].push(r);
@@ -195,7 +201,7 @@ export function TripsScreen() {
   const pick = (k: Seg) => (shown === k ? groups[k] : []);
   const live = pick("ACTIVE").concat(pick("UPCOMING")).filter((r) => LIVE.includes(r.status)).sort(byTime);
   const open = pick("ACTIVE").concat(pick("UPCOMING")).filter((r) => OPEN.includes(r.status)).sort(byTime);
-  const past = pick("PAST").sort((a, b) => byTime(b, a));
+  const past = (shown === "ACTIVE" ? pick("ACTIVE").filter(justFinished) : pick("PAST")).sort((a, b) => byTime(b, a));
   return (
     <View style={{ gap: 16 }}>
       <H1>Trips</H1>
@@ -206,6 +212,7 @@ export function TripsScreen() {
         options={SEGS.map(([k, name]) => [k, name + (groups[k].length ? " · " + groups[k].length : "")] as [Seg, string])} /> : null}
       {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} plan={planFor(r)} />)}
       {open.map((r) => <OffersCard key={r.id} r={r} plan={planFor(r)} />)}
+      {shown === "ACTIVE" && past.length ? <H2>Just finished</H2> : null}
       {past.map((r) => (
         <Card key={r.id}>
           <Row style={{ justifyContent: "space-between" }}>

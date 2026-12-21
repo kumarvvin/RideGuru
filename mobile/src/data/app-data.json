@@ -1480,7 +1480,8 @@
    "Clear passport control and customs first": "Pasa primero por migración y aduana",
    "Your carousel number is on the arrivals board": "El número de tu banda está en la pantalla de llegadas",
    "Sample guide for test mode. Doors and zones are examples: follow the signs at the airport.": "Guía de ejemplo para el modo de prueba. Las puertas y zonas son ejemplos: sigue las señales del aeropuerto.",
-   "I'm OK": "Estoy bien"
+   "I'm OK": "Estoy bien",
+   "Just finished": "Recién terminados"
   },
   "patterns": [
    [
