@@ -399,6 +399,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/geo/api/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search for a street, house number or place near Houston (q, at least 3 characters) */
+        get: operations["getGeoApi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/geo/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The nearest street or place to a point (lat, lon) */
+        get: operations["getGeoReverse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invitations": {
         parameters: {
             query?: never;
@@ -1153,6 +1187,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/tip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tip your driver: change or remove it (0) during the ride, or add one within 24 hours after. The driver gets all of it */
+        post: operations["postRequestsByIdTip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/return-anchors": {
         parameters: {
             query?: never;
@@ -1665,6 +1716,39 @@ export interface components {
             rate_card_version?: string;
             policy_version?: string;
             notice?: string;
+            /** @enum {string} */
+            distance_source?: "ROAD" | "STRAIGHT_LINE";
+        } & {
+            [key: string]: unknown;
+        };
+        GeoResults: {
+            /** @enum {string} */
+            type: "FeatureCollection";
+            features: ({
+                /** @enum {string} */
+                type: "Feature";
+                geometry: {
+                    /** @enum {string} */
+                    type: "Point";
+                    coordinates: number[];
+                } & {
+                    [key: string]: unknown;
+                };
+                properties: {
+                    /** @enum {string} */
+                    source: "photon" | "nominatim" | "tomtom" | "here";
+                    housenumber?: string;
+                    street?: string;
+                    name?: string;
+                    city?: string;
+                    state?: string;
+                    postcode?: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            } & {
+                [key: string]: unknown;
+            })[];
         } & {
             [key: string]: unknown;
         };
@@ -1834,6 +1918,40 @@ export interface components {
             payment_requested_at?: string;
             /** Format: date-time */
             paid_at?: string;
+            tip?: components["schemas"]["Tip"];
+        } & {
+            [key: string]: unknown;
+        };
+        Tip: {
+            amount_cents: number;
+            card_cost_cents: number;
+            total_cents: number;
+            /** @enum {string} */
+            method: "IN_APP" | "DIRECT";
+            /** @enum {string} */
+            status: "PLANNED" | "DUE" | "PAID" | "DIRECT";
+            /** Format: date-time */
+            added_at?: string;
+            /** Format: date-time */
+            changed_at?: string;
+            /** Format: date-time */
+            paid_at?: string;
+            policy_version?: string;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        TipReceipt: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            version: number;
+            tip: components["schemas"]["Tip"] | null;
+            /** Format: date-time */
+            pickup_at?: string;
+            recovery_status?: string;
+            schedule_status?: string;
+            cancellation_fee_status?: string;
         } & {
             [key: string]: unknown;
         };
@@ -1941,6 +2059,9 @@ export interface components {
             unpaid_in_app_rides: number;
             app_fee_percent: number;
             policy_version?: string;
+            tips_in_app_cents?: number;
+            tips_direct_cents?: number;
+            tipped_rides?: number;
         } & {
             [key: string]: unknown;
         };
@@ -3134,6 +3255,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FlightLookup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getGeoApi: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoResults"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getGeoReverse: {
+        parameters: {
+            query: {
+                lat: number;
+                lon: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoResults"];
                 };
             };
             /** @description Error */
@@ -5152,6 +5336,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdTip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @description The version you last saw. A stale version is refused (409). */
+                    expected_version: number;
+                    amount_cents: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TipReceipt"];
                 };
             };
             /** @description Error */

@@ -128,6 +128,13 @@ export function ReceiptButton({ r }: { r: R }) {
           <Muted small>{"Driver: " + niceName(r.driver) + (r.distance_miles10 ? " · " + (r.distance_miles10 / 10).toFixed(1) + " mi" : "")}</Muted>
           {receiptLines(p).map(([label, cents]) => line(label, cents))}
           {line("Total", p.total_cents, true)}
+          {r.tip?.amount_cents ? (
+            <View testID="receipt-tip">
+              {line("Tip, all to your driver", r.tip.amount_cents)}
+              {r.tip.card_cost_cents ? line("Card cost on the tip", r.tip.card_cost_cents) : null}
+              {line("Total with tip", p.total_cents + r.tip.total_cents, true)}
+            </View>
+          ) : null}
           <Muted small>The driver keeps the whole fare. RideGuru takes no commission. Test mode: no real card was charged.</Muted>
         </View>
       </Sheet>

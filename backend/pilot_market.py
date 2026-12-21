@@ -271,6 +271,20 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             return 200,self._request_view(self._requests[rid])
         return self._once(uid,rid,"checkout",body,operation)
 
+    def _tip_card_cost(self,cents,ride):
+        # Signed-in checkout prices card processing at an illustrative 2.9% (community_market.breakdown);
+        # the tip rides on the same card payment, so no second fixed fee.
+        return (cents*290+9999)//10000
+
+    def _settle_tip(self,r):
+        tip=r.get("tip")
+        p=self._payments.get(r["id"])
+        if not tip or r["status"]!="COMPLETED" or tip["status"]=="PAID" or not p or p["state"] not in ("CAPTURED","REFUNDED"):
+            return
+        finance.capture_tip(p,tip,self._journal,self.clock())
+        tip.update(status="PAID",paid_at=self.clock().isoformat())
+        self._event("TEST_TIP_CAPTURED",r["id"],r["passenger"])
+
     def _request_view(self,ride,share_readiness=True):
         result=super()._request_view(ride,share_readiness)
         p=self._payments.get(ride["id"])
@@ -292,6 +306,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         if action=="complete" and active and self._requests[rid]["status"]=="COMPLETED":
             p=self._payments[rid]
             finance.capture(p,self._requests[rid],self._journal,self.clock())
+            self._settle_tip(self._requests[rid])  # a tip added during the ride is captured right after the fare
             if self.location_buffer:self.location_buffer.clear(rid)
             self._event("TEST_CAPTURED",rid,uid)
         return result
@@ -409,8 +424,13 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             req=self._refund_requests.get(rid)
             if action=="payout":
                 if req and req["status"]=="REQUESTED":raise Problem(409,"Refund review pending; payout on hold")
-                finance.payout(p,self._journal,self.clock())
-                self._event("TEST_PAYOUT",rid,uid)
+                tip_due=p.get("tip_payout_status")=="AVAILABLE"
+                if p["payout_status"]=="AVAILABLE" or not tip_due:
+                    finance.payout(p,self._journal,self.clock())
+                    self._event("TEST_PAYOUT",rid,uid)
+                if tip_due:  # the tip goes out with the fare, or on its own if the fare was paid out already
+                    finance.tip_payout(p,self._journal,self.clock())
+                    self._event("TEST_TIP_PAYOUT",rid,uid)
             else:
                 if not req or req["status"]!="REQUESTED":raise Problem(409,"Refund request not pending")
                 if choice=="REFUND_TEST":
@@ -425,13 +445,17 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
 
     def driver_wallet(self,uid):
         rows=[{"ride_id":p["ride_id"],"driver_earnings_cents":p["quote"]["driver_payout_cents"],
-               "state":p["state"],"payout_status":p["payout_status"]}
+               "state":p["state"],"payout_status":p["payout_status"],
+               "tip_cents":p.get("tip_cents",0),"tip_payout_status":p.get("tip_payout_status")}
               for p in [v for _,v in self._archived().entities("_payments",person=uid)]+list(self._payments.values()) if p.get("driver")==uid]
         for r in rows:
             r["refund_hold"]=self._refund_requests.get(r["ride_id"],{}).get("status")=="REQUESTED"
         return {"rides":rows,"available_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="AVAILABLE" and not r["refund_hold"]),
                 "held_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="AVAILABLE" and r["refund_hold"]),
-                "simulated_paid_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="SIMULATED_PAID"),"synthetic":True}
+                "simulated_paid_cents":sum(r["driver_earnings_cents"] for r in rows if r["payout_status"]=="SIMULATED_PAID"),
+                # Tips: the driver's in full (issue #88); a fare refund doesn't take them back.
+                "tips_available_cents":sum(r["tip_cents"] for r in rows if r["tip_payout_status"]=="AVAILABLE"),
+                "tips_paid_cents":sum(r["tip_cents"] for r in rows if r["tip_payout_status"]=="SIMULATED_PAID"),"synthetic":True}
 
     def finance_desk(self):
         past=self._archived()

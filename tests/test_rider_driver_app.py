@@ -113,12 +113,13 @@ class AppPageContent(unittest.TestCase):
             self.assertNotIn(risky, PAGE)
 
     def test_no_outside_resources(self):
-        # Only same-origin resources; the two maps links are plain navigation. Street
-        # map tiles are the one exception, and only after the person turns them on.
+        # Only same-origin resources; the "Navigate with" links (Google, Apple, Waze) are
+        # plain navigation. Street map tiles are the one exception, and only after the
+        # person turns them on.
         sources = re.findall(r'(?:src|href)="(https?://[^"]+)"', PAGE)
         self.assertEqual(sources, [])
         outside = set(re.findall(r'"(https?://[a-z.]+)/', PAGE))
-        self.assertEqual(outside, {"https://www.google.com", "https://maps.apple.com", "https://tile.openstreetmap.org"})
+        self.assertEqual(outside, {"https://www.google.com", "https://maps.apple.com", "https://waze.com", "https://tile.openstreetmap.org"})
         self.assertIn('const tilesOn = () => !navigator.webdriver && store("rg.map") === "on";', PAGE)
         self.assertEqual(PAGE.count("TILE_URL"), 2)
 

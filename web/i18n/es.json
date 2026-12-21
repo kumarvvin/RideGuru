@@ -867,7 +867,26 @@
     "Your carousel number is on the arrivals board": "El número de tu banda está en la pantalla de llegadas",
     "Sample guide for test mode. Doors and zones are examples: follow the signs at the airport.": "Guía de ejemplo para el modo de prueba. Las puertas y zonas son ejemplos: sigue las señales del aeropuerto.",
     "I'm OK": "Estoy bien",
-    "Just finished": "Recién terminados"
+    "Just finished": "Recién terminados",
+    "📍 Use my current location": "📍 Usar mi ubicación actual",
+    "Price from the road route; it's fixed once you book.": "Precio según la ruta por carretera; queda fijo al reservar.",
+    "Too many searches; wait a moment.": "Demasiadas búsquedas; espera un momento.",
+    "Navigate with": "Navegar con",
+    "💵 Rider pays you directly": "💵 El pasajero te paga directamente",
+    "💳 Paid in the app": "💳 Pagado en la app",
+    "💳 Paid in the app · 5% fee": "💳 Pagado en la app · cargo de 5%",
+    "Tip your driver": "Dale propina a tu conductor",
+    "Other tip amount in dollars": "Otra propina, en dólares",
+    "Tip": "Dar propina",
+    "Remove tip": "Quitar propina",
+    "Add a tip within 24 hours of your ride.": "Puedes dar propina hasta 24 horas después de tu viaje.",
+    "You can change or remove it until the ride ends.": "Puedes cambiarla o quitarla hasta que termine el viaje.",
+    "Thank you! Your driver gets all of it.": "¡Gracias! Tu conductor recibe todo.",
+    "Tip removed.": "Propina quitada.",
+    "Enter a whole-dollar tip from $1 to $200.": "Escribe una propina en dólares enteros, de $1 a $200.",
+    "Tip, all to your driver": "Propina, toda para tu conductor",
+    "Card cost on the tip": "Costo de tarjeta de la propina",
+    "Total with tip": "Total con propina"
   },
   "patterns": [
     [
@@ -1869,6 +1888,54 @@
     [
       "^Your car hasn't moved for (\\d+) min\\. Everything OK\\?$",
       "Tu auto no se ha movido en {1} min. ¿Todo bien?"
+    ],
+    [
+      "^Navigate with (.+)$",
+      "Navegar con {1}"
+    ],
+    [
+      "^(.+) isn't installed on this phone\\. Choose another app\\.$",
+      "{1} no está instalada en este teléfono. Elige otra app."
+    ],
+    [
+      "^💵 Pay the driver directly: (.+)$",
+      "💵 Pagar directamente al conductor: {1}"
+    ],
+    [
+      "^💳 Pay in the app$",
+      "💳 Pagar en la app"
+    ],
+    [
+      "^🚗 (\\d+) min drive$",
+      "🚗 {1} min de manejo"
+    ],
+    [
+      "^✈ (\\S+) (\\d+) · arrives (.+)$",
+      "✈ {1} {2} · llega {3}"
+    ],
+    [
+      "^You tipped (\\$[\\d,.]+)\\. Give it to your driver with the fare\\.$",
+      "Diste {1} de propina. Dásela a tu conductor junto con la tarifa."
+    ],
+    [
+      "^You tipped (\\$[\\d,.]+) \\+ (\\$[\\d,.]+) card cost\\. Your driver gets all of it\\.$",
+      "Diste {1} de propina + {2} de costo de tarjeta. Tu conductor recibe todo."
+    ],
+    [
+      "^You tipped (\\$[\\d,.]+)\\. Your driver gets all of it\\.$",
+      "Diste {1} de propina. Tu conductor recibe todo."
+    ],
+    [
+      "^Tip from the rider: (\\$[\\d,.]+)\\. The rider gives it to you directly\\.$",
+      "Propina del pasajero: {1}. El pasajero te la da directamente."
+    ],
+    [
+      "^Tip from the rider: (\\$[\\d,.]+)\\. Paid with the fare; all of it is yours\\.$",
+      "Propina del pasajero: {1}. Se paga con la tarifa; es toda tuya."
+    ],
+    [
+      "^Tip from the rider: (\\$[\\d,.]+)\\. All of it is yours\\.$",
+      "Propina del pasajero: {1}. Es toda tuya."
     ]
   ]
 }
