@@ -24,10 +24,11 @@ SAMPLE_PREFIX = "1RGTEST0"
 # Test lookups, keyed by the first 8 VIN characters (maker and model). Shaped like NHTSA's
 # DecodeVinValues answer. Synthetic serials only; no real vehicle is stored here.
 TEST_TABLE = {
-    "5TDYRKEC": {"Make": "TOYOTA", "Model": "Sienna", "BodyClass": "Minivan", "Doors": "4", "Seats": "8",
-                 "FuelTypePrimary": "Gasoline", "ElectrificationLevel": "Strong HEV (Hybrid Electric Vehicle)", "Trim": "XLE"},
-    "7SAYGDED": {"Make": "TESLA", "Model": "Model Y", "BodyClass": "Sport Utility Vehicle (SUV)/Multi-Purpose Vehicle (MPV)",
-                 "Doors": "5", "Seats": "", "FuelTypePrimary": "Electric", "ElectrificationLevel": "BEV (Battery Electric Vehicle)", "Trim": ""},
+    # As NHTSA answered for these patterns (checked live, December 2026).
+    "5TDYRKEC": {"Make": "TOYOTA", "Model": "Sienna", "ModelYear": "2022", "BodyClass": "Minivan", "Doors": "5", "Seats": "",
+                 "FuelTypePrimary": "Gasoline", "ElectrificationLevel": "HEV (Hybrid Electric Vehicle) - Level Unknown", "Trim": "XLE"},
+    "7SAYGDED": {"Make": "TESLA", "Model": "Model Y", "ModelYear": "2025", "BodyClass": "Sport Utility Vehicle [SUV]/Multipurpose Vehicle [MPV]",
+                 "Doors": "5", "Seats": "5", "FuelTypePrimary": "Electric", "ElectrificationLevel": "BEV (Battery Electric Vehicle)", "Trim": ""},
 }
 
 BODY_WORDS = (("convertible", "CONVERTIBLE"), ("cabriolet", "CONVERTIBLE"), ("coupe", "COUPE"), ("minivan", "MINIVAN"),

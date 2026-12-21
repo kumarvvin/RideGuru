@@ -237,19 +237,20 @@ class VinLookup(unittest.TestCase):
     def test_vin_fills_in_and_locks_what_it_knows(self):
         out = self.vd.decode(SIENNA, TODAY)
         self.assertEqual((out["source"], out["make"], out["model"], out["model_year"], out["body"], out["passenger_seats"], out["fuel"]),
-                         ("TEST", "TOYOTA", "Sienna", 2022, "MINIVAN", 7, "HYBRID"))
+                         ("TEST", "TOYOTA", "Sienna", 2022, "MINIVAN", None, "HYBRID"))
+        self.assertEqual(out["seat_choices"], [6, 7], "NHTSA doesn't give the Sienna's seats: 7 or 8 with the driver")
         self.assertIn("make", out["locked"])
-        typed = V.parse_car(car(vin=SIENNA, make="Honda", model="Civic", model_year=2022, body="SEDAN", passenger_seats=4, fuel="GAS"), TODAY)
-        self.assertEqual((typed["make"], typed["model"], typed["body"], typed["passenger_seats"], typed["fuel"], typed["vin_source"]),
-                         ("TOYOTA", "Sienna", "MINIVAN", 7, "HYBRID", "TEST"), "the VIN wins over what was typed")
+        typed = V.parse_car(car(vin=SIENNA, make="Honda", model="Civic", model_year=2022, body="SEDAN", doors=2, passenger_seats=7, fuel="GAS"), TODAY)
+        self.assertEqual((typed["make"], typed["model"], typed["body"], typed["doors"], typed["passenger_seats"], typed["fuel"], typed["vin_source"]),
+                         ("TOYOTA", "Sienna", "MINIVAN", 5, 7, "HYBRID", "TEST"), "the VIN wins over what was typed")
         self.assertEqual(V.classify(typed, TODAY)["classes"], ["SEDAN", "COMFORT", "XL", "SUV"])
 
-    def test_seats_the_vin_doesnt_know_are_chosen(self):
+    def test_seats_the_vin_knows_are_locked_and_the_rest_chosen(self):
         out = self.vd.decode(MODEL_Y, TODAY)
-        self.assertEqual((out["make"], out["body"], out["fuel"], out["passenger_seats"]), ("TESLA", "SUV", "EV", None))
-        self.assertEqual(out["seat_choices"], [4, 6, 7])
-        self.assertNotIn("passenger_seats", out["locked"])
-        self.assertEqual(V.parse_car(car(vin=MODEL_Y, model_year=2025, passenger_seats=6), TODAY)["passenger_seats"], 6)
+        self.assertEqual((out["make"], out["body"], out["fuel"], out["passenger_seats"], out["seat_choices"]), ("TESLA", "SUV", "EV", 4, [4]))
+        self.assertEqual(V.parse_car(car(vin=MODEL_Y, model_year=2025, passenger_seats=6), TODAY)["passenger_seats"], 4)
+        self.assertNotIn("passenger_seats", self.vd.decode(SIENNA, TODAY)["locked"])
+        self.assertEqual(V.parse_car(car(vin=SIENNA, model_year=2022, passenger_seats=6), TODAY)["passenger_seats"], 6)
 
     def test_sample_and_unknown_vins_are_chosen_by_hand(self):
         self.assertEqual(self.vd.decode(V.sample_vin(2023, 5), TODAY)["source"], "SAMPLE")
