@@ -1212,6 +1212,7 @@
    "Estimate from straight-line distance; the price is fixed once you book.": "Estimado según la distancia en línea recta; el precio queda fijo al reservar.",
    "Price from the road route; it's fixed once you book.": "Precio según la ruta por carretera; queda fijo al reservar.",
    "Too many searches; wait a moment.": "Demasiadas búsquedas; espera un momento.",
+   "Navigate with": "Navegar con",
    "Current location": "Ubicación actual",
    "Unnamed place": "Lugar sin nombre",
    "This browser can't share your location. Type your pickup instead.": "Este navegador no puede compartir tu ubicación. Escribe tu punto de recogida.",
@@ -1436,6 +1437,14 @@
    [
     "^More (.+)$",
     "Más {1}"
+   ],
+   [
+    "^Navigate with (.+)$",
+    "Navegar con {1}"
+   ],
+   [
+    "^(.+) isn't installed on this phone\\. Choose another app\\.$",
+    "{1} no está instalada en este teléfono. Elige otra app."
    ],
    [
     "^1 offer so far$",

@@ -53,7 +53,9 @@ class MobileApp(unittest.TestCase):
             self.assertTrue(text.startswith("// SPDX-License-Identifier: AGPL-3.0-only"), file)
             # The one outside service: OpenStreetMap street tiles, off until the person turns them on.
             # Place search goes through our own server (GET /geo/...), never a vendor.
-            self.assertNotRegex(text, r"https?://(?!127\.0\.0\.1|192\.168\.|tile\.openstreetmap\.org/)", f"{file}: no outside services")
+            # "Navigate with" links only open the driver's maps app (src/navigate.ts).
+            nav = r"|www\.google\.com/maps/|maps\.apple\.com/|waze\.com/" if file.name == "navigate.ts" else ""
+            self.assertNotRegex(text, r"https?://(?!127\.0\.0\.1|192\.168\.|tile\.openstreetmap\.org/" + nav + ")", f"{file}: no outside services")
         geo = (MOBILE / "src" / "geo.ts").read_text()
         self.assertIn('return v === "on" && !', geo)
         self.assertIn("let mapMemory = false;", geo)
