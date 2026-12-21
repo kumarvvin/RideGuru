@@ -1170,26 +1170,37 @@ def driver_net(browser, log):
                   "vehicle": "SEDAN", "seats": 1, "bags": 1})
         later = demo_get(base, "driver-a", "/invitations")[0]
         miles = (later["distance_miles10"] + later["approach"]["miles10"]) / 10
+        # True net also takes off the in-app fee: 5% of fare + trip insurance + airport fee, rounded up.
+        def fee(fare):
+            if later.get("collection") != "IN_APP":
+                return 0
+            return -(-(fare + 300 + {"IAH": 300, "HOU": 275}.get(later.get("airport"), 0)) * 5 // 100)
+        suggested = later["suggested_fare_cents"]
 
         web = Screen(browser, base, "web-net")
         web.as_demo("Driver A")
         shown = web.text()
         check("Empty drive to pickup: about" in shown and "from IAH (your previous drop-off)" in shown, "empty miles shown: " + shown[:500])
         net = int(web.page.locator("[data-net]").get_attribute("data-net"))
-        check(net == later["suggested_fare_cents"] - round(miles * 30), f"net at 30¢/mi: {net}")
+        check(net == suggested - round(miles * 30) - fee(suggested), f"net at 30¢/mi: {net}")
+        field = web.page.locator("input[id^=fare-]").first
+        field.fill("100")
+        custom = int(web.page.locator("[data-net]").first.get_attribute("data-net"))
+        check(custom == 10000 - round(miles * 30) - fee(10000), f"net follows a typed price: {custom}")
+        field.fill("")
         web.tab("Earnings")
         web.page.fill("#car-cost", "50")
         web.page.locator("#car-cost").dispatch_event("change")
         web.tab("Today")
         net50 = int(web.page.locator("[data-net]").get_attribute("data-net"))
-        check(net50 == later["suggested_fare_cents"] - round(miles * 50), f"net follows the setting: {net50}")
+        check(net50 == suggested - round(miles * 50) - fee(suggested), f"net follows the setting: {net50}")
         log(f"web: {miles:.1f} mi incl. empty drive from IAH; net {net / 100:.2f} at 30¢, {net50 / 100:.2f} at 50¢")
 
         phone = Phone(browser, url, "phone-net")
         phone.be("Driver A")
         phone.tab("Today")
         box = phone.page.get_by_test_id("net-box").inner_text()
-        check("from IAH" in box and "Estimated net at the suggested fare" in box, "phone net box: " + box)
+        check("from IAH" in box and "True net at the suggested fare" in box, "phone net box: " + box)
         phone.tab("Earnings")
         check("Your earnings rate" in phone.text(), "phone earnings rate card")
         check(not web.errors and not phone.errors, web.errors + phone.errors)

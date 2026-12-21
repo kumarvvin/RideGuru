@@ -10,6 +10,7 @@ import { useApp, useLoad } from "../app-context";
 import { VEHICLE_NAMES, clock, count, maxBags, miles, money, shortLabel } from "../format";
 import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, Text, s as ui } from "../ui";
 import { TripMap } from "./Tracking";
+import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { PayChoice, type PayWith } from "./Pay";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
@@ -164,8 +165,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const place = (icon: string, title: string, sub: string | null, onPress: () => void, deal?: string, testID?: string) => (
     <Pressable key={title + (sub ?? "")} testID={testID} accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
       style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: C.line }}>
-      <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.soft, alignItems: "center", justifyContent: "center" }}>
-        <Text style={{ fontSize: 18 }}>{icon}</Text>
+      <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: "rgba(56,189,248,0.10)", borderWidth: 1, borderColor: "rgba(56,189,248,0.18)", alignItems: "center", justifyContent: "center" }}>
+        <Icon name={icon} size={20} color="#7dd3fc" />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ fontWeight: "700", color: C.ink }}>{title}</Text>
@@ -180,10 +181,10 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   if (!searching && !(pickup && dropoff)) {
     const open = () => setSearching(true);
     const tiles: [string, string, () => void][] = [
-      ["🚗", "Ride", open],
-      ["✈", "Airport", () => { setDropoff(AIRPORT_POINTS[0]); setSearching(!pickup); }],
-      ["🗓", "Reserve", () => { setLater(true); open(); }],
-      ["👥", "Share & save", () => { setMode("OFFERS"); setShare(1); open(); }],
+      ["car", "Ride", open],
+      ["plane", "Airport", () => { setDropoff(AIRPORT_POINTS[0]); setSearching(!pickup); }],
+      ["calendar", "Reserve", () => { setLater(true); open(); }],
+      ["users", "Share & save", () => { setMode("OFFERS"); setShare(1); open(); }],
     ];
     return (
       <View style={{ gap: 14 }}>
@@ -191,12 +192,15 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 6, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: "#2a3650" }}>
           <Pressable testID="where-open" accessibilityRole="button" accessibilityLabel="Where to?" onPress={open}
             style={{ flex: 1, minHeight: 50, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14 }}>
-            <Text style={{ fontSize: 18 }}>🔍</Text>
+            <Icon name="search" size={22} color={C.glowA} />
             <Text style={{ fontSize: 20, fontWeight: "700", color: C.muted }}>Where to?</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={later ? "Later" : "Now"} accessibilityState={{ selected: later }} onPress={() => setLater(!later)}
             style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: "center", backgroundColor: later ? C.raised : C.field, borderWidth: 1, borderColor: later ? C.edge : "#2a3650" }}>
-            <Text style={{ fontWeight: "700", color: later ? C.white : C.ink }}>{"🗓 " + (later ? "Later" : "Now")}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Icon name="calendar" size={16} color={later ? C.white : C.ink} />
+              <Text style={{ fontWeight: "700", color: later ? C.white : C.ink }}>{later ? "Later" : "Now"}</Text>
+            </View>
           </Pressable>
         </View>
         {later ? <TimePicker label="Pickup time" value={laterAt} onChange={setLaterAt} /> : null}
@@ -208,9 +212,9 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
         <View accessibilityRole="radiogroup" accessibilityLabel="Ways to ride" style={{ flexDirection: "row", gap: 8 }}>
           {tiles.map(([icon, name, onPress]) => (
             <Pressable key={name} accessibilityRole="button" accessibilityLabel={name} onPress={onPress}
-              style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 10, borderRadius: 16, backgroundColor: C.surface, borderWidth: 1, borderColor: "#222d44" }}>
-              <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.soft, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ fontSize: 22 }}>{icon}</Text>
+              style={{ flex: 1, alignItems: "center", gap: 8, paddingTop: 12, paddingBottom: 10, minHeight: 96, borderRadius: 18, backgroundColor: "#151b2b", borderWidth: 1, borderColor: "rgba(255,255,255,0.07)", borderTopColor: "rgba(255,255,255,0.12)" }}>
+              <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 1, borderColor: "rgba(129,140,248,0.22)", alignItems: "center", justifyContent: "center" }}>
+                <Icon name={icon} size={22} color="#a5b4fc" />
               </View>
               <Text style={{ fontSize: 13, fontWeight: "700", color: C.ink, textAlign: "center" }}>{name}</Text>
             </Pressable>
@@ -220,12 +224,12 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           {AIRPORT_POINTS.map((a) => {
             const deal = deals.find((l) => l.airport === a.area);
-            return place("✈", a.label, deal ? null : "Airport pickup or drop-off",
+            return place("plane", a.label, deal ? null : "Airport pickup or drop-off",
               () => { if (deal) { setPickup(a); setSearching(true); } else { setDropoff(a); setSearching(!pickup); } },
               deal ? `↘ Empty car leaving ${deal.airport} for ${deal.zone} · save ${deal.discount_percent}%` : undefined,
               deal ? "flash-airport" : undefined);
           })}
-          {recent.slice(0, 4).map((p) => place("🕘", p.label.split(",")[0], p.label.split(",").slice(1).join(",").trim(),
+          {recent.slice(0, 4).map((p) => place("clock", p.label.split(",")[0], p.label.split(",").slice(1).join(",").trim(),
             () => { setDropoff(p); setSearching(!pickup); }))}
         </Card>
         {testPlaces}
@@ -243,7 +247,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
         </Row>
         <Card>
           <PlaceSearch label="pickup" value={pickup} onPick={setPickup} recent={recent} autoFocus={!pickup} />
-          {!pickup ? <Button kind="ghost" testID="where-here-search" label={locating ? "Finding you…" : "📍 Use my current location"} onPress={useHere} /> : null}
+          {!pickup ? <Button kind="ghost" testID="where-here-search" label={locating ? "Finding you…" : "Use my current location"} onPress={useHere} /> : null}
           <PlaceSearch label="dropoff" value={dropoff} onPick={setDropoff} recent={recent} autoFocus={!!pickup} />
         </Card>
         {testPlaces}
@@ -318,9 +322,11 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
             onPress={() => { setVehicle(o.vehicle); setSeats(Math.min(seats, o.seats)); }}
             style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 16, borderWidth: on ? 1.5 : 1,
               borderColor: on ? C.glowB : "#222d44", backgroundColor: on ? C.raised : C.surface }}>
-            <Text style={{ fontSize: 30 }}>{o.vehicle === "XL" || o.vehicle === "SUV" ? "🚙" : "🚗"}</Text>
+            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: "rgba(56,189,248,0.10)", alignItems: "center", justifyContent: "center" }}>
+              <Icon name="car" size={26} color={on ? "#7dd3fc" : C.ink2} />
+            </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontWeight: "700", color: C.ink }}>{`${VEHICLE_NAMES[o.vehicle]} · 👤 ${o.seats}`}</Text>
+              <Text style={{ fontWeight: "700", color: C.ink }}>{`${VEHICLE_NAMES[o.vehicle]} · ${count(o.seats, "seat")}`}</Text>
               <Muted small>{"Arrive about " + clock(new Date(at.getTime() + (quote?.duration_min ?? 0) * 60000).toISOString())}</Muted>
             </View>
             <View style={{ alignItems: "flex-end", gap: 2 }}>
@@ -347,7 +353,10 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           </Row>
           <Row style={{ flexWrap: "nowrap" }}>
             <View style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: "#2a3650", backgroundColor: C.surface, justifyContent: "center" }}>
-              <Text style={{ fontWeight: "700", color: C.ink }}>👤 Personal</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Icon name="user" size={16} color={C.ink} />
+                <Text style={{ fontWeight: "700", color: C.ink }}>Personal</Text>
+              </View>
             </View>
             <View style={{ flex: 1 }}>
               <Button kind="accent" testID="where-book" label={how === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents!) : "Get offers"} onPress={book} />

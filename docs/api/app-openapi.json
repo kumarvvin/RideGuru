@@ -8403,6 +8403,32 @@
                 "OTHER"
               ]
             }
+          },
+          "saved_driver": {
+            "type": "boolean"
+          },
+          "driver_rating": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "average10": {
+                    "type": "integer"
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "average10",
+                  "count"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": true,

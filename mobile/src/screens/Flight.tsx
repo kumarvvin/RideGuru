@@ -76,7 +76,7 @@ export function FlightLine({ flight }: { flight?: Flight | null }) {
   if (!flight) return null;
   return (
     <Row style={{ justifyContent: "space-between" }}>
-      <Text style={{ color: C.ink }}>{`✈ ${flight.airline} ${flight.number}` + (flight.tracked ? ` · arrives ${clock(flight.estimated_arrival)}` : "")}</Text>
+      <Text style={{ color: C.ink }}>{`${flight.airline} ${flight.number}` + (flight.tracked ? ` · arrives ${clock(flight.estimated_arrival)}` : "")}</Text>
       <Chip warn={["DELAYED", "CANCELLED", "DIVERTED"].includes(flight.status)}>{STATUS[flight.status]}</Chip>
     </Row>
   );

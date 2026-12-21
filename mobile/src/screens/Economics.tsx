@@ -27,19 +27,38 @@ function setCarCost(v: number) {
   try { globalThis.localStorage?.setItem(PREF, String(v)); } catch { /* memory only */ }
 }
 
-export function NetBox({ i }: { i: Invitation }) {
+// The in-app fee as the server works it out: 5% of fare + trip insurance + airport fee, rounded up (web: appFee).
+const PASS_THROUGH: Record<string, number> = { IAH: 300, HOU: 275 };
+export function appFee(i: Invitation, fare: number): number {
+  return i.collection === "IN_APP" ? Math.ceil(((fare + (PASS_THROUGH[i.airport ?? ""] ?? 0) + 300) * 5) / 100) : 0;
+}
+
+/** True net = fare − car costs (trip and empty miles) − in-app fee, with a rough $/hour. Follows a typed price. */
+export function NetBox({ i, fare }: { i: Invitation; fare?: number }) {
   if (i.suggested_fare_cents === undefined) return null;
   const extra = (i as Invitation & { stop_extra_miles10?: number }).stop_extra_miles10 ?? 0;
   const empty = i.approach ? i.approach.miles10 / 10 : null;
   const miles = ((i.distance_miles10 ?? 0) + extra) / 10 + (empty ?? 0);
   const costs = Math.round(miles * carCost());
+  const custom = fare !== undefined && fare > 0;
+  const price = custom ? fare : i.suggested_fare_cents;
+  const fee = appFee(i, price);
+  const net = price - costs - fee;
+  const minutes = (i.duration_min ?? 0) + Math.round((empty ?? 0) * 2);
   return (
-    <View testID="net-box" style={{ gap: 2, backgroundColor: C.surface2, borderWidth: 1, borderColor: "#222d44", borderRadius: 10, padding: 10 }}>
+    <View testID="net-box" style={{ gap: 4, backgroundColor: "rgba(16,185,129,0.06)", borderWidth: 1, borderColor: "rgba(16,185,129,0.28)", borderRadius: 14, padding: 12 }}>
       <Text style={{ color: C.ink }}>{empty !== null && i.approach
         ? `Empty drive to pickup: about ${empty.toFixed(1)} mi from ${i.approach.from_area} (your previous drop-off)`
         : "Empty drive to pickup: depends on where you are when you set off"}</Text>
-      <Text style={{ color: C.ink, fontWeight: "700" }}>{`Estimated net at the suggested fare: ${money(i.suggested_fare_cents - costs)}`}</Text>
-      <Muted small>{`${money(costs)} car costs for ${miles.toFixed(1)} mi at ${carCost()}¢/mi (your setting in Earnings)`}</Muted>
+      <Row style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+        <View>
+          <Text style={{ color: C.ink, fontSize: 13 }}>{custom ? "True net at your price" : "True net at the suggested fare"}</Text>
+          <Text testID="net-value" style={{ color: net < 0 ? C.danger : C.emeraldText, fontWeight: "800", fontSize: 24, fontVariant: ["tabular-nums"] }}>{money(net)}</Text>
+        </View>
+        {minutes ? <Text style={{ color: "#6ee7b7", fontWeight: "700", fontSize: 13, fontVariant: ["tabular-nums"] }}>{`about ${money(Math.round((net * 60) / minutes))} per hour`}</Text> : null}
+      </Row>
+      <Muted small>{`${money(price)} fare − ${money(costs)} car costs for ${miles.toFixed(1)} mi at ${carCost()}¢/mi (your setting in Earnings)` +
+        (fee ? ` − ${money(fee)} in-app fee` : "")}</Muted>
     </View>
   );
 }

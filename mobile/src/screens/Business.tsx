@@ -147,7 +147,7 @@ function ItemCard({ x }: { x: Item }) {
   const act = useAct();
   return (
     <Card>
-      {x.drive_minutes_before != null ? <Muted small>{`🚗 ${x.drive_minutes_before} min drive`}</Muted> : null}
+      {x.drive_minutes_before != null ? <Muted small>{`${x.drive_minutes_before} min drive`}</Muted> : null}
       {x.conflict ? <Banner kind="warn">Not enough time to get here from the ride before.</Banner> : null}
       <Row style={{ justifyContent: "space-between" }}>
         <Text style={{ fontWeight: "700", color: C.ink }}>{`${clock(x.start)}–${clock(x.end)}`}</Text>
@@ -155,7 +155,7 @@ function ItemCard({ x }: { x: Item }) {
       </Row>
       <Text style={{ color: C.ink }}>{x.label + (x.rider_id ? " · " + niceName(x.rider_id) : "")}</Text>
       {x.fare_cents ? <Muted small>{"Fare " + money(x.fare_cents)}</Muted> : null}
-      {x.flight ? <Muted small>{"✈ " + x.flight}</Muted> : null}
+      {x.flight ? <Muted small>{"Flight " + x.flight}</Muted> : null}
       {x.kind === "REQUEST" ? <Button kind="ghost" label="Answer in Today" onPress={() => setTab("today")} /> : null}
       {x.kind === "BLOCK" ? <Button kind="ghost" label="Remove block"
         onPress={act(() => api.post("/business/blocks/{id}/remove", {}, { id: x.id, action: "unblock:" + x.id }), "Block removed.")} /> : null}
