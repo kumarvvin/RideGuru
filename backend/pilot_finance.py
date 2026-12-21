@@ -52,6 +52,29 @@ def capture(payment,ride,journal,now):
         "modeled_duration_min":ride["duration_min"],"elapsed_seconds":max(0,int((now-dt(ride["started_at"])).total_seconds())) if ride.get("started_at") else None,"fare":deepcopy(q),"paid_cents":total,"currency":"USD",
         "synthetic":True,"notice":"Simulation only: no money charged; distance/time estimates are modeled, not measured."}
 
+def capture_tip(payment,tip,journal,now):
+    """A tip after the fare was captured: its own balanced entry. The driver gets the whole
+    tip; the card cost the rider paid on top goes to processing (issue #88)."""
+    if payment["state"] not in ("CAPTURED","REFUNDED") or payment.get("tip_cents"):
+        raise Problem(409,"Tip needs a captured fare and no earlier tip")
+    rid=payment["ride_id"];amount,cost=tip["amount_cents"],tip["card_cost_cents"]
+    post(journal,"tip:"+rid,"TIP_CAPTURE",rid,now,[
+        ("processor_clearing",amount+cost,0),
+        ("driver_payable:"+payment["driver"],0,amount),
+        ("processing_fee_payable",0,cost),
+    ])
+    payment.update(tip_cents=amount,tip_card_cost_cents=cost,tip_payout_status="AVAILABLE",tip_captured_at=now.isoformat())
+    if payment.get("receipt"):
+        payment["receipt"].update(tip_cents=amount,tip_card_cost_cents=cost,total_with_tip_cents=payment["receipt"]["paid_cents"]+amount+cost)
+
+def tip_payout(payment,journal,now):
+    if payment.get("tip_payout_status")!="AVAILABLE":
+        raise Problem(409,"No tip waiting to be paid out")
+    rid=payment["ride_id"]
+    post(journal,"tip-payout:"+rid,"TIP_PAYOUT",rid,now,[
+        ("driver_payable:"+payment["driver"],payment["tip_cents"],0),("processor_clearing",0,payment["tip_cents"])])
+    payment.update(tip_payout_status="SIMULATED_PAID",tip_paid_at=now.isoformat())
+
 def void(payment,now):
     if payment["state"]!="AUTHORIZED":raise Problem(409,"Only an authorization can be voided")
     payment.update(state="VOIDED",voided_at=now.isoformat(),payout_status="NOT_DUE")
