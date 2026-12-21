@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from backend import geocoding
 from backend.app import Problem
 from backend.community_store import SQLiteMarket
 
@@ -129,6 +130,12 @@ def app_calls():
     return calls
 
 
+def geo_calls():
+    """Place search in web/app.html goes through geoFetch(`/geo/...?...`) (same origin, no auth)."""
+    return [{"method": "GET", "path": m.group(1), "line": APP.count("\n", 0, m.start()) + 1}
+            for m in re.finditer(r"geoFetch\(`(/geo/[a-z/]*)\?", APP)]
+
+
 def contract_ops():
     for path, methods in CONTRACT["paths"].items():
         for method, op in methods.items():
@@ -151,7 +158,9 @@ class ContractFile(unittest.TestCase):
         for method, path, op in contract_ops():
             self.assertTrue(set(op["x-roles"]) <= {"rider", "driver"} and op["x-roles"], path)
             self.assertTrue(set(op["x-modes"]) <= {"demo", "pilot"} and op["x-modes"], path)
-            self.assertEqual("{id}" in path, "parameters" in op, path)
+            in_path = [p for p in op.get("parameters", []) if p["in"] == "path"]
+            self.assertEqual("{id}" in path, bool(in_path), path)
+            self.assertTrue(all(p["in"] in ("path", "query") for p in op.get("parameters", [])), path)
             self.assertEqual(method == "POST", "requestBody" in op, path)
 
     def test_every_reference_resolves(self):
@@ -175,14 +184,23 @@ class ContractFile(unittest.TestCase):
 class AppMatchesContract(unittest.TestCase):
     def setUp(self):
         self.calls = app_calls()
+        self.geo = geo_calls()
         self.ops = {(m, p): op for m, p, op in contract_ops()}
 
     def test_every_app_call_is_in_the_contract(self):
         for call in self.calls:
             self.assertIn((call["method"], call["path"]), self.ops, f"web/app.html line {call['line']}")
 
+    def test_place_search_calls_are_in_the_contract(self):
+        self.assertEqual({c["path"] for c in self.geo}, {"/geo/api/", "/geo/reverse"})
+        for call in self.geo:
+            self.assertIn((call["method"], call["path"]), self.ops, f"web/app.html line {call['line']}")
+        # Nothing on the page talks to a map vendor directly (CSP connect-src is 'self').
+        self.assertNotIn("photon.komoot.io", APP)
+        self.assertNotIn("nominatim.openstreetmap.org", APP)
+
     def test_every_contract_operation_is_used(self):
-        used = {(c["method"], c["path"]) for c in self.calls}
+        used = {(c["method"], c["path"]) for c in self.calls + self.geo}
         self.assertEqual(set(self.ops) - used, NOT_IN_WEB_APP)
 
     def test_app_sends_only_fields_the_contract_declares(self):
@@ -249,6 +267,13 @@ class ServersMatchContract(unittest.TestCase):
         """True unless the server answers 'no such endpoint for this identity'."""
         body = {} if method == "POST" else None
         target = path.replace("{id}", PROBE_ID)
+        if path.startswith("/geo/"):
+            # Both HTTP servers hand GET /geo/* to backend.geocoding before the market
+            # (no sign-in). A query shorter than 3 characters and missing coordinates
+            # are answered without asking any provider.
+            server = (ROOT / ("community_local.py" if mode == "demo" else "pilot_local.py")).read_text()
+            self.assertIn("geocoding.handle(self.path", server)
+            return geocoding.handle(target, "contract-test")[0] != 404
         try:
             if mode == "demo":
                 actor = ("rider-a", "passenger") if role == "rider" else ("driver-a", "driver")

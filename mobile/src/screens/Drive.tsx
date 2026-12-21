@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
 import React, { useState } from "react";
-import { TextInput, View } from "react-native";
+import { Linking, Platform, TextInput, View } from "react-native";
 import type { Availability, Invitation, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { DATA, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, clock, count, ends, miles, money, niceName, routeText, when } from "../format";
@@ -19,6 +19,7 @@ import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from ".
 import { DriverTip } from "./Tip";
 import { VerificationCard, useVerification } from "./Verify";
 import { DriverFlight, FlightLine } from "./Flight";
+import { deviceKind, navApps, navDest, navUrl, savedNav, saveNav, type NavApp } from "../navigate";
 
 type Onboarding = { status: string; vehicle?: string; version?: number };
 
@@ -182,6 +183,24 @@ export function TodayScreen() {
   );
 }
 
+/** Hand the destination to the driver's own maps app; the choice is remembered per driver. */
+function NavigateWith({ r }: { r: Ride }) {
+  const { conn, toast } = useApp();
+  const driver = conn.mode === "pilot" ? conn.session?.account.id ?? "" : conn.actor;
+  const device = deviceKind(Platform.OS, (globalThis.navigator as Navigator | undefined)?.userAgent ?? "");
+  const [app, setApp] = useState<NavApp>(() => savedNav(driver, device));
+  const apps = navApps(device);
+  const name = apps.find((a) => a.id === app)?.name ?? "Google Maps";
+  const choose = (v: NavApp) => { saveNav(driver, v); setApp(v); };
+  return (
+    <View style={{ gap: 8 }}>
+      <Button kind="ghost" testID={"navigate-" + r.id} label={"Navigate with " + name}
+        onPress={() => { Linking.openURL(navUrl(app, navDest(r))).catch(() => toast(name + " isn't installed on this phone. Choose another app.", true)); }} />
+      <Choices label="Navigate with" value={app} onChange={choose} options={apps.map((a) => [a.id, a.name] as [NavApp, string])} />
+    </View>
+  );
+}
+
 function NextStep({ r }: { r: Ride }) {
   const { api } = useApp();
   const act = useAct();
@@ -239,6 +258,7 @@ export function RidesScreen() {
           <DriverPay r={r} methods={methods} />
           <DriverTip r={r} />
           <DriverFlight r={r} />
+          <NavigateWith r={r} />
           <NextStep r={r} />
           <HelpButton r={r} />
         </Card>

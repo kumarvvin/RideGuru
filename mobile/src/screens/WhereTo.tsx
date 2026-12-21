@@ -20,8 +20,6 @@ import { TimePicker } from "./Book";
 type Point = { lat: number; lon: number; label: string; area?: string | null };
 type Quote = components["schemas"]["Quote"];
 
-const GEO_URL = "https://photon.komoot.io";
-const GEO_BIAS = "lat=29.76&lon=-95.37&bbox=-96.4,29.0,-94.5,30.5";
 export const AIRPORT_POINTS: Point[] = [
   { lat: 29.9844, lon: -95.3414, label: "Bush Intercontinental Airport (IAH)", area: "IAH" },
   { lat: 29.6454, lon: -95.2789, label: "Hobby Airport (HOU)", area: "HOU" },
@@ -36,12 +34,13 @@ export function setTestPlaces(on: boolean) {
   try { globalThis.localStorage?.setItem(PREF, on ? "places" : "address"); } catch { /* memory only */ }
 }
 
-type Feature = { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> };
+// One search result from GET /geo/api/ or /geo/reverse (city and state come back already tidied).
+type Feature = components["schemas"]["GeoResults"]["features"][number];
 function featurePoint(f: Feature): Point {
-  const p = f.properties || {};
+  const p = f.properties;
   const street = [p.housenumber, p.street].filter(Boolean).join(" ");
   const first = p.name || street || p.city || "Unnamed place";
-  const rest = [p.name && street ? street : "", p.city || p.district || p.county, p.state === "Texas" ? "TX" : p.state].filter(Boolean);
+  const rest = [p.name && street ? street : "", p.city, p.state === "Texas" ? "TX" : p.state].filter(Boolean);
   const [lon, lat] = f.geometry.coordinates;
   return { lat, lon, label: [first, ...rest].join(", ").slice(0, 160) };
 }
@@ -59,6 +58,7 @@ function localMatches(q: string, recent: Point[]): Point[] {
 
 function PlaceSearch({ label, value, onPick, recent, autoFocus }:
   { label: string; value: Point | null; onPick: (p: Point | null) => void; recent: Point[]; autoFocus?: boolean }) {
+  const { api } = useApp();
   const [text, setText] = useState(value?.label ?? "");
   const [items, setItems] = useState<Point[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -73,8 +73,8 @@ function PlaceSearch({ label, value, onPick, recent, autoFocus }:
     if (t.trim().length < 3) return;
     timer.current = setTimeout(async () => {
       try {
-        const res = await fetch(`${GEO_URL}/api/?q=${encodeURIComponent(t.trim())}&limit=6&${GEO_BIAS}`);
-        const data = (await res.json()) as { features?: Feature[] };
+        // Our server answers (backend/geocoding.py): it finds house numbers and keeps keys off the phone.
+        const data = await api.geo("/geo/api/", { q: t.trim() });
         setItems([...localMatches(t, recent), ...(data.features ?? []).map(featurePoint)].slice(0, 8));
       } catch {
         setNote("Address search isn't reachable right now. Airports and recent places still work.");
@@ -148,8 +148,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     geo.getCurrentPosition(async (pos) => {
       const here: Point = { lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5), label: "Current location" };
       try {
-        const res = await fetch(`${GEO_URL}/reverse?lat=${here.lat}&lon=${here.lon}`);
-        const data = (await res.json()) as { features?: Feature[] };
+        const data = await api.geo("/geo/reverse", { lat: here.lat, lon: here.lon });
         if (data.features?.[0]) here.label = featurePoint(data.features[0]).label;
       } catch { /* keep "Current location" */ }
       setPickup(here);
