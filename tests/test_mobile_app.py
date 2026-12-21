@@ -39,8 +39,8 @@ class MobileApp(unittest.TestCase):
         for file in SOURCES:
             if file.name.endswith(".d.ts"):
                 continue
-            for method, path in re.findall(r'\bapi\.(get|post)(?:<[^>]*>)?\(\s*"([^"]+)"', file.read_text()):
-                calls.add((method.upper(), path))
+            for method, path in re.findall(r'\bapi\.(get|post|geo)(?:<[^>]*>)?\(\s*"([^"]+)"', file.read_text()):
+                calls.add(("GET" if method == "geo" else method.upper(), path))
         self.assertGreater(len(calls), 20)
         ops = {(m.upper(), p) for p, methods in CONTRACT["paths"].items() for m in methods}
         self.assertLessEqual(calls, ops, calls - ops)
@@ -52,7 +52,10 @@ class MobileApp(unittest.TestCase):
             text = file.read_text()
             self.assertTrue(text.startswith("// SPDX-License-Identifier: AGPL-3.0-only"), file)
             # The one outside service: OpenStreetMap street tiles, off until the person turns them on.
-            self.assertNotRegex(text, r"https?://(?!127\.0\.0\.1|192\.168\.|tile\.openstreetmap\.org/|photon\.komoot\.io)", f"{file}: no outside services")
+            # Place search goes through our own server (GET /geo/...), never a vendor.
+            # "Navigate with" links only open the driver's maps app (src/navigate.ts).
+            nav = r"|www\.google\.com/maps/|maps\.apple\.com/|waze\.com/" if file.name == "navigate.ts" else ""
+            self.assertNotRegex(text, r"https?://(?!127\.0\.0\.1|192\.168\.|tile\.openstreetmap\.org/" + nav + ")", f"{file}: no outside services")
         geo = (MOBILE / "src" / "geo.ts").read_text()
         self.assertIn('return v === "on" && !', geo)
         self.assertIn("let mapMemory = false;", geo)
