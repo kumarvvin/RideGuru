@@ -1157,11 +1157,10 @@ function placeSelect(id, area, current, set) {
 }
 
 // ---------- Where to? (any point: current location or an address) ----------
-// Search uses Photon (OpenStreetMap data, free, no key; fair use, so we wait for
-// a pause in typing and ask for at most 6 results). Airports and recent places
-// come first and work offline. Prices come from POST /quotes (public rate card).
-const GEO_URL = "https://photon.komoot.io";
-const GEO_BIAS = "lat=29.76&lon=-95.37&bbox=-96.4,29.0,-94.5,30.5";
+// Search goes to our own server (GET /geo/api/ and /geo/reverse, backend/geocoding.py),
+// which asks the map providers, finds house numbers, caches and keeps any keys off
+// this page. We still wait for a pause in typing. Airports and recent places come
+// first and work offline. Prices come from POST /quotes (public rate card).
 const AIRPORT_POINTS = [
   { lat: 29.9844, lon: -95.3414, label: "Bush Intercontinental Airport (IAH)", area: "IAH" },
   { lat: 29.6454, lon: -95.2789, label: "Hobby Airport (HOU)", area: "HOU" },
@@ -1189,8 +1188,9 @@ function featurePoint(feature) {
   return { lat, lon, label: [first, ...rest].join(", ").slice(0, 160) };
 }
 
-async function geoFetch(path) {
-  const res = await fetch(GEO_URL + path, { headers: { Accept: "application/json" } });
+// Same origin only: the page's connect-src is 'self'.
+async function geoFetch(path, signal) {
+  const res = await fetch(path, { headers: { Accept: "application/json" }, signal });
   if (!res.ok) throw new Error("Address search is busy; try again in a moment.");
   return res.json();
 }
@@ -1234,7 +1234,7 @@ function useHere(w) {
   navigator.geolocation.getCurrentPosition(async pos => {
     const here = { lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5), label: "Current location" };
     try {
-      const found = await geoFetch(`/reverse?lat=${here.lat}&lon=${here.lon}`);
+      const found = await geoFetch(`/geo/reverse?lat=${here.lat}&lon=${here.lon}`);
       if (found.features && found.features[0]) here.label = featurePoint(found.features[0]).label;
     } catch (e) { /* keep "Current location" */ }
     w.pickup = here;
@@ -1278,8 +1278,7 @@ function placeField(w, key, label, placeholder) {
       if (ask) ask.abort();
       ask = new AbortController();
       try {
-        const res = await fetch(`${GEO_URL}/api/?q=${encodeURIComponent(q)}&limit=6&${GEO_BIAS}`, { signal: ask.signal });
-        const data = await res.json();
+        const data = await geoFetch(`/geo/api/?q=${encodeURIComponent(q)}`, ask.signal);
         fill([...localMatches(q), ...(data.features || []).map(featurePoint)].slice(0, 8));
       } catch (e) {
         if (e.name !== "AbortError") fill(localMatches(q), "Address search isn't reachable right now. Airports and recent places still work.");

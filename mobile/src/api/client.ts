@@ -9,6 +9,7 @@ export type Offer = components["schemas"]["Offer"];
 export type Availability = components["schemas"]["Availability"];
 export type Account = components["schemas"]["Account"];
 export type Session = components["schemas"]["Session"];
+export type GeoResults = components["schemas"]["GeoResults"];
 
 export type Mode = "demo" | "pilot";
 export type Role = "rider" | "driver";
@@ -103,6 +104,15 @@ export class Api {
   /** POST a contract path. Pass `action` for writes that need a retry key (request_id). */
   post<T = any>(path: PostPath, body: object, opts: { id?: string; action?: string } = {}): Promise<T> {
     return this.send("POST", opts.id ? path.replace("{id}", opts.id) : path, body, opts.action);
+  }
+
+  /** Place search through our own server (GET /geo/api/?q= or /geo/reverse?lat=&lon=).
+   *  The phone never calls a map vendor directly, so keys stay on the server. */
+  geo(path: "/geo/api/", query: { q: string }): Promise<GeoResults>;
+  geo(path: "/geo/reverse", query: { lat: number; lon: number }): Promise<GeoResults>;
+  geo(path: "/geo/api/" | "/geo/reverse", query: Record<string, string | number>): Promise<GeoResults> {
+    const qs = Object.entries(query).map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(String(v))).join("&");
+    return this.send("GET", path + "?" + qs);
   }
 
   forget(action: string) {

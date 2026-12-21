@@ -1387,9 +1387,9 @@ def where_to(browser, log):
     """Uber-style booking: current location, address search, map, price up front, Book now; the driver accepts."""
     with server(pilot=False) as base:
         web = Screen(browser, base, "where-to", where_to=True)
-        # Address search is answered locally (public places only); the browser shares a test position.
-        web.page.route("https://photon.komoot.io/api/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
-        web.page.route("https://photon.komoot.io/reverse**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
+        # Our /geo/* search is answered by the test (public places only); the browser shares a test position.
+        web.page.route("**/geo/api/?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        web.page.route("**/geo/reverse?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
         web.page.context.grant_permissions(["geolocation"], origin=base)
         web.page.context.set_geolocation({"latitude": 29.7604, "longitude": -95.3698})
         check("Where to?" in web.text() and web.page.locator("[data-where-open]").count() == 1, "the booking screen opens on Where to?")
@@ -1447,8 +1447,8 @@ def mobile_where_to(browser, log):
     """Phone app: current location, search, map, prices, Book now."""
     with server(pilot=False) as base, mobile_app(base) as url:
         phone = Phone(browser, url, "phone-where-to", where_to=True)
-        phone.page.route("https://photon.komoot.io/api/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
-        phone.page.route("https://photon.komoot.io/reverse**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
+        phone.page.route("**/geo/api/?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        phone.page.route("**/geo/reverse?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
         phone.page.context.grant_permissions(["geolocation"])
         phone.page.context.set_geolocation({"latitude": 29.7604, "longitude": -95.3698})
         phone.be("Rider A")

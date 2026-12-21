@@ -120,6 +120,12 @@ COMPONENTS = {
     "Quote": obj({"pickup": POINT, "dropoff": POINT, "from_area": S, "to_area": S, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
                   "distance_miles10": INT, "duration_min": INT, "book_now_available": BOOL, "options": array(ref("QuoteOption"))},
                  {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE")}),
+    # Search results from our own server (backend/geocoding.py), in Photon's GeoJSON shape.
+    "GeoResults": obj({"type": enum("FeatureCollection"), "features": array(obj(
+        {"type": enum("Feature"),
+         "geometry": obj({"type": enum("Point"), "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}),
+         "properties": obj({"source": enum("photon", "nominatim", "tomtom", "here")},
+                           {"housenumber": S, "street": S, "name": S, "city": S, "state": S, "postcode": S})}))}),
     "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
     "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
     "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),
@@ -222,6 +228,10 @@ OPS = [
      obj({"challenge_id": S, "code": S, "role": enum("passenger", "driver")}, extra=False), ref("Session")),
     ("GET", "/auth/me", RD, PILOT, "The signed-in account", None, ref("Account")),
     ("POST", "/auth/logout", RD, PILOT, "End this session", obj(), ANY),
+
+    # Place search, answered by our server so phones never call a map vendor (backend/geocoding.py)
+    ("GET", "/geo/api/", RD, BOTH, "Search for a street, house number or place near Houston (q, at least 3 characters)", None, ref("GeoResults")),
+    ("GET", "/geo/reverse", RD, BOTH, "The nearest street or place to a point (lat, lon)", None, ref("GeoResults")),
 
     # Rider: booking and offers
     ("POST", "/quotes", R, BOTH, "Prices for each car type between any two points, before booking",
@@ -411,7 +421,14 @@ def operation_id(method, path):
 CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
            ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
            ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
-PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
+PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
+
+# Query parameters (in: query) by operation.
+QUERY = {
+    ("GET", "/geo/api/"): [("q", {"type": "string", "minLength": 3, "maxLength": 120})],
+    ("GET", "/geo/reverse"): [("lat", {"type": "number", "minimum": -90, "maximum": 90}),
+                              ("lon", {"type": "number", "minimum": -180, "maximum": 180})],
+}
 
 
 def build():
@@ -428,6 +445,8 @@ def build():
         }
         if "{id}" in path:
             op["parameters"] = [{"name": "id", "in": "path", "required": True, "schema": UUID}]
+        for name, schema in QUERY.get((method, path), []):
+            op.setdefault("parameters", []).append({"name": name, "in": "query", "required": True, "schema": schema})
         if body is not None:
             op["requestBody"] = {"required": True, "content": {"application/json": {"schema": body}}}
         op["responses"] = {
