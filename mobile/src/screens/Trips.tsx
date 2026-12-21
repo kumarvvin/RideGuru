@@ -6,11 +6,11 @@ import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, keepsLine, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "../ui";
+import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Segmented, Text } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
-import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
+import { ReceiptButton, RescheduleBox, RideAgainBox, ShareTripBox } from "./SelfServe";
 import { RiderPay, payLine } from "./Pay";
 import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
@@ -19,6 +19,9 @@ import { RiderFlight } from "./Flight";
 import { comfortChips, type Comfort } from "./Comfort";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
+type Seg = "ACTIVE" | "UPCOMING" | "PAST";
+const SEGS: [Seg, string][] = [["ACTIVE", "Active"], ["UPCOMING", "Upcoming"], ["PAST", "Past"]];
+const SOON_MS = 12 * 3600000;
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
 
 export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[]; comfort?: Comfort | null } }) {
@@ -181,18 +184,28 @@ export function TripsScreen() {
   const setPin = (id: string, pin: string) => setPins((p) => ({ ...p, [id]: pin }));
   const rides = data ?? [];
   const byTime = (a: Ride, b: Ride) => a.pickup_at.localeCompare(b.pickup_at);
-  const live = rides.filter((r) => LIVE.includes(r.status)).sort(byTime);
-  const open = rides.filter((r) => OPEN.includes(r.status)).sort(byTime);
-  const past = rides.filter((r) => !LIVE.includes(r.status) && !OPEN.includes(r.status)).sort((a, b) => byTime(b, a));
+  // Active: on the way, or pickup in the next 12 hours. Upcoming: later. Past: done.
+  const segOf = (r: Ride): Seg => (!LIVE.includes(r.status) && !OPEN.includes(r.status)) ? "PAST"
+    : LIVE.includes(r.status) || Date.parse(r.pickup_at) - Date.now() < SOON_MS ? "ACTIVE" : "UPCOMING";
+  const groups: Record<Seg, Ride[]> = { ACTIVE: [], UPCOMING: [], PAST: [] };
+  for (const r of rides) groups[segOf(r)].push(r);
+  const [chosen, setChosen] = useState<Seg | null>(null);
+  const first = SEGS.find(([k]) => groups[k].length)?.[0] ?? "ACTIVE";
+  const shown: Seg = chosen && groups[chosen].length ? chosen : first;
+  const pick = (k: Seg) => (shown === k ? groups[k] : []);
+  const live = pick("ACTIVE").concat(pick("UPCOMING")).filter((r) => LIVE.includes(r.status)).sort(byTime);
+  const open = pick("ACTIVE").concat(pick("UPCOMING")).filter((r) => OPEN.includes(r.status)).sort(byTime);
+  const past = pick("PAST").sort((a, b) => byTime(b, a));
   return (
     <View style={{ gap: 16 }}>
       <H1>Trips</H1>
       {pilot ? null : <ProposalCards />}
       {error ? <Banner kind="warn">{error}</Banner> : null}
       {data && !rides.length ? <Empty>No trips yet. Book a ride to get offers from nearby drivers.</Empty> : null}
+      {rides.length ? <Segmented label="Trips" value={shown} onChange={setChosen}
+        options={SEGS.map(([k, name]) => [k, name + (groups[k].length ? " · " + groups[k].length : "")] as [Seg, string])} /> : null}
       {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} plan={planFor(r)} />)}
       {open.map((r) => <OffersCard key={r.id} r={r} plan={planFor(r)} />)}
-      {past.length ? <H2>Past rides</H2> : null}
       {past.map((r) => (
         <Card key={r.id}>
           <Row style={{ justifyContent: "space-between" }}>
@@ -214,6 +227,7 @@ export function TripsScreen() {
           {r.status === "COMPLETED" ? (
             <ReceiptButton r={r} />
           ) : null}
+          {pilot && r.status === "COMPLETED" ? <RideAgainBox r={r} onBooked={() => setChosen("UPCOMING")} /> : null}
         </Card>
       ))}
       {pilot ? null : <MyDriversCard />}

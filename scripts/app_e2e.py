@@ -2000,6 +2000,68 @@ def comfort(browser, log):
         log("comfort preferences reach drivers from both apps")
 
 
+def trip_segments(browser, log):
+    """Trips split into Active (pickup within 12 hours), Upcoming and Past, in both apps."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        for key, minutes in (("segments-soon-01", 40), ("segments-later-01", 26 * 60)):
+            pickup = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+            demo_post(base, "rider-a", "/itineraries", {"request_id": key, "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                      "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        app = Screen(browser, base, "web")
+        app.tab("Trips")
+        check("Active · 1" in app.text() and "Upcoming · 1" in app.text(), "web segment counts: " + app.text()[:300])
+        check(app.text().count("Choose your driver") == 1, "web Active shows only the soon ride")
+        app.page.click('[data-seg="UPCOMING"]')
+        time.sleep(1.2)
+        check(app.text().count("Choose your driver") == 1, "web Upcoming shows the later ride")
+        phone = Phone(browser, url, "phone")
+        phone.tab("Trips")
+        check(phone.text().count("Choose your driver") == 1, "phone Active shows only the soon ride")
+        phone.page.get_by_role("radio", name=re.compile("^Upcoming")).click()
+        time.sleep(1.2)
+        check(phone.text().count("Choose your driver") == 1, "phone Upcoming shows the later ride")
+        check(not app.errors and not phone.errors, app.errors + phone.errors)
+        log("trips split into Active and Upcoming in both apps")
+
+
+def saved_places(browser, log):
+    """Home and Work: saved on the device in both apps, then one tap fills the drop-off."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        photon = lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE))
+        web = Screen(browser, base, "saved-places", where_to=True)
+        web.page.route("https://photon.komoot.io/api/**", photon)
+        web.page.click('[data-save-place="home"]')
+        time.sleep(0.4)
+        web.page.fill("#where-dropoff", "Katy Mi")
+        time.sleep(1.2)
+        web.page.click('[data-suggest^="Katy Mills"]')
+        time.sleep(0.8)
+        check("Home saved" in web.toast(), "web save toast: " + web.toast())
+        web.page.reload()
+        web.page.wait_for_selector("h1")
+        time.sleep(0.8)
+        row = web.page.locator('[data-saved-place="home"]')
+        check(row.count() == 1 and "Katy Mills" in row.inner_text(), "web Home survives a reload")
+        row.click()
+        time.sleep(0.6)
+        check(web.page.input_value("#where-dropoff").startswith("Katy Mills"), "one tap on Home fills the drop-off")
+        phone = Phone(browser, url, "phone-saved", where_to=True)
+        phone.page.route("https://photon.komoot.io/api/**", photon)
+        phone.page.get_by_test_id("save-work").click()
+        time.sleep(0.5)
+        phone.page.get_by_test_id("where-Work address").fill("bush")
+        time.sleep(0.8)
+        phone.page.get_by_test_id("suggestion").first.click()
+        time.sleep(0.8)
+        check("Work saved" in phone.toast(), "phone save toast: " + phone.toast())
+        check(phone.page.get_by_test_id("saved-work").count() == 1, "phone shows Work")
+        phone.page.get_by_test_id("saved-work").click()
+        time.sleep(0.6)
+        check(phone.page.get_by_test_id("where-pickup").count() == 1, "one tap on Work opens search for the pickup")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("Home and Work saved on the device in both apps")
+
+
 JOURNEYS = {
     "mobile_flight_tracking": mobile_flight_tracking,
     "flight_tracking": flight_tracking,
@@ -2033,6 +2095,8 @@ JOURNEYS = {
     "trip_link": trip_link,
     "driver_net": driver_net,
     "comfort": comfort,
+    "trip_segments": trip_segments,
+    "saved_places": saved_places,
     "public_rates": public_rates,
     "withdraw_offer": withdraw_offer,
     "shared_rides": shared_rides,

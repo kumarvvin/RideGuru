@@ -242,6 +242,8 @@ OPS = [
      obj({"offer_id": UUID}), RIDE),
     ("POST", "/requests/{id}/checkout", R, PILOT, "Pay with the synthetic test card and accept the offer",
      obj({"request_id": KEY, "offer_id": UUID, "scenario": enum("APPROVE_TEST")}), ANY),
+    ("POST", "/requests/{id}/repeat", R, PILOT, "Ride again: the same completed trip, car and comfort at a new pickup time; drivers send fresh offers",
+     obj({"request_id": KEY, "pickup_at": S}, extra=False), RIDE),
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
