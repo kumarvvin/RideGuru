@@ -5,6 +5,8 @@
 > **Status:** working software in test mode, with synthetic people and simulated payments.
 > It is not a company yet and does not carry real passengers. See [What's needed before real rides](#whats-needed-before-real-rides).
 
+**For AI assistants and new contributors:** start with [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) (product intent, decisions, standing rules, how to run and test, what is open), then [AGENTS.md](AGENTS.md) and [docs/CO_DEVELOPMENT.md](docs/CO_DEVELOPMENT.md). The full original requirements are in [docs/requirements](docs/requirements/AEROLOOP_MASTER_REQUIREMENTS_V4.md).
+
 ---
 
 ## The idea in one minute
