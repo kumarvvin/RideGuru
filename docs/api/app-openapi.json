@@ -1290,6 +1290,66 @@
         }
       }
     },
+    "/driver/statement/{id}": {
+      "get": {
+        "operationId": "getDriverStatementById",
+        "summary": "Earnings statement for week, month, quarter, year or last-year: fares, tips, fees, dues, miles, and one row per trip",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month",
+                "quarter",
+                "year",
+                "last-year"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverStatement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/empty-legs": {
       "get": {
         "operationId": "getEmptyLegs",
@@ -9949,6 +10009,220 @@
           "collect",
           "direct_methods",
           "version"
+        ]
+      },
+      "StatementWeek": {
+        "type": "object",
+        "properties": {
+          "week_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "trips": {
+            "type": "integer"
+          },
+          "fares_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tips_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fees_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "miles10": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "week_of",
+          "trips",
+          "fares_cents",
+          "tips_cents",
+          "fees_cents",
+          "miles10"
+        ]
+      },
+      "StatementRow": {
+        "type": "object",
+        "properties": {
+          "ride_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "from_area": {
+            "type": "string"
+          },
+          "to_area": {
+            "type": "string"
+          },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "DIRECT"
+            ]
+          },
+          "fare_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tip_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "card_fee_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "direct_pay_saved_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "owed_to_coop_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "miles10": {
+            "type": "integer"
+          },
+          "minutes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "ride_id",
+          "date",
+          "completed_at",
+          "from_area",
+          "to_area",
+          "collection",
+          "fare_cents",
+          "tip_cents",
+          "card_fee_cents",
+          "direct_pay_saved_cents",
+          "owed_to_coop_cents",
+          "miles10",
+          "minutes"
+        ]
+      },
+      "DriverStatement": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": [
+              "week",
+              "month",
+              "quarter",
+              "year",
+              "last-year"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "trips": {
+            "type": "integer"
+          },
+          "miles10": {
+            "type": "integer"
+          },
+          "trip_minutes": {
+            "type": "integer"
+          },
+          "fares_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tips_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gross_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "card_fees_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dues_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "net_before_car_costs_cents": {
+            "type": "integer"
+          },
+          "direct_rides": {
+            "type": "integer"
+          },
+          "direct_pay_saved_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "owed_to_coop_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "weeks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementWeek"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementRow"
+            }
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "period",
+          "from",
+          "to",
+          "trips",
+          "miles10",
+          "trip_minutes",
+          "fares_cents",
+          "tips_cents",
+          "gross_cents",
+          "card_fees_cents",
+          "dues_cents",
+          "net_before_car_costs_cents",
+          "direct_rides",
+          "direct_pay_saved_cents",
+          "owed_to_coop_cents",
+          "weeks",
+          "rows",
+          "policy_version",
+          "synthetic"
         ]
       },
       "Collections": {

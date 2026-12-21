@@ -29,6 +29,8 @@ KEY = {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,80}$",
        "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."}
 VERSION = {"type": "integer", "minimum": 0, "description": "The version you last saw. A stale version is refused (409)."}
 CENTS = {"type": "integer", "minimum": 0}
+DATE = {"type": "string", "format": "date"}
+STATEMENT_PERIODS = ("week", "month", "quarter", "year", "last-year")  # backend/driver_statement.PERIODS
 
 
 def enum(*values):
@@ -183,6 +185,16 @@ COMPONENTS = {
                  {"direct_methods": array(DIRECT_METHOD), "saved_driver": BOOL,
                   "driver_rating": nullable(obj({"average10": INT, "count": INT}))}),
     "PaymentSettings": obj({"collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "version": INT}, {"policy_version": S}),
+    # Driver earnings statement (backend/driver_statement.py): areas only, never addresses.
+    "StatementWeek": obj({"week_of": DATE, "trips": INT, "fares_cents": CENTS, "tips_cents": CENTS, "fees_cents": CENTS, "miles10": INT}),
+    "StatementRow": obj({"ride_id": UUID, "date": DATE, "completed_at": TIME, "from_area": S, "to_area": S,
+                         "collection": enum("IN_APP", "DIRECT"), "fare_cents": CENTS, "tip_cents": CENTS, "card_fee_cents": CENTS,
+                         "direct_pay_saved_cents": CENTS, "owed_to_coop_cents": CENTS, "miles10": INT, "minutes": INT}),
+    "DriverStatement": obj({"period": enum(*STATEMENT_PERIODS), "from": DATE, "to": DATE, "trips": INT, "miles10": INT, "trip_minutes": INT,
+                            "fares_cents": CENTS, "tips_cents": CENTS, "gross_cents": CENTS, "card_fees_cents": CENTS, "dues_cents": CENTS,
+                            "net_before_car_costs_cents": INT, "direct_rides": INT, "direct_pay_saved_cents": CENTS,
+                            "owed_to_coop_cents": CENTS, "weeks": array(ref("StatementWeek")), "rows": array(ref("StatementRow")),
+                            "policy_version": S, "synthetic": BOOL}),
     "Collections": obj({"direct_rides": INT, "collected_directly_cents": CENTS, "owed_to_coop_cents": CENTS,
                         "unconfirmed_direct_rides": INT, "in_app_rides": INT, "in_app_payout_cents": CENTS,
                         "app_fees_cents": CENTS, "unpaid_in_app_rides": INT, "app_fee_percent": INT},
@@ -361,6 +373,8 @@ OPS = [
     ("POST", "/payment-settings", D, BOTH, "Change how you get paid",
      obj({"request_id": KEY, "collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "expected_version": INT}, extra=False),
      ref("PaymentSettings")),
+    ("GET", "/driver/statement/{id}", D, BOTH, "Earnings statement for week, month, quarter, year or last-year: fares, tips, fees, dues, miles, and one row per trip",
+     None, ref("DriverStatement")),
     ("GET", "/collections", D, BOTH, "Your money by payment type, and what you owe the co-op from direct-pay rides", None, ref("Collections")),
     ("POST", "/requests/{id}/collected", D, BOTH, "Record that the rider paid you directly, at pickup or drop-off",
      obj({"request_id": KEY, "method": DIRECT_METHOD, "moment": enum("PICKUP", "DROPOFF")}, extra=False), ref("Ride")),
@@ -488,6 +502,9 @@ CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "
            ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
 PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
+# Path ids that aren't UUIDs.
+PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS)}
+
 # Query parameters (in: query) by operation.
 QUERY = {
     ("GET", "/geo/api/"): [("q", {"type": "string", "minLength": 3, "maxLength": 120})],
@@ -509,7 +526,7 @@ def build():
                         ([{"demoActor": []}, {"bearer": []}] if "demo" in modes else [{"bearer": []}]),
         }
         if "{id}" in path:
-            op["parameters"] = [{"name": "id", "in": "path", "required": True, "schema": UUID}]
+            op["parameters"] = [{"name": "id", "in": "path", "required": True, "schema": PATH_ID.get((method, path), UUID)}]
         for name, schema in QUERY.get((method, path), []):
             op.setdefault("parameters", []).append({"name": name, "in": "query", "required": True, "schema": schema})
         if body is not None:

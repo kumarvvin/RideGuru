@@ -70,8 +70,8 @@ The Phase column says which PR delivers the item.
 | Active trip steps: en route, arrived, PIN, in trip, complete | Have | Rides tab | — |
 | PIN keypad | Partial | Text field | A |
 | Mark direct payment received | Have | | — |
-| Earnings: gross, fees, car costs, true net, direct-pay savings | Partial | Totals, hourly rate and car-cost setting exist | C |
-| Tax export (CSV) | Missing | | C |
+| Earnings: gross, fees, car costs, true net, direct-pay savings | Have | Earnings statement by period (`driver_statement.py`, `GET /driver/statement/{period}`) | C |
+| Tax export (CSV) | Have | Per-trip CSV from the statement; areas only, never addresses; formula-safe cells | C |
 | Calendar and availability | Have | Calendar tab | — |
 | Shift planner: busy airport windows, chain drop-off and pickup | Partial | Return watch exists; suggested windows are missing | C |
 | Rides tab: Upcoming / Pending bids / Completed | Partial | One list | C |

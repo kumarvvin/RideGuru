@@ -18,6 +18,7 @@ from .pricing import ROUTES, VEHICLES
 from . import itineraries
 from . import fair_fares, driver_economics, rate_cards
 from .subscriptions import DriverSubscriptions
+from .driver_statement import DriverStatement
 from .ledger import PublicLedger
 from .city_routes import ZONES, estimate
 from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start, driver_guidance, connection_label
@@ -205,7 +206,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -1382,6 +1383,9 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                 return 200,self.payment_settings(uid,body if method=="POST" else None)
             if path=="/collections" and role=="driver" and method=="GET":
                 return 200,self.collections(uid)
+            m=re.fullmatch(r"/driver/statement/([A-Za-z0-9-]{1,40})",path)
+            if m and role=="driver" and method=="GET":
+                return 200,self.driver_statement(uid,m.group(1))
             if role=="driver" and path=="/verification" and method=="GET":return 200,self.verification(uid)
             if path=="/vehicle-rules" and method=="GET":return 200,self.vehicle_rules(self.clock().date())
             if role=="driver" and path=="/vehicles" and method=="GET":

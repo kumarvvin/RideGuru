@@ -12,7 +12,7 @@ import { ReturnPanel } from "./Return";
 import { FlashDriver } from "./Flash";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
-import { EarningsRate, NetBox } from "./Economics";
+import { EarningsRate, NetBox, StatementCard } from "./Economics";
 import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
@@ -343,6 +343,7 @@ export function EarningsScreen() {
         </Card>
       ))}
       {conn.mode === "pilot" ? null : <CollectionsCard />}
+      <StatementCard />
       <EarningsRate trips={trips} />
       {trips.map((t) => (
         <Card key={t.id}>

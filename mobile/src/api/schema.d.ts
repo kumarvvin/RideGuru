@@ -296,6 +296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/driver/statement/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Earnings statement for week, month, quarter, year or last-year: fares, tips, fees, dues, miles, and one row per trip */
+        get: operations["getDriverStatementById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/empty-legs": {
         parameters: {
             query?: never;
@@ -2186,6 +2203,64 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        StatementWeek: {
+            /** Format: date */
+            week_of: string;
+            trips: number;
+            fares_cents: number;
+            tips_cents: number;
+            fees_cents: number;
+            miles10: number;
+        } & {
+            [key: string]: unknown;
+        };
+        StatementRow: {
+            /** Format: uuid */
+            ride_id: string;
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            completed_at: string;
+            from_area: string;
+            to_area: string;
+            /** @enum {string} */
+            collection: "IN_APP" | "DIRECT";
+            fare_cents: number;
+            tip_cents: number;
+            card_fee_cents: number;
+            direct_pay_saved_cents: number;
+            owed_to_coop_cents: number;
+            miles10: number;
+            minutes: number;
+        } & {
+            [key: string]: unknown;
+        };
+        DriverStatement: {
+            /** @enum {string} */
+            period: "week" | "month" | "quarter" | "year" | "last-year";
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            trips: number;
+            miles10: number;
+            trip_minutes: number;
+            fares_cents: number;
+            tips_cents: number;
+            gross_cents: number;
+            card_fees_cents: number;
+            dues_cents: number;
+            net_before_car_costs_cents: number;
+            direct_rides: number;
+            direct_pay_saved_cents: number;
+            owed_to_coop_cents: number;
+            weeks: components["schemas"]["StatementWeek"][];
+            rows: components["schemas"]["StatementRow"][];
+            policy_version: string;
+            synthetic: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         Collections: {
             direct_rides: number;
             collected_directly_cents: number;
@@ -3291,6 +3366,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Collections"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getDriverStatementById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: "week" | "month" | "quarter" | "year" | "last-year";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriverStatement"];
                 };
             };
             /** @description Error */
