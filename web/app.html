@@ -2663,7 +2663,7 @@ function mapsLinks(r) {
   const dest = point && r.pickup_point && r.dropoff_point
     ? { lat: point.lat, lon: point.lon, label: point.label } : { label: place(ends(r)[goingToPickup ? 0 : 1]) };
   const app = navChoice();
-  const go = h("a", { class: "btn", "data-nav": app.id, style: "display:flex;align-items:center;justify-content:center;text-decoration:none",
+  const go = h("a", { class: "btn ghost", "data-nav": app.id, style: "display:flex;align-items:center;justify-content:center;text-decoration:none",
     href: navUrl(app.id, dest), target: "_blank", rel: "noopener" }, "Navigate with " + app.name);
   const pick = h("select", { "aria-label": "Navigate with", "data-nav-pick": r.id,
     style: "min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 10px;width:100%",
