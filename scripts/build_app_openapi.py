@@ -119,7 +119,7 @@ COMPONENTS = {
                         "suggested_total_cents": CENTS, "max_total_cents": CENTS}, {"book_now_total_cents": CENTS}),
     "Quote": obj({"pickup": POINT, "dropoff": POINT, "from_area": S, "to_area": S, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
                   "distance_miles10": INT, "duration_min": INT, "book_now_available": BOOL, "options": array(ref("QuoteOption"))},
-                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S}),
+                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE")}),
     "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
     "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
     "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),

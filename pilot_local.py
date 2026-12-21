@@ -49,7 +49,7 @@ class PilotHandler(BaseHTTPRequestHandler):
             data=data.encode()
             self.send_response(200)
             self.send_header("Content-Type",content_type)
-            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self' https://photon.komoot.io; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.end_headers();self.wfile.write(data);return
@@ -67,7 +67,9 @@ class PilotHandler(BaseHTTPRequestHandler):
             if not isinstance(body,dict):raise Problem(400,"JSON object required")
             auth=self.headers.get("Authorization","")
             token=auth[7:] if auth.startswith("Bearer ") else None
-            if self.command=="POST" and self.path=="/return-plan":
+            if self.command=="GET" and self.path.startswith("/geo/"):
+                code,result=geocoding.handle(self.path,self.client_address[0])
+            elif self.command=="POST" and self.path=="/return-plan":
                 code,result=self.server.market.pilot_route_plan(token,body,self.server.matrix_cache)
             else:
                 code,result=self.server.market.pilot_dispatch(self.command,self.path,token,body)

@@ -8,16 +8,17 @@ and driver invitations still work by area, so each point is snapped:
 - within AIRPORT_RADIUS_MI of an airport's centre -> that airport;
 - otherwise the nearest city area, if it's within SERVICE_RADIUS_MI.
 
-Distance and time come from the straight line between the two points with the
-same model as city_routes.estimate (25% indirect travel, 35 mph, five minutes
-to get going). It is an estimate for prices before booking, not navigation.
-Road routing and live ETAs belong to the dispatch work (MATCH-08).
+Distance and time come from the road route (road_routing, an OSRM route planner)
+when one is set up. Otherwise from the straight line between the two points with
+the same model as city_routes.estimate (25% indirect travel, 35 mph, five minutes
+to get going), and the quote says so. Live ETAs belong to the dispatch work (MATCH-08).
 
 Drivers see only the area until a ride is theirs; the exact points are kept on
 the ride for the rider and the assigned driver.
 """
 from math import asin, ceil, cos, radians, sin, sqrt
 
+from . import road_routing
 from .app import Problem
 from .local_routing import POINTS
 from .pricing import ROUTES
@@ -61,13 +62,21 @@ def area_of(p):
     return nearest
 
 
-def estimate(a, b):
-    """Tenths of a mile and minutes between two points (model estimate)."""
+def route_estimate(a, b):
+    """(tenths of a mile, minutes, "ROAD" | "STRAIGHT_LINE") between two points."""
     straight = miles_between((a["lat"], a["lon"]), (b["lat"], b["lon"]))
     if straight < MIN_TRIP_MI:
         raise Problem(400, "Pickup and drop-off are too close together")
+    by_road = road_routing.road(a, b)
+    if by_road:
+        return (*by_road, "ROAD")
     miles10 = ceil(straight * 1.25 * 10)
-    return miles10, 5 + ceil(miles10 * 6 / 35)
+    return miles10, 5 + ceil(miles10 * 6 / 35), "STRAIGHT_LINE"
+
+
+def estimate(a, b):
+    """Tenths of a mile and minutes between two points (road route, else model estimate)."""
+    return route_estimate(a, b)[:2]
 
 
 def corridor(pickup, dropoff):

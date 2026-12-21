@@ -7565,6 +7565,13 @@
           },
           "notice": {
             "type": "string"
+          },
+          "distance_source": {
+            "type": "string",
+            "enum": [
+              "ROAD",
+              "STRAIGHT_LINE"
+            ]
           }
         },
         "additionalProperties": true,

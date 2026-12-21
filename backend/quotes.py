@@ -25,7 +25,7 @@ class Quotes:
         fields(body, ("pickup", "dropoff", "pickup_at"))
         a, b = places_geo.point(body["pickup"], "pickup"), places_geo.point(body["dropoff"], "drop-off")
         trip = places_geo.corridor(a, b)
-        miles10, minutes = places_geo.estimate(a, b)
+        miles10, minutes, source = places_geo.route_estimate(a, b)
         when = dt(body["pickup_at"]) if body["pickup_at"] is not None else self.clock()
         card = rate_cards.current(self.clock())
         options = []
@@ -52,4 +52,6 @@ class Quotes:
                 "distance_miles10": miles10, "duration_min": minutes,
                 "book_now_available": self.BOOK_NOW_ALLOWED, "options": options,
                 "rate_card_version": card["version"], "policy_version": POLICY,
-                "notice": "Estimate from straight-line distance; the price is fixed once you book."}
+                "distance_source": source,
+                "notice": ("Price from the road route; it's fixed once you book." if source == "ROAD"
+                           else "Estimate from straight-line distance; the price is fixed once you book.")}
