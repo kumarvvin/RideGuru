@@ -82,15 +82,15 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.ink }} edges={["top"]}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={["top"]}>
         <StatusBar style="light" />
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, gap: 8, borderBottomWidth: 1, borderBottomColor: "#1a2336" }}>
           <Text accessibilityRole="header" style={{ color: C.white, fontSize: 22, fontWeight: "800" }}>
             {"Ride"}<Text style={{ color: C.accent }}>{"Guru"}</Text>
-            {role === "driver" ? <Text style={{ color: "#cad3ea", fontSize: 14, fontWeight: "600" }}>  Driver</Text> : null}
+            {role === "driver" ? <Text style={{ color: "#c7d2fe", fontSize: 13, fontWeight: "700" }}>  Driver</Text> : null}
           </Text>
           <Pressable accessibilityRole="button" accessibilityLabel={"Account: " + who} onPress={() => go("account")}
-            style={{ marginLeft: "auto", backgroundColor: "#26345a", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+            style={{ marginLeft: "auto", backgroundColor: C.surface, borderWidth: 1, borderColor: "#2a3650", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
             <Text style={{ color: C.white, fontWeight: "600" }}>{who}</Text>
           </Pressable>
         </View>
@@ -101,18 +101,18 @@ export default function App() {
           </ScrollView>
           {toastMsg ? (
             <View accessibilityLiveRegion="polite" accessibilityRole="alert" testID="toast"
-              style={{ position: "absolute", left: 16, right: 16, bottom: 16, backgroundColor: toastMsg.error ? C.danger : C.ink, borderRadius: 12, padding: 14 }}>
+              style={{ position: "absolute", left: 16, right: 16, bottom: 16, backgroundColor: toastMsg.error ? C.dangerBg : "#1b2436", borderWidth: 1, borderColor: toastMsg.error ? "#7f1d33" : "#2f3b57", borderRadius: 14, padding: 14 }}>
               <Text style={{ color: C.white, fontSize: 15 }}>{toastMsg.text}</Text>
             </View>
           ) : null}
         </View>
-        <SafeAreaView edges={["bottom"]} style={{ backgroundColor: C.white }}>
-          <View accessibilityRole="tablist" style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: C.line }}>
+        <SafeAreaView edges={["bottom"]} style={{ backgroundColor: "#0d1322" }}>
+          <View accessibilityRole="tablist" style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: "#1e2940" }}>
             {tabs.map(([k, label]) => (
               <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: current === k }} accessibilityLabel={tr(label)}
                 onPress={() => go(k)} style={{ flex: 1, minHeight: 56, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ color: current === k ? C.ink : C.muted, fontWeight: current === k ? "800" : "600", fontSize: 15 }}>{label}</Text>
-                {current === k ? <View style={{ height: 3, width: 28, backgroundColor: C.accent, borderRadius: 2, marginTop: 4 }} /> : null}
+                <Text style={{ color: current === k ? C.white : C.muted, fontWeight: current === k ? "800" : "600", fontSize: 15 }}>{label}</Text>
+                {current === k ? <View style={{ height: 3, width: 28, backgroundColor: C.glowB, borderRadius: 2, marginTop: 4, shadowColor: "#818cf8", shadowOpacity: 0.8, shadowRadius: 6 }} /> : null}
               </Pressable>
             ))}
           </View>

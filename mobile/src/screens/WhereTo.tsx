@@ -169,7 +169,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ fontWeight: "700", color: C.ink }}>{title}</Text>
         {sub ? <Muted small>{sub}</Muted> : null}
-        {deal ? <Text style={{ color: "#b5452a", fontWeight: "700", fontSize: 13 }}>{deal}</Text> : null}
+        {deal ? <Text style={{ color: "#fdba74", fontWeight: "700", fontSize: 13 }}>{deal}</Text> : null}
       </View>
       <Text style={{ color: C.muted, fontSize: 20 }}>›</Text>
     </Pressable>
@@ -187,27 +187,27 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     return (
       <View style={{ gap: 14 }}>
         <H1>Where to?</H1>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 6, borderRadius: 999, backgroundColor: C.white, borderWidth: 1, borderColor: C.line }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 6, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: "#2a3650" }}>
           <Pressable testID="where-open" accessibilityRole="button" accessibilityLabel="Where to?" onPress={open}
             style={{ flex: 1, minHeight: 50, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14 }}>
             <Text style={{ fontSize: 18 }}>🔍</Text>
             <Text style={{ fontSize: 20, fontWeight: "700", color: C.muted }}>Where to?</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={later ? "Later" : "Now"} accessibilityState={{ selected: later }} onPress={() => setLater(!later)}
-            style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: "center", backgroundColor: later ? C.ink : C.soft }}>
+            style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: "center", backgroundColor: later ? C.raised : C.field, borderWidth: 1, borderColor: later ? C.edge : "#2a3650" }}>
             <Text style={{ fontWeight: "700", color: later ? C.white : C.ink }}>{"🗓 " + (later ? "Later" : "Now")}</Text>
           </Pressable>
         </View>
         {later ? <TimePicker label="Pickup time" value={laterAt} onChange={setLaterAt} /> : null}
         <Pressable testID="where-here" accessibilityRole="button" onPress={() => (pickup ? setSearching(true) : useHere())}
           style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 }}>
-          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#2f6fed" }} />
+          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: C.glowA }} />
           <Text style={{ fontWeight: "600", color: C.ink }}>{locating ? "Finding you…" : pickup ? "Pickup: " + shortLabel(pickup.label) : "Pickup: use my current location"}</Text>
         </Pressable>
         <View accessibilityRole="radiogroup" accessibilityLabel="Ways to ride" style={{ flexDirection: "row", gap: 8 }}>
           {tiles.map(([icon, name, onPress]) => (
             <Pressable key={name} accessibilityRole="button" accessibilityLabel={name} onPress={onPress}
-              style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 10, borderRadius: 16, backgroundColor: C.white }}>
+              style={{ flex: 1, alignItems: "center", gap: 6, paddingVertical: 10, borderRadius: 16, backgroundColor: C.surface, borderWidth: 1, borderColor: "#222d44" }}>
               <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.soft, alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ fontSize: 22 }}>{icon}</Text>
               </View>
@@ -298,7 +298,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       <View>
         <TripMap from={from} to={to} />
         <Pressable accessibilityRole="button" accessibilityLabel="Change places" onPress={() => { setDropoff(null); setSearching(true); }}
-          style={{ position: "absolute", top: 10, left: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: C.ink, alignItems: "center", justifyContent: "center" }}>
+          style={{ position: "absolute", top: 10, left: 10, width: 40, height: 40, borderRadius: 14, backgroundColor: "rgba(17,24,39,0.92)", borderWidth: 1, borderColor: "#2a3650", alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: C.white, fontSize: 22 }}>‹</Text>
         </Pressable>
       </View>
@@ -315,8 +315,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           <Pressable key={o.vehicle} testID={"car-" + o.vehicle} accessibilityRole="radio" accessibilityState={{ selected: on }}
             accessibilityLabel={`${VEHICLE_NAMES[o.vehicle]} ${money(o.book_now_total_cents ?? o.suggested_total_cents)}`}
             onPress={() => { setVehicle(o.vehicle); setSeats(Math.min(seats, o.seats)); }}
-            style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 14, borderWidth: 2,
-              borderColor: on ? C.ink : "transparent", backgroundColor: on ? C.soft : C.white }}>
+            style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 16, borderWidth: on ? 1.5 : 1,
+              borderColor: on ? C.glowB : "#222d44", backgroundColor: on ? C.raised : C.surface }}>
             <Text style={{ fontSize: 30 }}>{o.vehicle === "XL" || o.vehicle === "SUV" ? "🚙" : "🚗"}</Text>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ fontWeight: "700", color: C.ink }}>{`${VEHICLE_NAMES[o.vehicle]} · 👤 ${o.seats}`}</Text>
@@ -345,7 +345,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
             <Stepper label="Bags" value={bags} min={0} max={maxBags(pick.vehicle, seats)} unit={["bag", "bags"]} onChange={setBags} />
           </Row>
           <Row style={{ flexWrap: "nowrap" }}>
-            <View style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: "center" }}>
+            <View style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: "#2a3650", backgroundColor: C.surface, justifyContent: "center" }}>
               <Text style={{ fontWeight: "700", color: C.ink }}>👤 Personal</Text>
             </View>
             <View style={{ flex: 1 }}>
