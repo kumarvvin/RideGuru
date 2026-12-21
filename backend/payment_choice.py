@@ -135,6 +135,7 @@ class PaymentChoice:
         if r.get("collection_status") == "PAID":
             return self._request_view(r)
         r.update(collection_status="PAID", paid_at=self.clock().isoformat(), version=r["version"] + 1)
+        self._settle_tip(r)  # a tip added during the ride is paid with the fare
         self._event("SIMULATED_IN_APP_PAYMENT", rid, rider)
         return self._request_view(r)
 
@@ -153,4 +154,4 @@ class PaymentChoice:
                 "in_app_rides": len(in_app), "in_app_payout_cents": total(in_app, "driver_payout_cents"),
                 "app_fees_cents": total(in_app, "app_fee_cents"),
                 "unpaid_in_app_rides": sum(1 for r in in_app if r.get("collection_status") != "PAID"),
-                "app_fee_percent": 5, "policy_version": POLICY}
+                "app_fee_percent": 5, **self._tips_for(done), "policy_version": POLICY}

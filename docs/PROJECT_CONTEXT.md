@@ -6,7 +6,7 @@ and how to run and test it. It is a record of decisions, not an approval to depl
 spend, or merge. The governance rules in [AGENTS.md](../AGENTS.md) and
 [CO_DEVELOPMENT.md](CO_DEVELOPMENT.md) still apply and take precedence.
 
-Last updated: 2026-12-20. Check GitHub for newer changes before relying on any
+Last updated: 2026-12-21. Check GitHub for newer changes before relying on any
 status line below.
 
 ## 1. Product intent
@@ -113,24 +113,44 @@ Decision record from the research and owner discussion.
   about $725 with in-app navigation). A cheaper mix is roughly $200 per month: a hosted
   geocoder for address search only, self-hosted OSRM (about $20 to $40 per month), and
   driver navigation handed off to Google, Apple or Waze.
-- Direction taken: our own server answers address search at `/geo/api/` and
-  `/geo/reverse`, so API keys stay on the server and the phone and web never call a
-  vendor directly. Provider chain is set by `RIDEGURU_GEOCODERS` (default
-  `photon,nominatim`; `tomtom` and `here` are skipped when their key is unset).
-  Results are cached 24 hours, rate limited per client, and biased to Houston.
-- Road distance: `backend/road_routing.py` asks an OSRM server (`RIDEGURU_OSRM_URL`)
-  and falls back to the old straight-line estimate if it is unreachable. Quotes carry
-  `distance_source` (`ROAD` or `STRAIGHT_LINE`). Example of why it matters: a real road
-  route is about 46 to 48 miles where the straight-line model said 41.
-- Planned: "Navigate with" choice for drivers (Google, Apple, Waze, plus Organic Maps and
-  OsmAnd on Android) remembered per driver; map on by default (MapLibre with
-  OpenFreeMap tiles); draggable pin; a 50-address provider test at Katy addresses
-  comparing Photon, Nominatim, Geoapify, TomTom, HERE and Google before choosing.
+- Built (maps PR from `claude/maps-routing`; check whether it has merged):
+  - Our own server answers place search at `GET /geo/api/?q=` and `GET /geo/reverse?lat=&lon=`
+    (`backend/geocoding.py`, served by both `community_local.py` and `pilot_local.py`).
+    The web page (same origin, CSP `connect-src 'self'`) and the phone app
+    (`Api.geo()` on the backend base URL) never call a vendor. Both calls are in the API
+    contract (public, no sign-in), with a `GeoResults` schema.
+  - Provider chain from `RIDEGURU_GEOCODERS` (default `photon,nominatim`; `tomtom` and
+    `here` are skipped while their key is unset). Nominatim is asked only when the rider
+    typed a house number that the providers before it missed. Results are cached for
+    24 hours, but only when every provider asked answered. Each device is limited to
+    30 searches a minute. Results are biased to Houston. If every provider asked fails,
+    the answer is 502.
+  - Road distance: `backend/road_routing.py` asks OSRM (`RIDEGURU_OSRM_URL`, or
+    `AERO_PILOT_OSRM_PORT` locally) and falls back to the straight-line estimate when
+    OSRM is unset, down or has no route. Quotes carry `distance_source` (`ROAD` or
+    `STRAIGHT_LINE`), and the notice says which. Example of why it matters: a real road
+    route is about 46 to 48 miles where the straight-line model said 41.
+  - "Navigate with" for drivers: Google Maps, Apple Maps and Waze, plus Organic Maps
+    and OsmAnd on Android only. It is remembered per driver on the device
+    (`rg.nav.<driver>`); the default is Apple Maps on iPhone and Google Maps elsewhere.
+    Web: `mapsLinks()` in `web/app.html`. Phone: `mobile/src/navigate.ts` and
+    `NavigateWith` in `Drive.tsx`. The Organic Maps (`om://route`) and OsmAnd
+    (`osmand.api://navigate`) links have not been tried on a real Android phone yet.
+  - Tests: `tests/test_maps_geocoding.py` (fake providers and fake OSRM),
+    `tests/test_navigate_with.py` (web and phone code run in node).
+- Not done, follow-up issue #86: street map on by default (MapLibre with OpenFreeMap
+  tiles) and a draggable pickup pin. It needs an owner privacy decision (the map is off
+  by default so tile hosts don't see trip areas), a vendored MapLibre with CSP changes
+  on web, and a native module and dev build on the phone.
+- Still planned: a 50-address provider test at Katy addresses comparing Photon,
+  Nominatim, Geoapify, TomTom, HERE and Google before choosing. It needs network access
+  to the providers and the owner's keys.
 - Environment variables (names only, never values in the repo):
   `RIDEGURU_GEOCODERS`, `RIDEGURU_PHOTON_URL`, `RIDEGURU_NOMINATIM_URL`,
   `RIDEGURU_TOMTOM_KEY`, `RIDEGURU_HERE_KEY`, `RIDEGURU_OSRM_URL`.
-- Key handling for the owner is written up in `docs/MAPS_AND_KEYS.md` once the maps PR
-  lands.
+- Key handling for the owner: [MAPS_AND_KEYS.md](MAPS_AND_KEYS.md). It covers creating
+  TomTom and HERE keys, restricting and rotating them, spending alerts, running OSRM
+  with Texas data, and a provider terms table to fill in before turning a provider on.
 
 ## 6. Product decisions and open proposals
 

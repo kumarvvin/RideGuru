@@ -10,6 +10,7 @@ import logging
 from threading import Event, Thread
 from backend.community_store import SQLiteMarket
 from backend.app import Problem
+from backend import geocoding
 from backend.community_market import CommunityMarket, DEMO_ACTORS
 
 db_path=os.getenv("AERO_COMMUNITY_DB",str(Path(__file__).parent/".rideguru"/"community.sqlite3"))
@@ -29,6 +30,9 @@ PAGES = {
 TRIP_PAGE = ("trip.html", "text/html; charset=utf-8")
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self,fmt,*args):
+        # Address searches carry what the rider typed: keep them out of the console log.
+        if not getattr(self,"path","").startswith("/geo/"):super().log_message(fmt,*args)
     def allowed(self):
         host=self.headers.get("Host","")
         return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None, f"http://{host}")
@@ -40,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type",content_type)
             self.send_header("Cache-Control","no-store")
-            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self' https://photon.komoot.io; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -60,7 +64,11 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<=size<=16384: raise Problem(413,"Request too large")
             body=json.loads(self.rfile.read(size) or "{}")
             if not isinstance(body,dict):raise Problem(400,"JSON object required")
-            code,result=market.dispatch(self.command,self.path,DEMO_ACTORS.get(self.headers.get("X-Demo-Actor")),body)
+            if self.command=="GET" and self.path.startswith("/geo/"):
+                # Address search through the server (backend/geocoding.py), outside the market lock.
+                code,result=geocoding.handle(self.path,self.client_address[0])
+            else:
+                code,result=market.dispatch(self.command,self.path,DEMO_ACTORS.get(self.headers.get("X-Demo-Actor")),body)
         except Problem as e: code,result=e.status,{"error":e.message}
         except sqlite3.Error:code,result=503,{"error":"Local storage unavailable; retry without changing data"}
         except (ValueError,TypeError,OverflowError):code,result=400,{"error":"Invalid request"}

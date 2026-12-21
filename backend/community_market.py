@@ -197,6 +197,7 @@ from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
 from .payment_choice import PaymentChoice  # noqa: E402
+from .tips import Tips  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
@@ -204,7 +205,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -1178,6 +1179,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                 j.pop("passenger_stage",None);j.pop("passenger_stage_at",None)
                 r.pop("schedule_status",None)
                 r.pop("schedule_conflicts",None)
+                self._settle_tip(r)
             elif action=="delay":
                 if r["status"]!="IN_PROGRESS":
                     raise Problem(409,"Only a running ride may report an updated completion estimate")
@@ -1433,7 +1435,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
             if path=="/recovery-desk" and role=="reviewer" and method=="GET":
                 return 200,[self._request_view(r,share_readiness=False) for r in self._requests.values()
                             if r["status"] in OPEN|ACTIVE]
-            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer|collected|request-payment|pay|flight-change)",path)
+            match=re.fullmatch(r"/(requests|invitations|reviews)/([a-f0-9-]{36})/(offers|accept|bid|withdraw|decision|release|replacement|flight|pickup|delay|start|complete|no-show|cancel|retry|ack-pickup|rider-stage|driver-stage|issue-pin|safety-report|search-again|messages|call|share|share-stop|share-ride|share-answer|collected|request-payment|pay|tip|flight-change)",path)
             if match:
                 area,rid,action=match.groups()
                 if area=="requests" and action=="safety-report" and role in ("passenger","driver") and method=="POST":
@@ -1454,6 +1456,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                     return 200,self.request_payment(uid,rid,body)
                 if area=="requests" and action=="pay" and role=="passenger" and method=="POST":
                     return 200,self.pay_in_app(uid,rid,body)
+                if area=="requests" and action=="tip" and role=="passenger" and method=="POST":
+                    return 200,self.add_tip(uid,rid,body)
                 if area=="requests" and action=="flight-change" and role=="passenger" and method=="POST":
                     if not self.FLIGHT_TRACKING:raise Problem(409,"In signed-in mode, change the flight from the flight plan")
                     return 200,self.change_flight(uid,rid,body)
