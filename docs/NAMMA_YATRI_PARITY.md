@@ -155,14 +155,14 @@ and there's no surge. These add itemised extras only.
 
 P0, before riders and drivers test the phone app:
 
-1. Tips after the ride (Codex lane: payments).
-2. Delete my account (Codex lane: identity). App Store and Play Store requirement.
-3. Emergency contacts and SOS: alerts to contacts, "I'm safe", for riders and drivers.
-4. Note for the driver at pickup (text, optional photo).
-5. Saved places: home, work, others.
-6. Edit drop-off with a new price, approved by the driver.
-7. Block a driver (Codex lane: dispatch).
-8. Waiting charge and tolls as itemised extras (Codex lane: pricing).
+1. Tips after the ride (Codex lane: payments): #88.
+2. Delete my account (Codex lane: identity). App Store and Play Store requirement: #89.
+3. Emergency contacts and SOS: alerts to contacts, "I'm safe", for riders and drivers: #90.
+4. Note for the driver at pickup (text, optional photo): #91.
+5. Saved places: home, work, others: #92.
+6. Edit drop-off with a new price, approved by the driver: #93.
+7. Block a driver (Codex lane: dispatch): #94.
+8. Waiting charge and tolls as itemised extras (Codex lane: pricing): #95.
 
 Then the P1 rows, then P2. Each item is its own issue, branch and PR, with tests. Lane
 rules from #54 apply: Codex-lane items are coordinated in #54 before anyone starts them.
