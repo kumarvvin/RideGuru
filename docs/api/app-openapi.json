@@ -2425,6 +2425,33 @@
                   },
                   "comfort": {
                     "$ref": "#/components/schemas/Comfort"
+                  },
+                  "trip_profile": {
+                    "type": "object",
+                    "properties": {
+                      "profile": {
+                        "type": "string",
+                        "enum": [
+                          "PERSONAL",
+                          "BUSINESS"
+                        ]
+                      },
+                      "purpose": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "profile",
+                      "purpose"
+                    ]
                   }
                 },
                 "additionalProperties": false,

@@ -87,6 +87,19 @@ class TravelProfiles:
             return 200, self.travel_profiles(uid)
         return self._once(uid, "travel-profile", "travel-profile-remove", body, operation)
 
+    def _booking_profile(self, uid, value):
+        """The Personal/Business snapshot for a new booking, or a 400/409 before anything is booked.
+        Company details are copied, so later profile edits never change this trip (#112)."""
+        if not isinstance(value, dict) or set(value) != {"profile", "purpose"} or value["profile"] not in PROFILES:
+            raise Problem(400, "trip_profile needs profile (PERSONAL or BUSINESS) and purpose")
+        if value["profile"] == "PERSONAL":
+            return {"profile": "PERSONAL", "purpose": None}
+        business = (self._travel_profiles.get(uid) or {}).get("business")
+        if not business:
+            raise Problem(409, "Add a business profile first, or book as Personal")
+        return {"profile": "BUSINESS", "purpose": _text(value["purpose"], "Purpose", optional=True),
+                "company": business["company"], "expense_code": business["expense_code"], "pay_with": business["pay_with"]}
+
     def tag_ride(self, uid, rid, body):
         from .community_market import fields
         fields(body, ("request_id", "profile", "purpose"))
@@ -108,6 +121,8 @@ class TravelProfiles:
             r["trip_profile"] = {"profile": body["profile"], "purpose": purpose,
                                  **({"company": business["company"], "expense_code": business["expense_code"],
                                      "pay_with": business["pay_with"]} if body["profile"] == "BUSINESS" else {})}
+            # A label only: the fare, the payer and anything already paid stay as they are. Kept on record.
+            self._event("TRIP_PROFILE_" + body["profile"], rid, uid)
             return 200, {"ride_id": rid, **r["trip_profile"]}
         return self._once(uid, rid, "trip-profile", body, operation)
 

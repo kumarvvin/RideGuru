@@ -333,17 +333,12 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       pickup_at: pickupAt().toISOString(), return_at: null, vehicle: pick.vehicle, seats, bags, price_mode: how,
       pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
       ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}), ...comfortField(comfort),
+      ...(work ? { trip_profile: { profile: "BUSINESS" as const, purpose: null } } : {}),
     };
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
       const booked = await api.post<{ ride_ids: string[] }>("/itineraries", { request_id: api.keyFor(action), ...command });
       api.forget(action);
-      if (work) {
-        for (const rid of booked.ride_ids) {
-          await api.post("/requests/{id}/trip-profile", { profile: "BUSINESS", purpose: null }, { id: rid, action: `tag:${rid}:BUSINESS::book` })
-            .catch((e: Error) => toast("Booked, but not marked as a work ride: " + e.message, true));
-        }
-      }
       if (how === "OFFERS" && share > 0 && !pilot) {
         for (const rid of booked.ride_ids) {
           await api.post("/requests/{id}/share-ride", { max_stops: share, if_no_match: fallback }, { id: rid, action: `share-ride:${rid}:${share}` });

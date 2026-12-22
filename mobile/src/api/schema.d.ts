@@ -4202,6 +4202,11 @@ export interface operations {
                         international?: boolean;
                     };
                     comfort?: components["schemas"]["Comfort"];
+                    trip_profile?: {
+                        /** @enum {string} */
+                        profile: "PERSONAL" | "BUSINESS";
+                        purpose: string | null;
+                    };
                 };
             };
         };
