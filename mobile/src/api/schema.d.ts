@@ -2316,6 +2316,7 @@ export interface components {
             } & {
                 [key: string]: unknown;
             };
+            vehicle_unavailable?: boolean;
         } & {
             [key: string]: unknown;
         };

@@ -181,7 +181,8 @@ COMPONENTS = {
                        {"booked_minutes": nullable(INT), "distance_miles10": nullable(INT)}), "rider_ready": obj({"state": enum("COMING_OUT", "AT_CAR"), "at": TIME}), "car_point": obj({"lat": NUM, "lon": NUM, "source": enum("SIMULATED")}, {"from": obj({"lat": NUM, "lon": NUM})}), "route_shape": array(array(NUM)), "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "pickup_eta_status": enum("DELAYED"), "started_at": TIME}),
     # The rider's view of their driver (backend/trip_live.py): synthetic garage car, trips, rating after 3 ratings.
     "DriverCard": obj({"trips_completed": INT, "rating": nullable(NUM), "ratings_count": INT},
-                      {"vehicle": obj({"make": S, "model": S, "model_year": INT, "color": S, "plate": S, "body": S})}),
+                      {"vehicle": obj({"make": S, "model": S, "model_year": INT, "color": S, "plate": S, "body": S}),
+                       "vehicle_unavailable": BOOL}),
     "Tip": obj({"amount_cents": CENTS, "card_cost_cents": CENTS, "total_cents": CENTS, "method": enum("IN_APP", "DIRECT"),
                 "status": enum("PLANNED", "DUE", "PAID", "DIRECT")},
                {"added_at": TIME, "changed_at": TIME, "paid_at": TIME, "policy_version": S, "synthetic": BOOL}),
