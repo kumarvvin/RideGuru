@@ -8,12 +8,13 @@ from backend.driver_statement import build, period_range
 from tests.test_payment_choice import PaymentChoice
 
 
-def ride(rid, day, fare, collection="IN_APP", fee=0, tip=None, miles10=200, total=None):
+def ride(rid, day, fare, collection="IN_APP", fee=0, tip=None, miles10=200, total=None, paid=True):
     pricing = {"driver_fare_cents": fare, "driver_payout_cents": fare - fee, "app_fee_cents": fee, "collection": collection,
                "total_cents": total or fare + 700, "owed_to_coop_cents": 700 if collection == "DIRECT" else 0}
     return {"id": rid, "status": "COMPLETED", "completed_at": f"{day}T18:00:00+00:00", "direction": "TO_AIRPORT",
             "zone": "Katy", "airport": "IAH", "locked_pricing": pricing, "distance_miles10": miles10, "duration_min": 40,
-            "tip": tip, "pickup_point": {"lat": 1, "lon": 2, "label": "home"}}
+            "tip": tip, "pickup_point": {"lat": 1, "lon": 2, "label": "home"},
+            "collection_status": ("COLLECTED" if collection == "DIRECT" else "PAID") if paid else None}
 
 
 class Periods(unittest.TestCase):
