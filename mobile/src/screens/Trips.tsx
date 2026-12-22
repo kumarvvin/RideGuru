@@ -2,6 +2,7 @@
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
 import React, { useState } from "react";
 import { TripProfileBox } from "./Travel";
+import { PickupNoteBox } from "./PickupNote";
 import { Pressable, View } from "react-native";
 import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
@@ -156,6 +157,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <Muted>{routeText(r)} · pickup {when(r.pickup_at)}{pricing?.total_cents ? " · " + money(pricing.total_cents) : ""}</Muted>
       <LiveSteps r={r} />
       <DriverRow r={r} />
+      <PickupNoteBox r={r} />
       <TripProfileBox r={r} />
       {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
       <Needs r={r} />

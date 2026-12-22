@@ -1171,7 +1171,17 @@
     "Work saved.": "Trabajo guardado.",
     "You can save up to 20 places": "Puedes guardar hasta 20 lugares",
     "Place not found": "Lugar no encontrado",
-    "This place changed; refresh": "Este lugar cambió; actualiza"
+    "This place changed; refresh": "Este lugar cambió; actualiza",
+    "Note for the driver (optional)": "Nota para el conductor (opcional)",
+    "Note for the driver": "Nota para el conductor",
+    "Gate code, which door, where to wait": "Código de la reja, qué puerta, dónde esperar",
+    "No note for the driver": "Sin nota para el conductor",
+    "Add a note": "Agregar una nota",
+    "Save note": "Guardar nota",
+    "Your driver will see the note.": "Tu conductor verá la nota.",
+    "Note removed.": "Nota quitada.",
+    "Only your driver sees it. Phone numbers and emails are hidden.": "Solo tu conductor la ve. Los teléfonos y correos se ocultan.",
+    "The note can be changed until the ride starts": "Puedes cambiar la nota hasta que empiece el viaje"
   },
   "patterns": [
     [

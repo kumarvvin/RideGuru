@@ -3130,6 +3130,16 @@
                       "profile",
                       "purpose"
                     ]
+                  },
+                  "pickup_note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false,
@@ -5760,6 +5770,111 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Ride"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/pickup-note": {
+      "post": {
+        "operationId": "postRequestsByIdPickupNote",
+        "summary": "Note for the driver at pickup (null clears); until the ride starts, seen only by the assigned driver",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ride_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "pickup_note": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/PickupNote"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "ride_id",
+                    "pickup_note"
+                  ]
                 }
               }
             }
@@ -11416,6 +11531,27 @@
           "peer_location"
         ]
       },
+      "PickupNote": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "text",
+          "at",
+          "version"
+        ]
+      },
       "Ride": {
         "type": "object",
         "properties": {
@@ -11718,6 +11854,9 @@
           },
           "trip_profile": {
             "$ref": "#/components/schemas/TripProfile"
+          },
+          "pickup_note": {
+            "$ref": "#/components/schemas/PickupNote"
           },
           "journey": {
             "type": "object",

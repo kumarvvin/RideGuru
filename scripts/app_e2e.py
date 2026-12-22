@@ -1089,6 +1089,39 @@ def phone_sign_in(browser, log):
         log("phone app: phone code created a rider account")
 
 
+def pickup_note(browser, log):
+    """#91: a note booked with the ride reaches only the assigned driver (phone); the rider edits it on the web."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=45)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "note-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1,
+                  "pickup_note": "Gate code 1234, blue door"})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        check("Gate code" not in json.dumps(invite), "note never in the invitation")
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "note-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+
+        phone = Phone(browser, url, "phone-driver-note")
+        phone.be("Driver A")
+        phone.tab("Rides")
+        check("Note from your rider: Gate code 1234, blue door" in phone.text(), "driver sees the note: " + phone.text()[-300:])
+
+        web = Screen(browser, base, "web-rider-note")
+        web.tab("Trips")
+        check("Note for the driver: Gate code 1234, blue door" in web.text(), "rider sees the note: " + web.text()[-300:])
+        web.page.click(f'[data-edit-note="{ride["id"]}"]')
+        web.page.fill(f'#note-{ride["id"]}', "Side entrance, call 713-555-0142")
+        web.tap("Save note")
+        time.sleep(1.0)
+        check("Note for the driver: Side entrance, call [number hidden]" in web.text(), "edited and masked: " + web.text()[-300:])
+        phone.tab("Today")
+        phone.tab("Rides")
+        check("Side entrance, call [number hidden]" in phone.text(), "driver sees the change")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("note booked with the ride, seen only by the assigned driver, edited by the rider and masked")
+
+
 def trip_contact(browser, log):
     """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
     with server(pilot=False) as base, mobile_app(base) as url:
@@ -2311,6 +2344,7 @@ JOURNEYS = {
     "demo_ride": demo_ride,
     "ride_back_confirmation": ride_back_confirmation,
     "signed_in": signed_in_requirements_and_delay,
+    "pickup_note": pickup_note,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,
     "mobile_booking": mobile_booking,
