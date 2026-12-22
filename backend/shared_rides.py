@@ -149,6 +149,7 @@ class SharedRides:
             r.update(status="ASSIGNED", driver=driver, accepted_offer_id=None, locked_pricing=pricing,
                      version=r["version"] + 1, confirmed_pickup_at=r["pickup_at"])
             r["sharing"]["status"] = "ASSIGNED"
+            self._pin_trip_car(r)
             self._journeys[r["id"]] = journey.new_journey()
             self._close_market(r["id"])
             self._event("SHARED_ASSIGNMENT", r["id"], driver)

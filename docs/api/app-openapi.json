@@ -10528,6 +10528,9 @@
               "plate",
               "body"
             ]
+          },
+          "vehicle_unavailable": {
+            "type": "boolean"
           }
         },
         "additionalProperties": true,

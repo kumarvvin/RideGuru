@@ -145,17 +145,41 @@ class TripLive:
                 out.append(row["rating"])
         return out
 
-    def driver_card(self, driver):
+    def _car_now(self, driver):
+        """The driver's active car as the rider sees it, or None."""
         cars = self._cars_of(driver) if hasattr(self, "_cars_of") else []   # seeds the profile car, as GET /vehicles does
-        car = next((v["car"] for v in cars if v["active"]), None)
+        v = next((v for v in cars if v["active"]), None)
+        if not v:
+            return None
+        car = v["car"]
+        return {"vehicle_id": v["id"], "make": car["make"], "model": car["model"], "model_year": car["model_year"],
+                "color": car["exterior_color"], "plate": car["plate"], "body": car["body"]}
+
+    def _pin_trip_car(self, ride):
+        """At assignment: keep the car this driver is bringing, so the trip's record never changes
+        when they later switch, update or retire a car (#111). A replacement driver gets a new one."""
+        car = self._car_now(ride["driver"])
+        ride.pop("trip_vehicle", None)
+        if car:
+            ride["trip_vehicle"] = {**car, "driver": ride["driver"], "at": self.clock().isoformat()}
+
+    def driver_card(self, driver, ride=None):
+        pinned = (ride or {}).get("trip_vehicle")
+        if pinned and pinned.get("driver") == driver:
+            shown = {k: pinned[k] for k in ("make", "model", "model_year", "color", "plate", "body")}
+        elif ride is not None and ride.get("status") == "COMPLETED":
+            shown = None   # an older trip with no record of its car: never substitute today's car
+        else:
+            shown = {k: v for k, v in (self._car_now(driver) or {}).items() if k != "vehicle_id"} or None
         ratings = self._rider_ratings(driver)
         trips = sum(1 for r in self._requests.values() if r.get("driver") == driver and r["status"] == "COMPLETED")
         card = {"trips_completed": trips,
                 "rating": round(sum(ratings) / len(ratings), 1) if len(ratings) >= MIN_RATINGS else None,
                 "ratings_count": len(ratings)}
-        if car:
-            card["vehicle"] = {"make": car["make"], "model": car["model"], "model_year": car["model_year"],
-                               "color": car["exterior_color"], "plate": car["plate"], "body": car["body"]}
+        if shown:
+            card["vehicle"] = shown
+        elif ride is not None and ride.get("status") == "COMPLETED":
+            card["vehicle_unavailable"] = True
         return card
 
     def live_fields(self, ride, journey_view):

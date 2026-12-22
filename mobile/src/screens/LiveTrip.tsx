@@ -25,6 +25,7 @@ const STAGES = ["Booked", "On the way", "Arrived", "In ride", "Done"];
 
 export function carWords(r: LiveRide): string {
   const v = r.driver_card?.vehicle;
+  if (!v && r.driver_card?.vehicle_unavailable) return tr("Car not recorded for this trip");
   if (!v) return VEHICLE_NAMES[r.vehicle] ?? "Sedan";
   return [COLOR_NAMES[v.color], v.model_year, v.make, v.model].filter(Boolean).join(" ");
 }
