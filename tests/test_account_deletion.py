@@ -7,6 +7,11 @@ from tests.test_community_pilot import SECRET
 
 
 class AccountDeletionTests(_base.PilotTests):
+    # borrowed from the provider sign-in tests, which this test calls as plain functions
+    from tests.test_provider_sign_in import ProviderSignInTests as _P
+    start, provider_page, exchange = _P.start, _P.provider_page, _P.exchange
+    del _P
+
     def delete(self, who, expected=200, confirm="DELETE"):
         return self.post(who, "/account/delete", {"request_id": self.token(), "confirm": confirm}, expected)
 
@@ -47,6 +52,20 @@ class AccountDeletionTests(_base.PilotTests):
         self.reopen()
         m = self.inner()
         self.assertFalse(m._available(driver, m._requests[r["id"]]))                         # never matched again
+
+    def test_google_account_deleted_then_the_same_person_gets_a_new_account(self):
+        from tests.test_provider_sign_in import ProviderSignInTests as P
+        code, first = P.sign_in(self)
+        self.assertEqual(code, 201)
+        self.tokens["g"] = first["token"]
+        self.delete("g")
+        self.bad(401, lambda: self.get("g", "/requests"))
+        code, again = P.sign_in(self)
+        self.assertEqual((code, again["new_account"]), (201, True))      # never the deleted account
+        self.assertNotEqual(again["account"]["id"], first["account"]["id"])
+        old = self.inner()._accounts[first["account"]["id"]]
+        self.assertEqual(old["status"], "DELETED")
+        self.assertFalse(any(row["uid"] == old["id"] for row in self.inner()._identities.values()))
 
     def inner(self):
         self.get("review-test", "/safety-cases")           # loads the working set

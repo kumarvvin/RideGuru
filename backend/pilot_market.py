@@ -15,12 +15,13 @@ from .pilot_support import SupportDesk
 from .pilot_flight import FlightContinuity
 from .pilot_return_watch import ReturnWatch
 from .phone_sign_in import PhoneSignIn
+from .provider_sign_in import ProviderSignIn
 
-PILOT_MAPS=("_accounts","_sessions","_login_guard","_phone_codes","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches")
+PILOT_MAPS=("_accounts","_sessions","_login_guard","_phone_codes","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches","_identities","_provider_attempts","_used_tokens","_synthetic_grants")
 
 from .account_deletion import AccountDeletion
 
-class PilotMarket(AccountDeletion, PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
+class PilotMarket(AccountDeletion, ProviderSignIn, PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
     DEMO_FIXTURE_DRIVERS = ()  # signed-in drivers keep their real renewal path
     def __init__(self,clock):
         super().__init__(clock)
@@ -511,8 +512,16 @@ class PilotMarket(AccountDeletion, PhoneSignIn, ReturnWatch, FlightContinuity, S
         if path.startswith("/public/trip/") and method=="GET":return self.public_trip(path[len("/public/trip/"):])
         if path=="/auth/phone/start" and method=="POST":return self.phone_start(body)
         if path=="/auth/phone/verify" and method=="POST":return self.phone_verify(body)
+        if path=="/auth/providers" and method=="GET":return 200,self.providers()
+        if path=="/auth/provider/start" and method=="POST":return self.provider_start(body)
+        if path=="/auth/provider/synthetic" and method=="POST":return self.provider_synthetic(body)
+        if path=="/auth/provider/exchange" and method=="POST":return self.provider_exchange(body)
         actor,digest=self.session(token);uid,role=actor["id"],actor["role"]
         if path=="/auth/me" and method=="GET":return 200,accounts.account_view(actor)
+        if path=="/auth/methods" and method=="GET":return 200,self.sign_in_methods(actor)
+        if path=="/auth/provider/link" and method=="POST":return self.provider_link(actor,digest,body)
+        if path=="/auth/provider/unlink" and method=="POST":return self.provider_unlink(actor,digest,body)
+        if path=="/auth/profile" and method=="POST":return self.set_display_name(actor,body)
         if path=="/auth/logout" and method=="POST":
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
