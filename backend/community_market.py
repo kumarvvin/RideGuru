@@ -430,8 +430,42 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
             if o["status"] in ("OFFERED","REVIEW_REQUIRED") and not self._invites[o["invitation"]]["active"]:
                 o["status"]="CLOSED"
 
+    def _set_dispatch_proximity(self, observations=None):
+        """Trusted local simulator only; not an API route or persisted setting.
+
+        Replace/clear the snapshot atomically. In the absence of explicit
+        independently consented synthetic observations, ordinary dispatch runs.
+        """
+        from .dispatch_proximity import DispatchProximity
+        with self._lock:
+            self._dispatch_proximity = None
+            self._dispatch_proximity_result = None
+            if observations is not None:
+                try:
+                    self._dispatch_proximity = DispatchProximity(
+                        observations, now=self.clock(), availability=self._availability)
+                except Exception:
+                    # Optional fixture/index boundary only. Never retain an old snapshot
+                    # if replacement fails; authoritative dispatch checks run independently.
+                    pass
+
     def _invitation_candidates(self, ride, round_number):
-        candidates=[d for d in sorted(self._profiles) if self._available(d,ride)]
+        drivers = sorted(self._profiles)
+        proximity = getattr(self, "_dispatch_proximity", None)
+        if proximity is not None:
+            result = proximity.partition(ride, now=self.clock(), driver_ids=drivers,
+                                         availability=self._availability)
+            # Proximity candidates are evaluated first, but no geographical
+            # exclusion: check every residual driver to preserve future bookings,
+            # preferred/owned clients and drivers without fresh location consent.
+            near = set(result.near)
+            drivers = list(result.near) + [d for d in drivers if d not in near]
+            # Internal anonymous diagnostics only; never persisted or returned via API.
+            self._dispatch_proximity_result = {
+                "source": result.source, "nearby_count": len(result.near),
+                "examined": result.examined}
+        # Keep the original sorted order for business and fair invitation rules.
+        candidates = sorted(d for d in drivers if self._available(d, ride))
         return self._business_candidates(ride, round_number, candidates)
 
     def _invite(self, ride, reset=True):
@@ -444,8 +478,8 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
         # A replacement needs a separate review flow; fail closed in this slice.
         if ride["status"]=="RECOVERY_PENDING" and ride["locked_pricing"]["driver_fare_cents"]<REVIEW_UNDER:
             return
-        # Real dispatch must use indexed, consented availability and location scope.
-        # Synthetic drivers are Houston-local and available unless schedule conflicts.
+        # Optional synthetic proximity partition never excludes a driver.
+        # The existing eligibility, business scope and fair ordering remain authoritative.
         candidates=self._invitation_candidates(ride,self._dispatch_state[rid]["rounds"])
         # Prefer not-yet-invited eligible drivers. Stable per-request hash ordering
         # avoids repeatedly excluding higher-sorted account IDs. No price or
