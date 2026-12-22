@@ -1781,7 +1781,8 @@ function renderWhereTo() {
       const command = { origin: w.pickup, destination: w.dropoff, pickup_at: when.toISOString(), return_at: null,
         vehicle: pick.vehicle, seats: w.seats, bags: w.bags, price_mode: w.mode, pay_with: PILOT ? "IN_APP" : w.payWith || "EITHER",
         driver_id: w.driver || undefined, driver_policy: w.driver ? w.driverPolicy || "FIRST" : undefined,
-        flight: q && q.direction === "FROM_AIRPORT" ? flightCommand(w.flight) : undefined, comfort: comfortCommand(w) };
+        flight: q && q.direction === "FROM_AIRPORT" ? flightCommand(w.flight) : undefined, comfort: comfortCommand(w),
+        trip_profile: w.profile === "BUSINESS" ? { profile: "BUSINESS", purpose: null } : undefined };
       const { key: rk, slot } = await itineraryKey(command);
       let booked;
       try {
@@ -1792,12 +1793,6 @@ function renderWhereTo() {
         throw e;
       }
       forgetKey(slot);
-      if (w.profile === "BUSINESS") {
-        for (const rid of booked.ride_ids) {
-          await api("/requests/" + rid + "/trip-profile", { profile: "BUSINESS", purpose: null }, "tag:" + rid + ":BUSINESS::book")
-            .catch(e => toast("Booked, but not marked as a work ride: " + e.message, true));
-        }
-      }
       if (w.mode === "OFFERS" && w.share && !PILOT) {
         for (const rid of booked.ride_ids) {
           await api("/requests/" + rid + "/share-ride", { max_stops: w.share, if_no_match: w.shareFallback || "RIDE_ALONE" }, "share-ride:" + rid + ":" + w.share);
