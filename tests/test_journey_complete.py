@@ -78,7 +78,7 @@ class JourneyComplete(PaymentChoice):
         self.assertEqual(by["SEDAN"]["drivers_available"], 2)          # Driver A and B
         self.assertEqual(by["SUV"]["drivers_available"], 1)            # Driver C
         self.assertEqual(by["PREMIUM"]["drivers_available"], 1)        # Driver D
-        self.assertEqual(by["SEDAN"]["pickup_eta_min"], 10)
+        self.assertIsNone(by["SEDAN"]["pickup_eta_min"])   # #108: no live positions, so no promised ETA
         self.assertEqual(by["PREMIUM"]["name"], "Premium")
         self.assertLess(by["SEDAN"]["suggested_total_cents"], by["PREMIUM"]["suggested_total_cents"])
 
