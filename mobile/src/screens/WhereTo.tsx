@@ -105,7 +105,7 @@ function PlaceSearch({ label, value, onPick, recent, autoFocus }:
 
 function availWords(o: { drivers_available?: number; pickup_eta_min?: number | null }) {
   if (!o.drivers_available) return "No drivers free · get offers";
-  return count(o.drivers_available, "driver") + " nearby" + (o.pickup_eta_min ? " · pickup in " + o.pickup_eta_min + " min" : "");
+  return count(o.drivers_available, "driver") + " free for this trip" + (o.pickup_eta_min ? " · pickup in " + o.pickup_eta_min + " min" : "");
 }
 
 export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {

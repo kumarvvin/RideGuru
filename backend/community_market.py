@@ -447,7 +447,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                                     "active":True}
 
     def _request_view(self, ride, share_readiness=True):
-        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id","flight")})
+        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id","flight","trip_vehicle")})
         if ride.get("flight"):
             result["flight"]=self._flight_view(ride)
         if ride["status"] in OPEN:
@@ -473,11 +473,12 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                                        "synthetic":True}
         if ride.get("trip_profile"):
             result["trip_profile"]=dict(ride["trip_profile"])
+        result.pop("rider_ready",None)   # live_fields adds it back, and only for the current driver
         if ride["status"] in ("ASSIGNED","IN_PROGRESS","COMPLETED"):
             result.update(journey.state_view(self._journeys.get(ride["id"]),self.clock()))
             result.update(self.live_fields(ride,result))
             if ride.get("driver"):
-                result["driver_card"]=self.driver_card(ride["driver"])
+                result["driver_card"]=self.driver_card(ride["driver"],ride)
             result["safety_review_required"]=self._safety_block(ride["id"])
             if not share_readiness:
                 result.pop("passenger_stage",None);result.pop("passenger_stage_stale",None)
@@ -792,6 +793,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
         r.update(status="ASSIGNED",driver=o["driver"],accepted_offer_id=oid,
                  locked_pricing=deepcopy(o["pricing"]),version=r["version"]+1,
                  confirmed_pickup_at=r["pickup_at"])
+        self._pin_trip_car(r)
         self._journeys[rid]=journey.new_journey()
         self._close_market(rid,oid)
         self._event("SYNTHETIC_ASSIGNMENT",rid,uid)
@@ -935,8 +937,9 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
         oid=r.pop("accepted_offer_id",None)
         if oid:
             self._offers[oid]["status"]="RELEASED"
-        for key in ("schedule_status","schedule_conflicts","estimated_end_at","delay_observed_at","no_show_reported"):
+        for key in ("schedule_status","schedule_conflicts","estimated_end_at","delay_observed_at","no_show_reported","rider_ready"):
             r.pop(key,None)
+        r.pop("trip_vehicle",None)
         r.update(status="RECOVERY_PENDING",recovery_status="SEARCHING",version=r["version"]+1)
         self._close_market(r["id"])
         self._event("RELEASE_"+reason,r["id"],actor)
@@ -986,6 +989,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
                 raise Problem(409,"Replacement must accept the unchanged driver fare")
             r.update(status="ASSIGNED",driver=uid,recovery_status="REPLACED",version=r["version"]+1,
                      confirmed_pickup_at=r["pickup_at"],pickup_change_pending=False)
+            self._pin_trip_car(r)
             self._journeys[rid]=journey.new_journey()
             self._close_market(rid)
             self._event("REPLACEMENT_CONFIRMED",rid,uid)

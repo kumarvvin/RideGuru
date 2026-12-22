@@ -97,12 +97,13 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
 /** The tax export: the same columns as the web app's download. */
 export function statementCsv(st: Statement, perMile: number): string {
   const car = (miles10: number) => Math.round((miles10 / 10) * perMile);
-  const rows = [["Date", "From", "To", "Paid", "Fare", "Tip", "Card fee", "Miles", `Car cost at ${perMile} cents/mi`, "Net"],
-    ...[...st.rows].reverse().map((r) => [r.date, r.from_area, r.to_area, r.collection === "DIRECT" ? "Direct" : "In app", dollars(r.fare_cents),
+  const rows = [["Date", "From", "To", "Paid", "Payment", "Fare", "Tip", "Card fee", "Miles", `Car cost at ${perMile} cents/mi`, "Net"],
+    ...[...st.rows].reverse().map((r) => [r.date, r.from_area, r.to_area, r.collection === "DIRECT" ? "Direct" : "In app", (r.payment_status === "PAID" ? "Paid" : r.payment_status === "REFUNDED" ? "Refunded" : "Waiting"), dollars(r.fare_cents),
       dollars(r.tip_cents), dollars(r.card_fee_cents), (r.miles10 / 10).toFixed(1), dollars(car(r.miles10)),
-      dollars(r.fare_cents + r.tip_cents - r.card_fee_cents - car(r.miles10))]),
-    ["Total", "", "", "", dollars(st.fares_cents), dollars(st.tips_cents), dollars(st.card_fees_cents), (st.miles10 / 10).toFixed(1), dollars(car(st.miles10)), ""],
-    ["RideGuru subscription", "", "", "", "", "", dollars(st.dues_cents), "", "", ""]];
+      r.payment_status === "PAID" ? dollars(r.fare_cents + r.tip_cents - r.card_fee_cents - car(r.miles10)) : ""]),
+    ["Total paid", "", "", "", "", dollars(st.fares_cents), dollars(st.tips_cents), dollars(st.card_fees_cents), (st.miles10 / 10).toFixed(1), dollars(car(st.miles10)), ""],
+    ["Waiting for payment (not counted)", "", "", "", "", dollars(st.receivable_cents), "", "", "", "", ""],
+    ["RideGuru subscription", "", "", "", "", "", "", dollars(st.dues_cents), "", "", ""]];
   return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
@@ -128,6 +129,7 @@ export function StatementCard() {
           {line(tr("Tips"), st.tips_cents)}
           {line(tr("Card fees"), -st.card_fees_cents)}
           {line(tr("RideGuru subscription"), -st.dues_cents)}
+          {st.receivable_cents ? <Muted small testID="receivable">{`${tr("Waiting for payment (not counted) · ")}${count(st.pending_trips, "ride")}: ${money(st.receivable_cents)}`}</Muted> : null}
           {line(`${tr("Car costs")} (${(st.miles10 / 10).toFixed(1)} mi × ${perMile}¢)`, -carCosts)}
           <Row><Text style={{ color: C.ink, fontWeight: "800" }}>True net</Text>
             <Text testID="true-net" style={{ color: C.ink, fontWeight: "800", fontSize: 20 }}>{signed(net)}</Text></Row>

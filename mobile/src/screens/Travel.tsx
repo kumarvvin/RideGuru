@@ -23,11 +23,13 @@ export function useTravel() {
 export const businessOf = (t?: Travel | null) => t?.profiles.find((p) => p.kind === "BUSINESS");
 
 export function businessCsv(st: BusinessStatement): string {
-  const head = ["Date", "Invoice", "From", "To", "Company", "Expense code", "Purpose", "Paid with", "Total", "Tip", "Tax"];
+  const head = ["Date", "Invoice", "From", "To", "Company", "Expense code", "Purpose", "Paid with", "Payment", "Total", "Tip", "Tax"];
   const rows = st.rides.map((r) => [r.date, r.invoice_number, r.from_area, r.to_area ?? "", r.company ?? "", r.expense_code ?? "", r.purpose ?? "",
-    PAY_NAMES[r.pay_with ?? ""] ?? "", dollars(r.total_cents), dollars(r.tip_cents), dollars(r.tax_cents)]);
-  const total = ["Total", "", "", "", "", "", "", "", dollars(st.total_cents - st.tip_cents), dollars(st.tip_cents), ""];
-  return [head, ...rows, total].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+    PAY_NAMES[r.pay_with ?? ""] ?? "", (r.payment_status === "PAID" ? "Paid" : r.payment_status === "REFUNDED" ? "Refunded" : "Waiting"), dollars(r.total_cents), dollars(r.tip_cents), dollars(r.tax_cents)]);
+  const total = ["Total", "", "", "", "", "", "", "", "", dollars(st.total_cents - st.tip_cents), dollars(st.tip_cents), ""];
+  const paid = ["Paid", "", "", "", "", "", "", "", "", dollars(st.paid_cents), "", ""];
+  const owed = ["Outstanding (not yet paid)", "", "", "", "", "", "", "", "", dollars(st.outstanding_cents), "", ""];
+  return [head, ...rows, total, paid, owed].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
 export function TravelCard() {
