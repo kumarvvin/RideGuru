@@ -1092,7 +1092,11 @@
     "That day is at your daily ride limit": "Ese día ya llegaste a tu límite de viajes",
     "That pickup is outside your working hours": "Esa recogida está fuera de tu horario",
     "You aren't free for that trip: another ride, travel time, your car or a review hold": "No estás libre para ese viaje: otro viaje, tiempo de traslado, tu auto o una revisión pendiente",
-    "You aren't free for that trip any more": "Ya no estás libre para ese viaje"
+    "You aren't free for that trip any more": "Ya no estás libre para ese viaje",
+    "Car not recorded for this trip": "Auto no registrado para este viaje",
+    " free for this trip": " libres para este viaje",
+    "Waiting for payment (not counted) · ": "Pago pendiente (no contado) · ",
+    " is running late. No arrival time yet": " va con retraso. Aún sin hora de llegada"
   },
   "patterns": [
     [

@@ -1982,6 +1982,8 @@ export interface components {
             total_cents: number;
             tip_cents: number;
             policy_version: string;
+            paid_cents: number;
+            outstanding_cents: number;
             rides: ({
                 /** Format: date */
                 date: string;
@@ -1994,6 +1996,8 @@ export interface components {
                 tip_cents: number;
                 tax_cents: number;
                 purpose: string | null;
+                /** @enum {string} */
+                payment_status: "PAID" | "PENDING" | "REFUNDED";
                 company: string | null;
                 expense_code: string | null;
                 pay_with: string | null;
@@ -2291,6 +2295,8 @@ export interface components {
             dropoff_eta_min?: number;
             /** @enum {string} */
             eta_source?: "LIVE" | "SCHEDULE";
+            /** @enum {string} */
+            pickup_eta_status?: "DELAYED";
             /** Format: date-time */
             started_at?: string;
         } & {
@@ -2310,6 +2316,7 @@ export interface components {
             } & {
                 [key: string]: unknown;
             };
+            vehicle_unavailable?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -2447,6 +2454,7 @@ export interface components {
             tips_cents: number;
             fees_cents: number;
             miles10: number;
+            receivable_cents: number;
         } & {
             [key: string]: unknown;
         };
@@ -2461,6 +2469,8 @@ export interface components {
             to_area: string;
             /** @enum {string} */
             collection: "IN_APP" | "DIRECT";
+            /** @enum {string} */
+            payment_status: "PAID" | "PENDING" | "REFUNDED";
             fare_cents: number;
             tip_cents: number;
             card_fee_cents: number;
@@ -2487,6 +2497,9 @@ export interface components {
             card_fees_cents: number;
             dues_cents: number;
             net_before_car_costs_cents: number;
+            paid_trips: number;
+            pending_trips: number;
+            receivable_cents: number;
             direct_rides: number;
             direct_pay_saved_cents: number;
             owed_to_coop_cents: number;

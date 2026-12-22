@@ -82,8 +82,12 @@ def ends_of(ride):
     return out
 
 
-def pickup_eta(ride, journey_view, now):
-    """Minutes until the driver reaches the pickup, or None when that isn't meaningful."""
+LATE_GRACE_MIN = 5   # past the estimate by more than this, with no live point: say "running late", not "1 min"
+
+
+def approach_left(ride, journey_view, now):
+    """Minutes left on the booked-time estimate of the driver's approach (negative once overdue),
+    or None when the driver isn't on the way."""
     if ride["status"] != "ASSIGNED" or journey_view.get("driver_stage") != "EN_ROUTE":
         return None
     started = journey_view.get("driver_stage_at")
@@ -94,6 +98,15 @@ def pickup_eta(ride, journey_view, now):
         left = total - (now - dt(started)).total_seconds() / 60
     else:
         left = (pickup - now).total_seconds() / 60
+    return left
+
+
+def pickup_eta(ride, journey_view, now):
+    """Minutes until the driver reaches the pickup, or None when that isn't meaningful,
+    including when the estimate ran out more than LATE_GRACE_MIN ago."""
+    left = approach_left(ride, journey_view, now)
+    if left is None or left < -LATE_GRACE_MIN:
+        return None
     return max(1, ceil(left))
 
 
@@ -145,17 +158,41 @@ class TripLive:
                 out.append(row["rating"])
         return out
 
-    def driver_card(self, driver):
+    def _car_now(self, driver):
+        """The driver's active car as the rider sees it, or None."""
         cars = self._cars_of(driver) if hasattr(self, "_cars_of") else []   # seeds the profile car, as GET /vehicles does
-        car = next((v["car"] for v in cars if v["active"]), None)
+        v = next((v for v in cars if v["active"]), None)
+        if not v:
+            return None
+        car = v["car"]
+        return {"vehicle_id": v["id"], "make": car["make"], "model": car["model"], "model_year": car["model_year"],
+                "color": car["exterior_color"], "plate": car["plate"], "body": car["body"]}
+
+    def _pin_trip_car(self, ride):
+        """At assignment: keep the car this driver is bringing, so the trip's record never changes
+        when they later switch, update or retire a car (#111). A replacement driver gets a new one."""
+        car = self._car_now(ride["driver"])
+        ride.pop("trip_vehicle", None)
+        if car:
+            ride["trip_vehicle"] = {**car, "driver": ride["driver"], "at": self.clock().isoformat()}
+
+    def driver_card(self, driver, ride=None):
+        pinned = (ride or {}).get("trip_vehicle")
+        if pinned and pinned.get("driver") == driver:
+            shown = {k: pinned[k] for k in ("make", "model", "model_year", "color", "plate", "body")}
+        elif ride is not None and ride.get("status") == "COMPLETED":
+            shown = None   # an older trip with no record of its car: never substitute today's car
+        else:
+            shown = {k: v for k, v in (self._car_now(driver) or {}).items() if k != "vehicle_id"} or None
         ratings = self._rider_ratings(driver)
         trips = sum(1 for r in self._requests.values() if r.get("driver") == driver and r["status"] == "COMPLETED")
         card = {"trips_completed": trips,
                 "rating": round(sum(ratings) / len(ratings), 1) if len(ratings) >= MIN_RATINGS else None,
                 "ratings_count": len(ratings)}
-        if car:
-            card["vehicle"] = {"make": car["make"], "model": car["model"], "model_year": car["model_year"],
-                               "color": car["exterior_color"], "plate": car["plate"], "body": car["body"]}
+        if shown:
+            card["vehicle"] = shown
+        elif ride is not None and ride.get("status") == "COMPLETED":
+            card["vehicle_unavailable"] = True
         return card
 
     def live_fields(self, ride, journey_view):
@@ -164,16 +201,22 @@ class TripLive:
         now = self.clock()
         out = {}
         eta = pickup_eta(ride, journey_view, now)
+        left = approach_left(ride, journey_view, now)
+        late = left is not None and left < -LATE_GRACE_MIN
         drop = dropoff_eta(ride, now)
-        car = self._shared_point(ride) if (eta is not None or drop is not None) and hasattr(self, "_shared_point") else None
+        car = self._shared_point(ride) if (eta is not None or late or drop is not None) and hasattr(self, "_shared_point") else None
+        if late and car:
+            eta = 1   # a fresh live point brings the estimate back
+        elif late:
+            out["pickup_eta_status"] = "DELAYED"
         pickup, dropoff = ends_of(ride) if car else (None, None)
         if eta is not None:
             out["pickup_eta_min"] = live_minutes((car["lat"], car["lon"]), pickup) if car and pickup else eta
         if drop is not None:
             out["dropoff_eta_min"] = live_minutes((car["lat"], car["lon"]), dropoff) if car and dropoff else drop
-        if car and out:
+        if car and ("pickup_eta_min" in out or "dropoff_eta_min" in out):
             out["eta_source"] = "LIVE"
-        elif out:
+        elif "pickup_eta_min" in out or "dropoff_eta_min" in out:
             out["eta_source"] = "SCHEDULE"
         if not car and self.SIMULATE_CAR:
             point = self.simulated_car(ride, journey_view, now)
@@ -184,8 +227,8 @@ class TripLive:
         summary = self.journey_summary(ride)
         if summary:
             out["journey"] = summary
-        if ride["status"] == "ASSIGNED" and ride.get("rider_ready"):
-            out["rider_ready"] = dict(ride["rider_ready"])
+        if ride["status"] == "ASSIGNED" and ride.get("rider_ready") and ride["rider_ready"].get("driver", ride.get("driver")) == ride.get("driver"):
+            out["rider_ready"] = {k: v for k, v in ride["rider_ready"].items() if k != "driver"}
         if ride["status"] in ("ASSIGNED", "IN_PROGRESS"):
             pickup, dropoff = ends_of(ride)
             if pickup and dropoff:
@@ -210,9 +253,10 @@ class TripLive:
             raise Problem(409, "Your driver hasn't arrived yet")
 
         def operation():
-            r["rider_ready"] = {"state": body["state"], "at": self.clock().isoformat()}
+            # Tied to this driver: a replacement driver starts with no readiness from the last one.
+            r["rider_ready"] = {"state": body["state"], "at": self.clock().isoformat(), "driver": r["driver"]}
             self._event("RIDER_READY", rid, uid)
-            return 200, {"ride_id": rid, **r["rider_ready"]}
+            return 200, {"ride_id": rid, "state": body["state"], "at": r["rider_ready"]["at"]}
         return self._once(uid, rid, "rider-ready", body, operation)
 
     def journey_summary(self, ride):
