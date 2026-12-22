@@ -4,6 +4,7 @@ No platform pricing, demand forecast, live traffic or automatic assignment.
 """
 from datetime import timedelta
 from math import ceil
+import os
 from .app import dt
 from .community_recovery import TURNAROUND_MIN, conflicts, start, travel_end, location, reposition_minutes
 from .pricing import ROUTES
@@ -75,7 +76,7 @@ def calc(*,paid,empty,wait,drive,cost_rate,payout,time_rate,out_miles,out_min,ou
     }
 
 def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rate,
-         itinerary,candidates,matrix=None):
+         itinerary,candidates,matrix=None,schedule_policy=None):
     airport=anchor["airport"]
     matrix=matrix or modeled()
     road=matrix.source=="OSRM_LOCAL_MATRIX"
@@ -204,8 +205,32 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
     else:
         recommendation=baseline;decision="LEAVE_IF_NO_MATCH"
     expires=[dt(o["expires_at"]) for o in options if "expires_at" in o]
-    return dict(policy=POLICY,synthetic=True,bookable=False,airport=airport,destination=destination,
+    result = dict(policy=POLICY,synthetic=True,bookable=False,airport=airport,destination=destination,
                 ready_at=ready.isoformat(),decision=decision,recommended=recommendation,
                 options=options,next_review_at=min([now+timedelta(minutes=10)]+expires).isoformat(),
                 routing_source=source,zone_index=zone_index(airport,destination,[o["dropoff_zone"] for o in options if "dropoff_zone" in o]),
                 notice=matrix.notice+" Planning only. Unconfirmed requests may disappear. No demand probability, actual fuel savings, fare guarantee or airport staging permission. Empty miles converted are not physical miles avoided. Recheck before accepting. The incremental payout threshold uses your own inputs only; it is not a fare floor or standalone profit guarantee.")
+
+    # Optional, additive and read-only. The HTTP caller cannot assert a work
+    # policy: it must be derived from authoritative availability and daily caps.
+    # Keep all existing recommendations, options and booking logic untouched.
+    if os.environ.get("RIDEGURU_ORTOOLS_ADVISORY") == "1":
+        from .schedule_optimizer import best_existing_option, plan_multi
+        advisory = best_existing_option(options, recommendation)
+        if advisory["status"] == "BASELINE_MATCH":
+            if schedule_policy is None:
+                advisory["multi_schedule"] = {"status": "TRUSTED_POLICY_REQUIRED"}
+            else:
+                multi = plan_multi(candidates=candidates, itinerary=itinerary, anchor=anchor,
+                                   now=now, ready=ready, deadline=deadline, destination=destination,
+                                   policy=schedule_policy, matrix=matrix, max_wait=max_wait,
+                                   cost_rate=cost_rate, time_rate=time_rate)
+                if multi["status"] == "OPTIMAL" and (
+                    len(multi["selected"]) < 2
+                    or multi["projected_value_cents"] <= recommendation["projected_value_cents"]
+                    or multi["projected_value_cents"] - baseline["projected_value_cents"] < max(1, min_value)
+                ):
+                    multi = {"status": "BASELINE_RETAINED"}
+                advisory["multi_schedule"] = multi
+        result["solver_advisory"] = advisory
+    return result
