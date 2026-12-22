@@ -969,6 +969,82 @@ def spanish(browser, log):
         log("web and phone apps in Spanish: booked, offered and accepted")
 
 
+def provider_sign_in(browser, log):
+    """Continue with Google / Apple (synthetic test providers): new account, cancel, link Apple, sign back in with Apple."""
+    with server(pilot=True) as base:
+        web = Screen(browser, base, "web-provider")
+        time.sleep(0.8)
+        check("Continue with Google" in web.text() and "Continue with Apple" in web.text(), "provider buttons shown")
+        web.page.click("[data-provider=google]")
+        time.sleep(0.6)
+        web.page.click("[data-provider-cancel]")
+        time.sleep(0.6)
+        check("cancelled" in web.toast(), "cancel signs nobody in: " + web.toast())
+        web.page.click("[data-provider=google]")
+        time.sleep(0.6)
+        web.page.click("[data-test-person=test-rider-1]")
+        for _ in range(20):          # the earlier "cancelled" toast can still be showing
+            if "Agree to the terms" in web.toast():
+                break
+            time.sleep(0.2)
+        check("Agree to the terms" in web.toast(), "new account needs the terms: " + web.toast())
+        web.page.check("#terms")
+        web.page.click("[data-provider=google]")
+        time.sleep(0.6)
+        web.page.click("[data-test-person=test-rider-1]")
+        time.sleep(1.2)
+        check("Account created. Signed in as Test Rider One." in web.toast(), "account created: " + web.toast())
+        web.tap("Account")
+        time.sleep(1.2)
+        check("Ways to sign in" in web.text(), "methods card: " + web.text()[:300])
+        check("Your only way in" in web.text(), "last method protected")
+        web.page.click("[data-method=apple] button")
+        time.sleep(0.6)
+        web.page.click("[data-test-person=test-rider-1]")
+        time.sleep(1.2)
+        check("Added." in web.toast(), "Apple linked: " + web.toast())
+        web.page.click("#who")
+        web.tap("Sign out")
+        time.sleep(0.8)
+        web.page.click("[data-provider=apple]")
+        time.sleep(0.6)
+        web.page.click("[data-test-person=test-rider-1]")
+        time.sleep(1.2)
+        check(web.toast() == "Signed in as Test Rider One.", "Apple reaches the same account: " + web.toast())
+        log("web: Google created one passenger account, Apple linked and signs in to the same account")
+
+
+def mobile_provider_sign_in(browser, log):
+    """Phone app: Continue with Apple (synthetic), name kept, link Google, sign back in with Google."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-provider")
+        phone.tab("Account")
+        phone.page.get_by_role("radio", name="Test accounts").click()
+        time.sleep(0.8)
+        phone.page.get_by_role("radio", name="I agree to the test terms").click()
+        phone.tap("Continue with Apple")
+        time.sleep(0.5)
+        phone.tap("Continue as Test Rider Two")
+        time.sleep(1.2)
+        check(phone.page.get_by_role("button", name="Sign out").count() == 1, "phone app signed in: " + phone.text()[-300:])
+        check("Test Rider Two · Rider" in phone.text(), "Apple name shown: " + phone.text()[-300:])
+        check("privaterelay" in phone.text(), "Apple relay address shown as a hint")
+        phone.tap("Add Google")
+        time.sleep(0.5)
+        phone.tap("Continue as Test Rider Two")
+        time.sleep(1.2)
+        check("Added." in phone.text(), "Google linked: " + phone.text()[-300:])
+        phone.tap("Sign out")
+        time.sleep(0.8)
+        phone.tap("Continue with Google")
+        time.sleep(0.5)
+        phone.tap("Continue as Test Rider Two")
+        time.sleep(1.2)
+        check("Test Rider Two · Rider" in phone.text(), "Google reaches the same account: " + phone.text()[-300:])
+        check(not phone.errors, phone.errors)
+        log("phone app: Apple created the account, Google linked and signs in to it")
+
+
 def phone_sign_in(browser, log):
     """Signed in with a phone code (sandbox) in both apps: new account, then signing back in to the same one."""
     with server(pilot=True) as base, mobile_app(base) as url:
@@ -2311,6 +2387,8 @@ JOURNEYS = {
     "signed_in": signed_in_requirements_and_delay,
     "pickup_note": pickup_note,
     "dropoff_change": dropoff_change,
+    "provider_sign_in": provider_sign_in,
+    "mobile_provider_sign_in": mobile_provider_sign_in,
     "mobile_booking": mobile_booking,
     "mobile_demo_ride": mobile_demo_ride,
     "mobile_demo_safety": mobile_demo_safety,
