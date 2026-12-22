@@ -66,7 +66,8 @@ class DriverBusinessTests(unittest.TestCase):
 
     def test_customers_join_by_code_and_only_customers_can_choose_the_driver(self):
         self.open_business()
-        self.assertEqual(self.refused("rider-a", "POST", "/my-drivers", {"request_id": "join-bad-01", "code": "RG-000000"}).status, 404)
+        # Returned rather than raised, so the attempt counts towards the hourly limit (#116).
+        self.assertEqual(self.m.dispatch("POST", "/my-drivers", DEMO_ACTORS["rider-a"], {"request_id": "join-bad-01", "code": "RG-000000"})[0], 404)
         self.assertEqual(self.refused("rider-b", "POST", "/itineraries", {
             "request_id": "itin-not-cust", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
             "pickup_at": (self.now + timedelta(hours=5)).isoformat(), "return_at": None, "vehicle": "SEDAN",

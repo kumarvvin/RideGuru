@@ -227,6 +227,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/business/customers/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One page of your customers, searched by rider, note or tag (read only) */
+        post: operations["postBusinessCustomersSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/business/customers/{id}/note": {
         parameters: {
             query?: never;
@@ -238,6 +255,23 @@ export interface paths {
         put?: never;
         /** Your private note and tags for a customer */
         post: operations["postBusinessCustomersByIdNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business/invite-code/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace your invite code; the old one stops working (signed-in pilot) */
+        post: operations["postBusinessInviteCodeRotate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -562,7 +596,7 @@ export interface paths {
         /** Drivers you book directly */
         get: operations["getMyDrivers"];
         put?: never;
-        /** Add a driver with their code */
+        /** Add a driver with their code; signed-in pilot needs consent: true */
         post: operations["postMyDrivers"];
         delete?: never;
         options?: never;
@@ -2570,11 +2604,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        CustomerPage: {
+            customers: components["schemas"]["Customer"][];
+            total: number;
+            matched: number;
+            next_after: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         RideProposal: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            status: "PROPOSED" | "CONFIRMED" | "DECLINED" | "WITHDRAWN" | "EXPIRED" | "UNAVAILABLE";
+            status: "PROPOSED" | "AWAITING_PAYMENT" | "CONFIRMED" | "DECLINED" | "WITHDRAWN" | "EXPIRED" | "UNAVAILABLE";
             origin_id: string;
             destination_id: string;
             origin_label: string;
@@ -3447,6 +3489,43 @@ export interface operations {
             };
         };
     };
+    postBusinessCustomersSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    query: string;
+                    after: string | null;
+                    limit: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postBusinessCustomersByIdNote: {
         parameters: {
             query?: never;
@@ -3475,6 +3554,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Customer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postBusinessInviteCodeRotate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        invite_code: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Error */
@@ -4279,6 +4398,7 @@ export interface operations {
                     /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
                     request_id: string;
                     code: string;
+                    consent?: boolean;
                 };
             };
         };
