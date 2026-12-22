@@ -1,0 +1,83 @@
+# H3 runtime dispatch continuation (#148)
+
+Synthetic local-only. The H3 adapter already merged in #152 is reused, not
+reimplemented. This continuation connects it to the existing invitation
+candidate workflow in CommunityMarket (including the authenticated pilot
+subclass). No new HTTP endpoint, setting, account, location collector, API
+response, schema, driver assignment, external resource or production feature.
+
+## Runtime contract
+
+Trusted **in-process simulator/fixture code only** can inject a bounded
+snapshot using `market._set_dispatch_proximity(observations)`. Use
+`backend.h3_candidates.Observation`, scope
+`backend.dispatch_proximity.SYNTHETIC_SCOPE`, synthetic coordinates, source
+`SIMULATOR`, aware observation time and explicit independent
+marketplace-location consent expiry. Do not construct observations from an
+active trip, from an HTTP payload, from a rider or driver's real address,
+or merely because a driver is online. Data must originate from a trusted
+isolated synthetic fixture, not from client-provided assertions of consent.
+The default is off; no simulator is automatically installed.
+
+When the actual invitation workflow runs:
+
+1. Reuse the existing H3 candidate index (4.3.1) over an ephemeral snapshot.
+   Search a 5 km radius about the existing illustrative pickup-zone centre;
+   no exact address or driver ETA is calculated.
+2. Exclude expired, unavailable, wrong-scope/source, stale, invalid, duplicate,
+   or version-revoked observations from geographic discovery. Recheck current
+   availability and its version. A change to availability invalidates the
+   observation; replace the snapshot or clear it to revoke explicitly.
+3. Evaluate the near partition first, **then all remaining drivers** using
+   existing `_available` (verification, safety hold, vehicle/luggage fit,
+   payment preference, block, schedule, business rules, etc.).
+4. Restore the original sorted order before applying business preference and
+   the existing stable invitation selection. Recheck eligibility at invitation,
+   bid and accept using existing commands. A geographic match never means a
+   driver can receive or accept a ride.
+5. Keep only private in-memory aggregate diagnostics for synthetic tests
+   (`source`, `nearby_count`, `examined`); no logs/API, raw coordinates or
+   driver IDs persisted. Storage reload/cache replacement can discard the
+   snapshot safely; no session, DB or Redis migration.
+
+**Intentional limitation:** the radius is not currently a hard dispatch
+requirement. Incomplete location-consent coverage and preferred/owned/future
+rides need the residual scan. This integration does not reduce the number of
+authoritative eligibility evaluations or change invitation priority, and is
+not a production dispatch speedup. #152's isolated 30,000-query benchmark
+measures proximity index work, not the integrated workflow. A future approved
+dispatch change can use a real consented, versioned availability index and
+measure full workload performance without sacrificing booking rights. Do not
+use trip tracking as that source, H3 as anonymization, or H3 distance as a road
+ETA.
+
+Clear the snapshot with `market._set_dispatch_proximity(None)` or restart the
+local market. Missing/invalid/expired snapshot, absent/broken dependency or
+unknown route centre fall back to ordinary full eligibility discovery.
+No change in business, fare, payment, safety, assignment, or current app
+behavior when disabled. No live location collection or deployment approved.
+
+## Verification
+
+Exact main base: `8dacd3183f7473da13616b2a0fc3387ed34da952`.
+Direct clone failed TLS certificate verification; reconstructed affected
+backend and test sources from GitHub at the exact base and earlier verified
+files, checked changed-file blob hashes. Python 3.12.16.
+
+- Install optional H3: `python -m pip install -r requirements-h3.txt`.
+- `python -m unittest discover -s tests -p test_dispatch_proximity.py -v`:
+  **14 passed** with actual H3 4.3.1; without H3, 5 passed and 9 skipped
+  (not passes). Includes actual authenticated pilot request, SQLite
+  transaction and reopen, explicit consent/version/scope, missing dependency,
+  stale/invalid replacement, ordinary/far/preferred driver coverage, cap/fair
+  order parity, eligibility revalidation on accept, no diagnostic leakage.
+- Selected existing regression suites: 165 tests passed
+  (community market, pilot, driver business, pilot business, community
+  return/recovery, rider blocks, quote parity, schedule buffers, h3 candidates,
+  account deletion); a local archive-test import initially failed because
+  the reconstruction omitted its benchmark script and API contract.
+  After fetching both exact-base files, all 3 archive tests passed.
+  Total 168 existing tests passed; no unresolved local test failure in these
+  suites. Full repository/browser/device tests not run locally.
+- Independent review, CI at actual PR head, overlapping-path reconciliation
+  and separately approved operational changes remain required.
