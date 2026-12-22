@@ -59,7 +59,7 @@ QUIET_FOR = timedelta(0)
 PER_RIDE = ("_invites", "_offers", "_action_keys", "_released", "_original_requests", "_request_keys",
             "_bid_keys", "_dispatch_state", "_journeys", "_messages", "_share_links", "_proposals",
             "_payments", "_journal", "_refund_requests", "_feedback", "_support_cases", "_flight_plans",
-            "_inbox", "_cases")
+            "_inbox", "_cases", "_pickup_notes")
 CLOSED_CASE = ("RESOLVED", "CLOSED", "APPROVED", "REJECTED", "REFUNDED", "DECLINED")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
