@@ -1,0 +1,2 @@
+# Optional solver; existing deterministic advisory works without this package.
+ortools==9.14.6206
