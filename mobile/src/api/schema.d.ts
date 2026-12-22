@@ -1613,6 +1613,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/tolls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report the tolls actually paid on this ride (during the ride); the rider approves */
+        post: operations["postRequestsByIdTolls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/tolls/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or decline the tolls your driver reported. Only approved tolls are charged */
+        post: operations["postRequestsByIdTollsAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/trip-profile": {
         parameters: {
             query?: never;
@@ -1676,6 +1710,23 @@ export interface paths {
         put?: never;
         /** Start or stop watching for a ride back */
         post: operations["postReturnWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ride-extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Waiting and toll rules: free minutes, per-minute rate, cap; tolls need the rider's approval */
+        get: operations["getRideExtras"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2740,6 +2791,40 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        RideExtras: {
+            waiting: {
+                minutes: number;
+                free_minutes: number;
+                charged_minutes: number;
+                cents_per_min: number;
+                cents: number;
+            } & {
+                [key: string]: unknown;
+            };
+            tolls: {
+                /** @enum {string} */
+                status: "PROPOSED" | "APPROVED" | "DECLINED" | "NOT_ANSWERED";
+                cents: number;
+                /** Format: date-time */
+                reported_at: string;
+                /** Format: date-time */
+                answered_at: string;
+            } & {
+                [key: string]: unknown;
+            };
+            settled: boolean;
+            amount_cents: number;
+            card_cost_cents: number;
+            total_cents: number;
+            method: string;
+            /** @enum {string} */
+            status: "NONE" | "DUE" | "PAID" | "DIRECT";
+            /** Format: date-time */
+            paid_at: string;
+            policy_version: string;
+        } & {
+            [key: string]: unknown;
+        };
         DriverBlock: {
             /** Format: uuid */
             id: string;
@@ -2883,6 +2968,7 @@ export interface components {
             trip_profile?: components["schemas"]["TripProfile"];
             pickup_note?: components["schemas"]["PickupNote"];
             dropoff_change?: components["schemas"]["DropoffChange"];
+            extras?: components["schemas"]["RideExtras"];
             journey?: {
                 /** Format: date-time */
                 picked_up_at: string;
@@ -7667,6 +7753,102 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdTolls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                    amount_cents: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        version: number;
+                        extras: components["schemas"]["RideExtras"];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdTollsAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        version: number;
+                        extras: components["schemas"]["RideExtras"];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postRequestsByIdTripProfile: {
         parameters: {
             query?: never;
@@ -7844,6 +8026,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getRideExtras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        free_wait_min: number;
+                        wait_cents_per_min: number;
+                        wait_max_charged_min: number;
+                        airport_pickup_waiting: string;
+                        toll_max_cents: number;
+                        toll_estimate: string;
+                        tolls_need_rider_approval: boolean;
+                        passed_to_driver: string;
+                        policy_version: string;
+                        synthetic: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Error */

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Rider self-serve: move the pickup time, and see an itemized receipt.
+import { extrasLines } from "./Extras";
 import React, { useState } from "react";
 import { Pressable, Share, View } from "react-native";
 import type { Ride } from "../api/client";
@@ -137,6 +138,11 @@ export function ReceiptButton({ r }: { r: R }) {
               {line("Tip, all to your driver", r.tip.amount_cents)}
               {r.tip.card_cost_cents ? line("Card cost on the tip", r.tip.card_cost_cents) : null}
               {line("Total with tip", p.total_cents + r.tip.total_cents, true)}
+            </View>
+          ) : null}
+          {extrasLines(r).length ? (
+            <View testID="receipt-extras">
+              {extrasLines(r).map(([label, cents]) => <React.Fragment key={label}>{line(label, cents)}</React.Fragment>)}
             </View>
           ) : null}
           <Muted small>The driver keeps the whole fare. RideGuru takes no commission. Test mode: no real card was charged.</Muted>

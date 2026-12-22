@@ -7865,6 +7865,216 @@
         }
       }
     },
+    "/requests/{id}/tolls": {
+      "post": {
+        "operationId": "postRequestsByIdTolls",
+        "summary": "Report the tolls actually paid on this ride (during the ride); the rider approves",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  },
+                  "amount_cents": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "amount_cents"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "extras": {
+                      "$ref": "#/components/schemas/RideExtras"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "id",
+                    "status",
+                    "version",
+                    "extras"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/tolls/answer": {
+      "post": {
+        "operationId": "postRequestsByIdTollsAnswer",
+        "summary": "Approve or decline the tolls your driver reported. Only approved tolls are charged",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  },
+                  "accept": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "accept"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    },
+                    "extras": {
+                      "$ref": "#/components/schemas/RideExtras"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "id",
+                    "status",
+                    "version",
+                    "extras"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests/{id}/trip-profile": {
       "post": {
         "operationId": "postRequestsByIdTripProfile",
@@ -8204,6 +8414,95 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ride-extras": {
+      "get": {
+        "operationId": "getRideExtras",
+        "summary": "Waiting and toll rules: free minutes, per-minute rate, cap; tolls need the rider's approval",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "free_wait_min": {
+                      "type": "integer"
+                    },
+                    "wait_cents_per_min": {
+                      "type": "integer"
+                    },
+                    "wait_max_charged_min": {
+                      "type": "integer"
+                    },
+                    "airport_pickup_waiting": {
+                      "type": "string"
+                    },
+                    "toll_max_cents": {
+                      "type": "integer"
+                    },
+                    "toll_estimate": {
+                      "type": "string"
+                    },
+                    "tolls_need_rider_approval": {
+                      "type": "boolean"
+                    },
+                    "passed_to_driver": {
+                      "type": "string"
+                    },
+                    "policy_version": {
+                      "type": "string"
+                    },
+                    "synthetic": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "free_wait_min",
+                    "wait_cents_per_min",
+                    "wait_max_charged_min",
+                    "airport_pickup_waiting",
+                    "toll_max_cents",
+                    "toll_estimate",
+                    "tolls_need_rider_approval",
+                    "passed_to_driver",
+                    "policy_version",
+                    "synthetic"
+                  ]
                 }
               }
             }
@@ -12587,6 +12886,115 @@
           "answered_at"
         ]
       },
+      "RideExtras": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer"
+              },
+              "free_minutes": {
+                "type": "integer"
+              },
+              "charged_minutes": {
+                "type": "integer"
+              },
+              "cents_per_min": {
+                "type": "integer"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "minutes",
+              "free_minutes",
+              "charged_minutes",
+              "cents_per_min",
+              "cents"
+            ]
+          },
+          "tolls": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "PROPOSED",
+                  "APPROVED",
+                  "DECLINED",
+                  "NOT_ANSWERED"
+                ]
+              },
+              "cents": {
+                "type": "integer"
+              },
+              "reported_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "answered_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "status",
+              "cents",
+              "reported_at",
+              "answered_at"
+            ]
+          },
+          "settled": {
+            "type": "boolean"
+          },
+          "amount_cents": {
+            "type": "integer"
+          },
+          "card_cost_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          },
+          "method": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "DUE",
+              "PAID",
+              "DIRECT"
+            ]
+          },
+          "paid_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "waiting",
+          "tolls",
+          "settled",
+          "amount_cents",
+          "card_cost_cents",
+          "total_cents",
+          "method",
+          "status",
+          "paid_at",
+          "policy_version"
+        ]
+      },
       "DriverBlock": {
         "type": "object",
         "properties": {
@@ -13075,6 +13483,9 @@
           },
           "dropoff_change": {
             "$ref": "#/components/schemas/DropoffChange"
+          },
+          "extras": {
+            "$ref": "#/components/schemas/RideExtras"
           },
           "journey": {
             "type": "object",

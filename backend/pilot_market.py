@@ -281,6 +281,16 @@ class PilotMarket(ProviderSignIn, PhoneSignIn, ReturnWatch, FlightContinuity, Su
                  reauthorized_at=self.clock().isoformat())
         self._event("TEST_REAUTHORIZED",r["id"],r.get("driver"))
 
+    def _collect_extras(self,r):
+        # #95: captured right after the fare, like a tip added during the ride.
+        x=r.get("extras")
+        p=self._payments.get(r["id"])
+        if not x or x.get("status")!="DUE" or not p or p["state"]!="CAPTURED":
+            return
+        finance.capture_extras(p,x,self._journal,self.clock())
+        x.update(status="PAID",paid_at=self.clock().isoformat())
+        self._event("TEST_EXTRAS_CAPTURED",r["id"],r["passenger"])
+
     def _tip_card_cost(self,cents,ride):
         # Signed-in checkout prices card processing at an illustrative 2.9% (community_market.breakdown);
         # the tip rides on the same card payment, so no second fixed fee.
@@ -317,6 +327,7 @@ class PilotMarket(ProviderSignIn, PhoneSignIn, ReturnWatch, FlightContinuity, Su
             p=self._payments[rid]
             finance.capture(p,self._requests[rid],self._journal,self.clock())
             self._settle_tip(self._requests[rid])  # a tip added during the ride is captured right after the fare
+            self._collect_extras(self._requests[rid])  # #95: waiting and approved tolls
             if self.location_buffer:self.location_buffer.clear(rid)
             self._event("TEST_CAPTURED",rid,uid)
         return result
@@ -465,7 +476,7 @@ class PilotMarket(ProviderSignIn, PhoneSignIn, ReturnWatch, FlightContinuity, Su
         return self._once(uid,rid,action,body,operation)
 
     def driver_wallet(self,uid):
-        rows=[{"ride_id":p["ride_id"],"driver_earnings_cents":p["quote"]["driver_payout_cents"],
+        rows=[{"ride_id":p["ride_id"],"driver_earnings_cents":p["quote"]["driver_payout_cents"]+p.get("extras_cents",0),
                "state":p["state"],"payout_status":p["payout_status"],
                "tip_cents":p.get("tip_cents",0),"tip_payout_status":p.get("tip_payout_status")}
               for p in [v for _,v in self._archived().entities("_payments",person=uid)]+list(self._payments.values()) if p.get("driver")==uid]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's live trip (web: liveHero, stepper, driverRow, doneCard in web/app.html):
 // "Driver arriving in N min", progress, driver and car with plate, and the trip-complete card.
+import { extrasLines, extraTotal } from "./Extras";
 import { BlockDriverButton } from "./Blocks";
 import React, { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
@@ -134,7 +135,7 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
   const [busy, setBusy] = useState(false);
   const p = r.locked_pricing;
   const tipped = r.tip?.amount_cents ?? 0;
-  const total = (p?.total_cents ?? 0) + tipped;
+  const total = (p?.total_cents ?? 0) + tipped + extraTotal(r);
   const canTip = !!p && !r.tip && !!r.completed_at && Date.now() - Date.parse(r.completed_at) < 24 * 3600000;
   const presets = p ? [...new Set([15, 20, 25].map((pc) => Math.max(100, Math.round((p.total_cents * pc) / 10000) * 100)))] : [];
   const line = (label: string, cents?: number) => cents ? (
@@ -175,6 +176,7 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
           {line("Airport fee", p.external_fee_cents)}
           {line("Card processing", p.estimated_processing_cents ?? 0)}
           {line("Tip (all to your driver)", tipped)}
+          {extrasLines(r).map(([label, cents]) => <React.Fragment key={label}>{line(label, cents)}</React.Fragment>)}
           <Row style={{ justifyContent: "space-between", borderTopWidth: 1, borderColor: C.line, paddingTop: 8 }}>
             <Text style={{ color: C.ink, fontWeight: "800" }}>Total</Text><Text style={{ color: C.ink, fontWeight: "800" }}>{money(total)}</Text>
           </Row>

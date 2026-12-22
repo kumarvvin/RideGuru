@@ -214,6 +214,7 @@ from .pickup_notes import PickupNotes  # noqa: E402
 from .dropoff_change import DropoffChange  # noqa: E402
 from .emergency import Emergency  # noqa: E402
 from .rider_blocks import RiderBlocks  # noqa: E402
+from .ride_extras import RideExtras  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
@@ -226,7 +227,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks):
+class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -1220,6 +1221,7 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
                 r.pop("schedule_status",None)
                 r.pop("schedule_conflicts",None)
                 self._settle_tip(r)
+                self._settle_extras(r)
             elif action=="delay":
                 if r["status"]!="IN_PROGRESS":
                     raise Problem(409,"Only a running ride may report an updated completion estimate")
@@ -1400,6 +1402,11 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
             m=re.fullmatch(r"/sos-alerts/([a-f0-9-]{36})/close",path)
             if m and role=="reviewer" and method=="POST":
                 return 200,self.staff_close_alert(uid,m.group(1),body)
+            if path=="/ride-extras" and method=="GET":return 200,self.ride_extra_rules()
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/tolls(/answer)?",path)
+            if m and method=="POST":
+                if role=="driver" and not m.group(2):return 200,self.report_tolls(uid,m.group(1),body)
+                if role=="passenger" and m.group(2):return 200,self.answer_tolls(uid,m.group(1),body)
             if role=="passenger":
                 if path=="/blocked-drivers" and method=="GET":return 200,self.blocked_drivers(uid)
                 m=re.fullmatch(r"/requests/([a-f0-9-]{36})/block-driver",path)

@@ -67,6 +67,22 @@ def capture_tip(payment,tip,journal,now):
     if payment.get("receipt"):
         payment["receipt"].update(tip_cents=amount,tip_card_cost_cents=cost,total_with_tip_cents=payment["receipt"]["paid_cents"]+amount+cost)
 
+def capture_extras(payment,extras,journal,now):
+    """Waiting and approved tolls (#95), right after the fare: their own balanced entry. The
+    driver gets the whole amount; the card cost on top goes to processing, as for a tip."""
+    if payment["state"]!="CAPTURED" or payment.get("extras_cents"):
+        raise Problem(409,"Extras need a captured fare and no earlier extras")
+    rid=payment["ride_id"];amount,cost=extras["amount_cents"],extras["card_cost_cents"]
+    post(journal,"extras:"+rid,"EXTRAS_CAPTURE",rid,now,[
+        ("processor_clearing",amount+cost,0),
+        ("driver_payable:"+payment["driver"],0,amount),
+        ("processing_fee_payable",0,cost),
+    ])
+    payment.update(extras_cents=amount,extras_card_cost_cents=cost,extras_captured_at=now.isoformat())
+    if payment.get("receipt"):
+        payment["receipt"].update(waiting=deepcopy(extras.get("waiting")),tolls=deepcopy(extras.get("tolls")),
+                                  extras_cents=amount,extras_card_cost_cents=cost,paid_cents=payment["receipt"]["paid_cents"]+amount+cost)
+
 def tip_payout(payment,journal,now):
     if payment.get("tip_payout_status")!="AVAILABLE":
         raise Problem(409,"No tip waiting to be paid out")
@@ -82,7 +98,7 @@ def void(payment,now):
 def payout(payment,journal,now):
     if payment["state"]!="CAPTURED" or payment["payout_status"]!="AVAILABLE":
         raise Problem(409,"Payout requires a captured, unsettled ride")
-    rid=payment["ride_id"];amount=payment["quote"]["driver_payout_cents"]
+    rid=payment["ride_id"];amount=payment["quote"]["driver_payout_cents"]+payment.get("extras_cents",0)
     if amount:
         post(journal,"payout:"+rid,"PAYOUT",rid,now,[
             ("driver_payable:"+payment["driver"],amount,0),("processor_clearing",0,amount)])
@@ -96,7 +112,12 @@ def refund(payment,journal,now):
     if not original:raise Problem(409,"Capture journal missing")
     post(journal,"refund:"+rid,"REFUND",rid,now,
          [(x["account"],x["credit_cents"],x["debit_cents"]) for x in original["lines"]])
-    payment.update(state="REFUNDED",payout_status="REVERSED",refunded_at=now.isoformat(),refunded_cents=payment["amount_cents"])
+    extras=journal.get("extras:"+rid)
+    if extras:   # #95: a full refund gives back waiting and tolls too
+        post(journal,"extras-refund:"+rid,"EXTRAS_REFUND",rid,now,
+             [(x["account"],x["credit_cents"],x["debit_cents"]) for x in extras["lines"]])
+    payment.update(state="REFUNDED",payout_status="REVERSED",refunded_at=now.isoformat(),
+                   refunded_cents=payment["amount_cents"]+payment.get("extras_cents",0)+payment.get("extras_card_cost_cents",0))
 
 def rider_view(payment):
     return {k:deepcopy(v) for k,v in payment.items() if k not in ("payer","driver")}
