@@ -78,7 +78,7 @@ def path_of(expr):
     if expr in DYNAMIC:
         return DYNAMIC[expr]
     path = re.sub(r'"\s*\+\s*[\w.]+\s*\+\s*"', "{id}", expr)
-    path = re.sub(r'"\s*\+\s*[\w.]+$', "{id}", path)
+    path = re.sub(r'"\s*\+\s*[\w.]+$', "{id}\"", path)
     if not re.fullmatch(r'"/[a-z0-9/{}-]*"', path):
         raise ValueError("can't read the path of api(" + expr + ")")
     return path.strip('"')

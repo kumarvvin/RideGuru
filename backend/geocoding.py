@@ -72,9 +72,9 @@ def _get_json(url):
         return json.loads(response.read().decode("utf-8"))
 
 
-def feature(lat, lon, *, housenumber=None, street=None, name=None, city=None, state=None, postcode=None, source):
+def feature(lat, lon, *, housenumber=None, street=None, name=None, city=None, state=None, postcode=None, source, approximate=False):
     props = {k: v for k, v in dict(housenumber=housenumber, street=street, name=name, city=city,
-                                     state=state, postcode=postcode, source=source).items() if v}
+                                     state=state, postcode=postcode, source=source, approximate=approximate).items() if v}
     return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(float(lon), 6), round(float(lat), 6)]},
             "properties": props}
 
@@ -184,6 +184,24 @@ def _has_house(features, number):
     return any((f["properties"].get("housenumber") or "").lower() == number for f in features)
 
 
+def _street_level(q, number, features):
+    """Newer streets often have no house numbers in open map data. When the rider typed a
+    number we didn't find but we did find their street, offer "<number> <street>" pinned
+    on the street and marked approximate; the driver sees the number the rider typed."""
+    words = set(re.findall(r"[a-z]+", q.lower()))
+    for f in features:
+        p = f["properties"]
+        street = p.get("street") or (p.get("name") if not p.get("housenumber") else None)
+        if p.get("housenumber") or not street:
+            continue
+        main = [w for w in re.findall(r"[a-z]+", street.lower()) if len(w) > 2]
+        if main and main[0] in words:
+            lon, lat = f["geometry"]["coordinates"]
+            return feature(lat, lon, housenumber=number.upper(), street=street, city=p.get("city"), state=p.get("state"),
+                           postcode=p.get("postcode"), source=p.get("source", "street"), approximate=True)
+    return None
+
+
 def _cached(key, compute):
     """compute() gives (value, complete). Only complete answers are kept, so a provider
     that was down for a moment isn't remembered as "nothing found" for a day."""
@@ -235,6 +253,10 @@ def search(q):
             if k not in seen:
                 seen.add(k)
                 unique.append(f)
+        if number and not _has_house(unique, number):
+            near = _street_level(q, number, unique)
+            if near:
+                unique.insert(0, near)
         return {"type": "FeatureCollection", "features": unique[:LIMIT]}, errors == 0
     return _cached(("search", q.lower(), tuple(providers())), run)
 

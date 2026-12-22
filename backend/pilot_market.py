@@ -176,6 +176,8 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
                 return 201,self.create(uid,fresh)
             command = {k:fresh[k] for k in ("vehicle","seats","bags","experience","pickup_at")}
             command.update(request_id=new_id(),return_at=None)
+            if r.get("comfort"):
+                command["comfort"] = deepcopy(r["comfort"])
             if r.get("pickup_point"):
                 command.update(origin=dict(r["pickup_point"]),destination=dict(r["dropoff_point"]))
             else:
@@ -187,8 +189,23 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     def passenger_offers(self,rid,uid):
         rows=super().passenger_offers(rid,uid)
         saved=self._accounts[uid].get("favorites",[])
-        for o in rows:o["saved_driver"]=o["driver_label"] in saved
+        ratings=self._driver_ratings()
+        for o in rows:
+            o["saved_driver"]=o["driver_label"] in saved
+            o["driver_rating"]=ratings.get(o["driver_label"])
         return rows
+
+    MIN_RATINGS_SHOWN=3  # fewer than this and one rider's score could be picked out
+
+    def _driver_ratings(self):
+        """Average rider rating per driver (in tenths), only once a driver has MIN_RATINGS_SHOWN ratings."""
+        totals={}
+        for row in self._feedback.values():
+            ride=self._requests.get(row["ride_id"])
+            if row["author_role"]!="passenger" or not ride or not ride.get("driver"):continue
+            t=totals.setdefault(ride["driver"],[0,0]);t[0]+=row["rating"];t[1]+=1
+        return {d:{"average10":(10*total+count//2)//count,"count":count}
+                for d,(total,count) in totals.items() if count>=self.MIN_RATINGS_SHOWN}
 
     def onboarding_submit(self,uid,body):
         extended=isinstance(body,dict) and "vehicle" in body
@@ -314,6 +331,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     # Book now assigns the first accepting driver without the rider's checkout step,
     # so it stays in the quick demo until payment holds exist (payments lane).
     BOOK_NOW_ALLOWED = False
+    SIMULATE_CAR = False   # real shared points only (trip_live)
     BUSINESS = False  # driver businesses are quick-demo only for now
     FLIGHT_TRACKING = False  # signed-in mode links flights through flight plans
     VERIFICATION = False  # signed-in drivers go through onboarding review until identity work lands

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
 import React, { useState } from "react";
-import { Linking, Platform, TextInput, View } from "react-native";
+import { Linking, Platform, Pressable, TextInput, View } from "react-native";
 import type { Availability, Invitation, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
 import { DATA, VEHICLE_NAMES, WHEELCHAIR_VEHICLES, clock, count, ends, miles, money, niceName, routeText, when } from "../format";
@@ -12,12 +12,13 @@ import { ReturnPanel } from "./Return";
 import { FlashDriver } from "./Flash";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
-import { EarningsRate, NetBox } from "./Economics";
+import { EarningsRate, NetBox, StatementCard } from "./Economics";
 import { SharedTripCard } from "./Sharing";
 import type { components } from "../api/schema";
 import { CollectionsCard, DriverPay, PaySettingsCard, useDirectMethods } from "./Pay";
 import { DriverTip } from "./Tip";
 import { VerificationCard, useVerification } from "./Verify";
+import { CarsCard } from "./Cars";
 import { DriverFlight, FlightLine } from "./Flight";
 import { deviceKind, navApps, navDest, navUrl, savedNav, saveNav, type NavApp } from "../navigate";
 
@@ -65,7 +66,7 @@ function AvailabilityCard() {
   if (!a) return null;
   const on = a.available && a.effective !== false;
   return (
-    <Card highlight={on}>
+    <Card style={on ? { backgroundColor: "#0f2a22", borderColor: "rgba(16,185,129,0.45)", shadowColor: C.emerald, shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 0 } } : undefined}>
       <Row style={{ justifyContent: "space-between" }}>
         <View style={{ flexShrink: 1 }}>
           <Text style={{ fontSize: 18, fontWeight: "800", color: C.ink }}>{on ? "You're available" : "You're offline"}</Text>
@@ -76,6 +77,38 @@ function AvailabilityCard() {
         }, { action: "availability" }), on ? "You're offline. No new invitations." : "You're available for the next 12 hours.")} />
       </Row>
     </Card>
+  );
+}
+
+// A bar that runs down until the invitation expires, measured from when this phone first saw it.
+const firstSeen: Record<string, number> = {};
+function ExpiryBar({ i }: { i: Invitation }) {
+  const end = Date.parse(i.expires_at), now = Date.now();
+  const first = (firstSeen[i.invitation_id] ??= now);
+  const left = Math.max(0, end - now), share = Math.min(1, left / Math.max(1, end - first));
+  return (
+    <View testID="expiry-bar" style={{ height: 4, borderRadius: 2, backgroundColor: "rgba(245,166,35,0.14)", overflow: "hidden" }}>
+      <View style={{ height: 4, width: `${(share * 100).toFixed(1)}%` as `${number}%`, backgroundColor: C.accent, borderRadius: 2 }} />
+    </View>
+  );
+}
+
+/** A big keypad for entering the rider's PIN with a thumb at the curb. */
+function PinPad({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "del"];
+  return (
+    <View accessibilityLabel="PIN keypad" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      {keys.map((k) => (
+        <Pressable key={k} testID={"pin-key-" + k} accessibilityRole="button"
+          accessibilityLabel={k === "del" ? "Delete digit" : k === "clear" ? "Clear PIN" : k}
+          onPress={() => onChange(k === "del" ? value.slice(0, -1) : k === "clear" ? "" : (value + k).slice(0, 6))}
+          style={({ pressed }) => ({ flexBasis: "30%", flexGrow: 1, minHeight: 54, borderRadius: 14, alignItems: "center", justifyContent: "center",
+            backgroundColor: pressed ? C.raised : C.surface2, borderWidth: 1, borderColor: "rgba(255,255,255,0.08)", transform: [{ scale: pressed ? 0.97 : 1 }] })}>
+          <Text style={{ color: k.length > 1 ? C.muted : C.ink, fontSize: k.length > 1 ? 18 : 22, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+            {k === "del" ? "⌫" : k === "clear" ? "C" : k}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -97,9 +130,10 @@ function InvitationCard({ i }: { i: Invitation }) {
   };
   return (
     <Card>
+      <ExpiryBar i={i} />
       <Row style={{ justifyContent: "space-between" }}>
         <H2>{routeText(i)}</H2>
-        <Text style={{ color: C.warn, fontWeight: "700" }}>Expires {clock(i.expires_at)}</Text>
+        <Text style={{ color: "#fbbf24", fontWeight: "700", fontVariant: ["tabular-nums"] }}>Expires {clock(i.expires_at)}</Text>
       </Row>
       <Muted small>Pickup {when(i.pickup_window_start)} – {clock(i.pickup_window_end)}</Muted>
       <Row>
@@ -108,7 +142,7 @@ function InvitationCard({ i }: { i: Invitation }) {
       </Row>
       <Needs r={i} />
       <FlightLine flight={i.flight} />
-      {i.collection ? <Row><Chip>{i.collection === "DIRECT" ? "💵 Rider pays you directly" : "💳 Paid in the app · 5% fee"}</Chip></Row> : null}
+      {i.collection ? <Row><Chip icon={i.collection === "DIRECT" ? "cash" : "card"}>{i.collection === "DIRECT" ? "Rider pays you directly" : "Paid in the app · 5% fee"}</Chip></Row> : null}
       {i.connection ? <Banner kind="ok">{i.connection === "RETURN" ? "Return opportunity · back to your previous pickup area" : "Pickup in your previous drop-off area"}</Banner> : null}
       {i.replacement_driver_fare_cents !== undefined ? (
         <>
@@ -128,7 +162,7 @@ function InvitationCard({ i }: { i: Invitation }) {
           {own?.status === "REJECTED" ? <Banner kind="warn">Your offer of {money(own.driver_fare_cents)} wasn't approved in review. You can send a new one.</Banner> : null}
           {i.fare_steps_cents && i.suggested_fare_cents !== undefined ? (
             <>
-              <NetBox i={i} />
+              <NetBox i={i} fare={Math.round(Number(fare) * 100) || undefined} />
               <Text style={{ fontWeight: "700", color: C.ink }}>Suggested fare {money(i.suggested_fare_cents)}. You keep all of it.</Text>
               <Row>
                 {i.fare_steps_cents.map((cents, n) => (
@@ -173,6 +207,7 @@ export function TodayScreen() {
       <H1>Today</H1>
       {verification && (verification.reminders ?? []).length ? <VerificationCard v={verification} /> : null}
       <AvailabilityCard />
+      <CarsCard />
       {conn.mode === "pilot" ? null : <PaySettingsCard />}
       {error ? <Banner kind="warn">{error}</Banner> : null}
       <H2>Ride invitations</H2>
@@ -225,10 +260,12 @@ function NextStep({ r }: { r: Ride }) {
   const due = new Date(r.pickup_at).getTime() <= Date.now();
   return (
     <View style={{ gap: 8 }}>
+      {r.rider_ready ? <Banner kind="ok">{r.rider_ready.state === "AT_CAR" ? "Your rider says they're at the car." : "Your rider is coming out."}</Banner> : null}
       <Muted>Ask the rider for the 6-digit PIN on their phone.</Muted>
       {due ? null : <Banner>You're early. You can start the trip at {clock(r.pickup_at)}.</Banner>}
       <TextInput accessibilityLabel="Rider's PIN" testID={"pin-" + r.id} value={pin} onChangeText={(t) => setPin(t.replace(/\D/g, "").slice(0, 6))}
-        keyboardType="number-pad" placeholder="••••••" placeholderTextColor={C.muted} style={[s.input, { fontSize: 24, letterSpacing: 6, textAlign: "center" }]} />
+        keyboardType="number-pad" placeholder="••••••" placeholderTextColor={C.muted} style={[s.input, { fontSize: 26, letterSpacing: 8, textAlign: "center", fontWeight: "800", borderColor: C.glowB }]} />
+      <PinPad value={pin} onChange={setPin} />
       <Button label={due ? "Start trip" : "Start trip at " + clock(r.pickup_at)} disabled={!due || pin.length !== 6}
         onPress={act(() => api.post("/requests/{id}/start", { expected_version: r.version, pin }, { id: r.id, action: "start:" + r.id }), "Trip started.")} />
     </View>
@@ -307,6 +344,7 @@ export function EarningsScreen() {
         </Card>
       ))}
       {conn.mode === "pilot" ? null : <CollectionsCard />}
+      <StatementCard />
       <EarningsRate trips={trips} />
       {trips.map((t) => (
         <Card key={t.id}>

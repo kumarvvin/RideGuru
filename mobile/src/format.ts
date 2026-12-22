@@ -131,6 +131,18 @@ export type Pricing = {
 };
 
 /** One line explaining an offer: what the driver keeps and each pass-through cost (PRICE-04). */
+/** What the driver keeps of the rider's payment, in one line (as web/app.html keepsLine). */
+export function keepsLine(p?: Pricing | null): string | null {
+  if (!p) return null;
+  if (p.collection === "DIRECT") return "Driver keeps 100% · direct pay, no app fee";
+  const fare = p.driver_fare_cents ?? 0;
+  if (p.collection === "IN_APP" && p.total_cents && fare) {
+    const kept = p.driver_payout_cents ?? fare - ((p as { app_fee_cents?: number }).app_fee_cents ?? 0);
+    return "Driver keeps " + Math.round((100 * kept) / fare) + "% of the fare · " + money(kept);
+  }
+  return "Driver keeps the whole fare · " + money(fare);
+}
+
 export function feeLine(p: Pricing) {
   const parts: string[] = [];
   if (p.operating_fee_cents) parts.push("platform " + money(p.operating_fee_cents));

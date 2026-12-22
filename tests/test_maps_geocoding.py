@@ -156,6 +156,20 @@ class PlaceSearch(GeoTestCase):
         # Photon's street-only answer is still offered after the exact match.
         self.assertIn(STREET, [f["properties"].get("street") for f in body["features"][1:]])
 
+    def test_a_house_missing_from_map_data_is_offered_on_its_street(self):
+        # Neither provider knows 67890, but the street is known: the rider can still pick their house.
+        status, body = self.search("67890 Example Pine Court, Katy")
+        self.assertEqual(status, 200)
+        first = body["features"][0]["properties"]
+        self.assertEqual((first["housenumber"], first["street"], first["approximate"]), ("67890", STREET, True))
+        self.assertEqual(body["features"][0]["geometry"]["coordinates"], [-95.8001, 29.7802])
+        # An exact match is never marked approximate.
+        self.assertNotIn("approximate", self.search()[1]["features"][0]["properties"])
+
+    def test_no_approximate_house_on_a_street_the_rider_did_not_type(self):
+        features = self.search("67890 Nowhere Road, Katy")[1]["features"]
+        self.assertFalse([f for f in features if f["properties"].get("approximate")])
+
     def test_nominatim_is_not_asked_when_it_cannot_help(self):
         # No house number typed: a search-as-you-type provider is enough.
         self.assertEqual(self.search("Katy Mills")[0], 200)

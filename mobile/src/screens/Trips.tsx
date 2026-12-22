@@ -1,32 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
 import React, { useState } from "react";
-import { View } from "react-native";
+import { TripProfileBox } from "./Travel";
+import { Pressable, View } from "react-native";
+import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
 import { useAct, useApp, useLoad } from "../app-context";
-import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, money, niceName, routeText, when } from "../format";
-import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Text } from "../ui";
+import { STOP_NAMES, VEHICLE_NAMES, clock, count, ends, feeLine, keepsLine, money, niceName, routeText, when } from "../format";
+import { Banner, Button, C, Card, Chip, Empty, H1, H2, Muted, Row, Segmented, Text } from "../ui";
 import { FlightBox, HelpButton, RateButton, type FlightPlan } from "./Help";
 import { TripTracker } from "./Tracking";
 import { ContactBox } from "./Contact";
-import { ReceiptButton, RescheduleBox, ShareTripBox } from "./SelfServe";
+import { ReceiptButton, RescheduleBox, RideAgainBox, ShareTripBox } from "./SelfServe";
 import { RiderPay, payLine } from "./Pay";
 import { RiderTip } from "./Tip";
 import { FlashChips } from "./Flash";
 import { SharingBlock } from "./Sharing";
 import { MyDriversCard, ProposalCards } from "./Business";
 import { RiderFlight } from "./Flight";
+import { comfortChips, type Comfort } from "./Comfort";
+import { CarReport } from "./Cars";
+import { DoneCard, DriverRow, LiveHero, LiveSteps, ArrivedBox, useLiveAlerts } from "./LiveTrip";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
+type Seg = "ACTIVE" | "UPCOMING" | "PAST";
+const SEGS: [Seg, string][] = [["ACTIVE", "Active"], ["UPCOMING", "Upcoming"], ["PAST", "Past"]];
+const SOON_MS = 12 * 3600000;
+const JUST_FINISHED_MS = 3 * 3600000;
 const LIVE = ["ASSIGNED", "IN_PROGRESS"];
 
-export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[] } }) {
+export function Needs({ r }: { r: { vehicle?: string; child_seats?: number; wheelchair_accessible?: boolean; stops?: { kind: string; minutes: number }[]; comfort?: Comfort | null } }) {
   return (
     <Row>
       <Chip>{VEHICLE_NAMES[r.vehicle ?? "SEDAN"] ?? r.vehicle}</Chip>
       {r.child_seats ? <Chip warn>{count(r.child_seats, "child seat")}</Chip> : null}
       {r.wheelchair_accessible ? <Chip warn>Wheelchair accessible</Chip> : null}
       {(r.stops ?? []).map((st, i) => <Chip warn key={i}>{STOP_NAMES[st.kind] ?? st.kind} stop · {st.minutes} min</Chip>)}
+      {comfortChips(r.comfort)}
     </Row>
   );
 }
@@ -70,10 +80,17 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
                 </View>
                 <Text style={{ fontWeight: "800", fontSize: 22, color: C.ink }}>{money(o.pricing.total_cents)}</Text>
               </Row>
-              {i === 0 ? <Chip>Lowest price</Chip> : null}
+              <Row>
+                {i === 0 ? <Chip ok>Lowest price</Chip> : null}
+                {conn.mode === "pilot" ? (o.driver_rating
+                  ? <Chip icon="star">{"★ " + (o.driver_rating.average10 / 10).toFixed(1) + " · " + count(o.driver_rating.count, "rating")}</Chip>
+                  : <Chip>New driver</Chip>) : null}
+                {o.saved_driver ? <Chip ok>Saved driver</Chip> : null}
+              </Row>
               <FlashChips pricing={o.pricing} />
+              <View testID="offer-keeps"><Chip ok>{keepsLine(o.pricing)}</Chip></View>
               <Muted small>{feeLine(o.pricing)}</Muted>
-              {o.pricing.collection ? <Row><Chip>{(o.pricing.collection === "DIRECT" ? "💵 " : "💳 ") + payLine(o.pricing, (o as Offer & { direct_methods?: string[] }).direct_methods)}</Chip></Row> : null}
+              {o.pricing.collection ? <Row><Chip icon={o.pricing.collection === "DIRECT" ? "cash" : "card"}>{payLine(o.pricing, o.direct_methods)}</Chip></Row> : null}
               <Button label={(conn.mode === "pilot" ? "Accept and pay " : "Accept for ") + money(o.pricing.total_cents)}
                 onPress={act(() => accept(o), "Ride confirmed with " + niceName(o.driver_label) + ".")} />
             </Card>
@@ -95,9 +112,22 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
   const shown = pins[r.id];
   if (shown && r.pin_status === "ACTIVE") {
     return (
-      <View style={{ backgroundColor: C.warnBg, borderRadius: 14, padding: 16, gap: 4 }}>
-        <Text style={{ fontWeight: "700", color: C.ink }}>Your pickup PIN</Text>
-        <Text testID="pin" accessibilityLabel={"PIN " + shown.split("").join(" ")} style={{ fontSize: 36, fontWeight: "800", letterSpacing: 6, color: C.ink }}>{shown}</Text>
+      <View style={{ backgroundColor: "rgba(245,166,35,0.08)", borderWidth: 1, borderColor: "rgba(245,166,35,0.4)", borderRadius: 18, padding: 16, gap: 6 }}>
+        <Row style={{ justifyContent: "space-between" }}>
+          <Row style={{ gap: 6 }}>
+            <Icon name="shield" size={16} color="#fcd34d" />
+            <Text style={{ fontWeight: "700", color: "#fcd34d" }}>Your pickup PIN</Text>
+          </Row>
+          {/* Shown once per window by design: no refresh. Copy where the platform allows it (web). */}
+          {globalThis.navigator?.clipboard ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Copy PIN" onPress={() => { void globalThis.navigator.clipboard.writeText(shown); }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: "rgba(245,166,35,0.4)" }}>
+              <Icon name="copy" size={16} color="#fcd34d" />
+              <Text style={{ color: "#fcd34d", fontWeight: "700", fontSize: 13 }}>Copy</Text>
+            </Pressable>
+          ) : null}
+        </Row>
+        <Text testID="pin" accessibilityLabel={"PIN " + shown.split("").join(" ")} style={{ fontSize: 38, fontWeight: "800", letterSpacing: 8, color: "#fcd34d", fontVariant: ["tabular-nums"] }}>{shown}</Text>
         <Text style={{ color: C.warn }}>Tell your driver. Valid until {r.pin_expires_at ? clock(r.pin_expires_at) : "soon"}.</Text>
       </View>
     );
@@ -117,26 +147,21 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
 }
 
 function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void; plan?: FlightPlan }) {
-  const ident = (r as Ride & { pickup_identity?: { vehicle_class: string; sample_plate: string } }).pickup_identity;
-  const title = r.status === "IN_PROGRESS" ? "On your way to " + ends(r)[1]
-    : r.driver_stage === "ARRIVED" ? niceName(r.driver) + " has arrived"
-    : r.driver_stage === "EN_ROUTE" ? niceName(r.driver) + " is on the way"
-    : "Ride confirmed";
   const pricing = r.locked_pricing;
+  useLiveAlerts(r);
   return (
     <Card highlight>
-      <H2>{title}</H2>
-      <Muted>{routeText(r)} · pickup {when(r.pickup_at)}</Muted>
-      <Row>
-        <Chip>{niceName(r.driver)}</Chip>
-        {ident ? <Chip>{VEHICLE_NAMES[ident.vehicle_class] ?? ident.vehicle_class} · plate {ident.sample_plate}</Chip> : null}
-        {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
-      </Row>
+      <LiveHero r={r} />
       <TripTracker r={r} driver={false} />
+      <Muted>{routeText(r)} · pickup {when(r.pickup_at)}{pricing?.total_cents ? " · " + money(pricing.total_cents) : ""}</Muted>
+      <LiveSteps r={r} />
+      <DriverRow r={r} />
+      <TripProfileBox r={r} />
       {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
       <Needs r={r} />
       <FlightBox r={r} plan={plan} />
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
+      <ArrivedBox r={r} />
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
       <RiderPay r={r} />
       <RiderTip r={r} />
@@ -153,26 +178,46 @@ export function TripsScreen() {
   const { data, error } = useLoad(() => api.get<Ride[]>("/requests"));
   const pilot = conn.mode === "pilot";
   const { data: plans } = useLoad(() => (pilot ? api.get<FlightPlan[]>("/flight-plans") : Promise.resolve([] as FlightPlan[])), [pilot]);
-  const { data: rated } = useLoad(() => (pilot ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])), [pilot]);
+  const { data: rated } = useLoad(() => api.get<{ ride_id: string }[]>("/feedback"), [pilot]);
+  const [seen, setSeen] = useState<string[]>([]);
   const planFor = (r: Ride) => (plans ?? []).find((p) => p.ride_id === r.id);
   const isRated = (r: Ride) => (rated ?? []).some((f) => f.ride_id === r.id);
   const [pins, setPins] = useState<Record<string, string>>({});
   const setPin = (id: string, pin: string) => setPins((p) => ({ ...p, [id]: pin }));
   const rides = data ?? [];
   const byTime = (a: Ride, b: Ride) => a.pickup_at.localeCompare(b.pickup_at);
-  const live = rides.filter((r) => LIVE.includes(r.status)).sort(byTime);
-  const open = rides.filter((r) => OPEN.includes(r.status)).sort(byTime);
-  const past = rides.filter((r) => !LIVE.includes(r.status) && !OPEN.includes(r.status)).sort((a, b) => byTime(b, a));
+  // Active: on the way, or pickup in the next 12 hours. Upcoming: later. Past: done.
+  // A ride finished in the last 3 hours stays under Active, to rate, tip or get the receipt.
+  const justFinished = (r: Ride) => {
+    const done = (r as Ride & { completed_at?: string }).completed_at;
+    return r.status === "COMPLETED" && !!done && Date.now() - Date.parse(done) < JUST_FINISHED_MS;
+  };
+  const segOf = (r: Ride): Seg => justFinished(r) ? "ACTIVE" : (!LIVE.includes(r.status) && !OPEN.includes(r.status)) ? "PAST"
+    : LIVE.includes(r.status) || Date.parse(r.pickup_at) - Date.now() < SOON_MS ? "ACTIVE" : "UPCOMING";
+  const groups: Record<Seg, Ride[]> = { ACTIVE: [], UPCOMING: [], PAST: [] };
+  for (const r of rides) groups[segOf(r)].push(r);
+  const [chosen, setChosen] = useState<Seg | null>(null);
+  const first = SEGS.find(([k]) => groups[k].length)?.[0] ?? "ACTIVE";
+  const shown: Seg = chosen && groups[chosen].length ? chosen : first;
+  const pick = (k: Seg) => (shown === k ? groups[k] : []);
+  const live = pick("ACTIVE").concat(pick("UPCOMING")).filter((r) => LIVE.includes(r.status)).sort(byTime);
+  const open = pick("ACTIVE").concat(pick("UPCOMING")).filter((r) => OPEN.includes(r.status)).sort(byTime);
+  const past = (shown === "ACTIVE" ? pick("ACTIVE").filter(justFinished) : pick("PAST")).sort((a, b) => byTime(b, a));
   return (
     <View style={{ gap: 16 }}>
       <H1>Trips</H1>
       {pilot ? null : <ProposalCards />}
       {error ? <Banner kind="warn">{error}</Banner> : null}
       {data && !rides.length ? <Empty>No trips yet. Book a ride to get offers from nearby drivers.</Empty> : null}
+      {rides.length ? <Segmented label="Trips" value={shown} onChange={setChosen}
+        options={SEGS.map(([k, name]) => [k, name + (groups[k].length ? " · " + groups[k].length : "")] as [Seg, string])} /> : null}
       {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} plan={planFor(r)} />)}
       {open.map((r) => <OffersCard key={r.id} r={r} plan={planFor(r)} />)}
-      {past.length ? <H2>Past rides</H2> : null}
-      {past.map((r) => (
+      {past.filter((r) => justFinished(r) && r.status === "COMPLETED" && !seen.includes(r.id)).map((r) => (
+        <DoneCard key={"done-" + r.id} r={r} rated={isRated(r)} onDone={() => setSeen([...seen, r.id])} />
+      ))}
+      {shown === "ACTIVE" && past.some((r) => !justFinished(r) || seen.includes(r.id) || r.status !== "COMPLETED") ? <H2>Just finished</H2> : null}
+      {past.filter((r) => !(justFinished(r) && r.status === "COMPLETED" && !seen.includes(r.id))).map((r) => (
         <Card key={r.id}>
           <Row style={{ justifyContent: "space-between" }}>
             <View style={{ flexShrink: 1 }}>
@@ -187,13 +232,15 @@ export function TripsScreen() {
           {r.status === "COMPLETED" ? <RiderTip r={r} /> : null}
           {r.status === "COMPLETED" ? (
             <Row>
-              {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}
+              {isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />}
               <HelpButton r={r} compact />
             </Row>
           ) : null}
           {r.status === "COMPLETED" ? (
             <ReceiptButton r={r} />
           ) : null}
+          {pilot && r.status === "COMPLETED" ? <RideAgainBox r={r} onBooked={() => setChosen("UPCOMING")} /> : null}
+          <CarReport r={r} />
         </Card>
       ))}
       {pilot ? null : <MyDriversCard />}

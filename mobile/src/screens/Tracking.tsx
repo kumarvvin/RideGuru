@@ -8,11 +8,12 @@ import type { Api, Ride } from "../api/client";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { ends, isAirport, shortLabel } from "../format";
-import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, routeAt, streetMapOn, type LatLon } from "../geo";
-import { Button, C, Muted, Text } from "../ui";
+import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, milesBetween, routeAt, streetMapOn, type LatLon } from "../geo";
+import { Banner, Button, C, Muted, Row, Text } from "../ui";
+import { HelpButton } from "./Help";
 
 type LocationView = components["schemas"]["LocationView"];
-type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null };
+type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null; shape?: LatLon[] | null };
 
 const H = 190;
 
@@ -26,6 +27,17 @@ function glowAt(t: number): string {
   return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
 }
 
+/** Points every `gap` pixels along a drawn polyline. */
+function dotsAlong(line: [number, number][], gap: number): [number, number][] {
+  const out: [number, number][] = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const [p, q] = [line[i - 1], line[i]];
+    const k = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / gap));
+    for (let j = 1; j <= k; j++) out.push([p[0] + ((q[0] - p[0]) * j) / k, p[1] + ((q[1] - p[1]) * j) / k]);
+  }
+  return out;
+}
+
 export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd; to: MapEnd; marks?: Marks }) {
   const [W, setW] = useState(340);
   const onLayout = (e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width) || 340);
@@ -37,7 +49,8 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
   const from = nameOf(fromEnd), to = nameOf(toEnd);
   if (!A || !B) return null;
   const pad = 30;
-  const pts = [A, B, marks.car, marks.person].filter(Boolean) as LatLon[];
+  const shape = marks.shape && marks.shape.length >= 2 ? marks.shape : null;
+  const pts = [A, B, marks.car, marks.person, ...(shape ?? [])].filter(Boolean) as LatLon[];
   let z = exact ? 15 : 13;
   let box = [0, 0, 0, 0];
   for (; z > 7; z--) {
@@ -63,7 +76,8 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
   const a = xy(A), b = xy(B);
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.15;
   const steps = Math.max(12, Math.round(length / 4));
-  const dots = Array.from({ length: steps + 1 }, (_, i) => xy(routeAt(A, B, i / steps)));
+  // The road route when the server has one, else a gentle curve between the ends.
+  const dots = shape ? dotsAlong(shape.map(xy), 4) : Array.from({ length: steps + 1 }, (_, i) => xy(routeAt(A, B, i / steps)));
   const approach: [number, number][] = [];
   if (marks.car && marks.carTo) {
     const p = xy(marks.car), q = xy(marks.carTo);
@@ -157,6 +171,39 @@ async function stopShare(api: Api, r: Ride) {
   await api.post("/requests/{id}/location-consent", { share: false }, { id: r.id });
 }
 
+// ---------- RideCheck ----------
+// Mid-trip, if the car's shared position stays put away from the drop-off, ask the rider if everything is OK.
+// Worked out on this device from points it already sees; nothing is stored or sent.
+export const RIDECHECK_MS = 4 * 60000;
+function rideCheckMs() {
+  try {
+    return Number(globalThis.localStorage?.getItem("rg.ridecheck.ms")) || RIDECHECK_MS; // the stored value is a test setting
+  } catch {
+    return RIDECHECK_MS;
+  }
+}
+const still = new Map<string, { at: LatLon; since: number; ok: boolean }>();
+function stillFor(r: Ride, peer: LatLon | null, nearEnd: boolean, limit: number) {
+  if (r.status !== "IN_PROGRESS" || !peer || nearEnd) { still.delete(r.id); return null; }
+  let t = still.get(r.id);
+  if (!t || milesBetween(t.at, peer) > 0.05) still.set(r.id, (t = { at: peer, since: Date.now(), ok: false }));
+  const ms = Date.now() - t.since;
+  return t.ok || ms < limit ? null : { minutes: Math.round(ms / 60000), dismiss: () => { t!.ok = true; } };
+}
+
+function RideCheck({ r, minutes, dismiss }: { r: Ride; minutes: number; dismiss: () => void }) {
+  const [, redraw] = useState(0);
+  return (
+    <View testID="ridecheck" accessibilityRole="alert" style={{ gap: 8 }}>
+      <Banner kind="warn">{`Your car hasn't moved for ${minutes} min. Everything OK?`}</Banner>
+      <Row>
+        <Button kind="ghost" label="I'm OK" onPress={() => { dismiss(); redraw((n) => n + 1); }} />
+        <HelpButton r={r} compact />
+      </Row>
+    </View>
+  );
+}
+
 // ---------- The map card on a live trip ----------
 
 /** Map plus live location for an assigned or in-progress trip. */
@@ -172,13 +219,27 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
   const peer = data?.peer_location && data.fresh_for_ms > 0 ? ([data.peer_location.lat, data.peer_location.lon] as LatLon) : null;
   const car = driver ? share?.pos ?? null : peer;
   const marks: Marks = { car, person: driver ? peer : null, carTo: car && r.status !== "IN_PROGRESS" && r.driver_stage !== "ARRIVED" ? A : null };
-  if (!tracking) return <TripMap from={from} to={to} />;
+  if (!tracking) {
+    // Demo server: a simulated car moves toward the pickup, then along the route.
+    const sim = conn.mode !== "pilot" && r.car_point && !extra.safety_review_required ? ([r.car_point.lat, r.car_point.lon] as LatLon) : null;
+    const goTo = sim && r.status !== "IN_PROGRESS" && r.driver_stage === "EN_ROUTE" ? A : null;
+    return (
+      <View style={{ gap: 4 }}>
+        {sim && goTo && r.car_point?.from
+          ? <TripMap from={{ lat: r.car_point.from.lat, lon: r.car_point.from.lon, label: "Driver set off" }} to={{ lat: goTo[0], lon: goTo[1], label: "Pickup" }} marks={{ car: sim, carTo: goTo }} />
+          : <TripMap from={from} to={to} marks={{ car: sim, carTo: goTo, shape: (r.route_shape as LatLon[] | undefined) ?? null }} />}
+        {sim ? <Muted small testID="car-sim">Test car on a simulated route</Muted> : null}
+      </View>
+    );
+  }
   const run = (fn: () => Promise<unknown>, done: string) => async () => {
     try { await fn(); toast(done); } catch (e) { toast((e as Error).message, true); } finally { refresh(); }
   };
   let status: string;
+  let check: ReturnType<typeof stillFor> = null;
   if (!driver && peer && A && B) {
     const est = estimateTo(peer, r.status === "IN_PROGRESS" ? B : A);
+    check = stillFor(r, peer, est.miles < 0.3, rideCheckMs());
     status = est.miles < 0.3 ? (r.status === "IN_PROGRESS" ? "Almost at " + to : "Your driver is at the pickup")
       : `About ${est.minutes} min to ${r.status === "IN_PROGRESS" ? to : "your pickup"} · ${est.miles.toFixed(1)} mi`;
     status += ` · updated ${data?.peer_age_seconds ?? 0}s ago${data?.peer_location?.source === "SIMULATOR" ? " · test route" : ""}`;
@@ -189,6 +250,7 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
   }
   return (
     <View style={{ gap: 8 }}>
+      {check ? <RideCheck r={r} minutes={check.minutes} dismiss={check.dismiss} /> : null}
       <TripMap from={from} to={to} marks={marks} />
       <Text testID="trip-eta" style={{ fontWeight: "700", color: peer ? C.ok : C.ink }}>{status}</Text>
       {error ? <Muted small>Location unavailable · {error}</Muted> : null}

@@ -18,6 +18,8 @@ from .pricing import ROUTES, VEHICLES
 from . import itineraries
 from . import fair_fares, driver_economics, rate_cards
 from .subscriptions import DriverSubscriptions
+from .driver_statement import DriverStatement
+from .trip_live import TripLive
 from .ledger import PublicLedger
 from .city_routes import ZONES, estimate
 from .community_recovery import ACTIVE, OPEN, conflicts, travel_end, start, driver_guidance, connection_label
@@ -54,6 +56,9 @@ DEMO_ACTORS = {
     "rider-b": ("rider-b", "passenger"),
     "driver-a": ("driver-a", "driver"),
     "driver-b": ("driver-b", "driver"),
+    # Larger and premium cars, so every class in "Choose a ride" has real drivers in the demo.
+    "driver-c": ("driver-c", "driver"),
+    "driver-d": ("driver-d", "driver"),
     "driver-unverified": ("driver-unverified", "driver"),
     "reviewer": ("reviewer", "reviewer"),
     # The co-op team in the admin console (backend/staff_console.py).
@@ -82,6 +87,15 @@ def synthetic_profile(now):
         },
         "cleanliness": {"checked_at": now.isoformat(), **{key: True for key in CLEAN_FLAGS}},
     }
+
+def demo_class_profile(now, vehicle, classes):
+    """A demo driver whose approved car fits other classes (synthetic fixture)."""
+    from .community_experience import CAPACITY
+    p = synthetic_profile(now)
+    cap = CAPACITY[vehicle]
+    p["vehicle"].update(passenger_seats=len(cap), bag_capacity=max(cap), approved_classes=list(classes),
+                        bags_by_occupied_seats={str(i + 1): b for i, b in enumerate(cap)})
+    return p
 
 def new_id():
     return str(uuid.uuid4())
@@ -193,6 +207,7 @@ def breakdown(fare, airport, suggested=None, collection=None):
 # Imported here: trip_contact uses fields() and new_id() defined above.
 from .trip_contact import TripContact  # noqa: E402
 from .trip_share import TripShare  # noqa: E402
+from .travel_profiles import TravelProfiles  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
@@ -201,10 +216,11 @@ from .tips import Tips  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
+from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions):
+class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -221,6 +237,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
         self._proposals={}
         self._blocks={}
         self._verifications={}
+        self._vehicles={}
+        self._travel_profiles={}
         self._staff_audit={}
         self._trip_points={}
         self._invites={}
@@ -231,6 +249,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
         self._request_keys={}
         self._bid_keys={}
         self._profiles={name:synthetic_profile(clock()) for name in ("driver-a","driver-b")}
+        self._profiles["driver-c"]=demo_class_profile(clock(),"SUV",("SUV","XL"))
+        self._profiles["driver-d"]=demo_class_profile(clock(),"PREMIUM",("PREMIUM","COMFORT"))
         self._events=[]
         self._archive=None
         self._by_driver=None
@@ -451,8 +471,13 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             result["pickup_identity"]={"driver_label":driver,"vehicle_class":ride["vehicle"],
                                        "sample_plate":"DEMO-"+driver.rsplit("-",1)[-1].upper(),
                                        "synthetic":True}
+        if ride.get("trip_profile"):
+            result["trip_profile"]=dict(ride["trip_profile"])
         if ride["status"] in ("ASSIGNED","IN_PROGRESS","COMPLETED"):
             result.update(journey.state_view(self._journeys.get(ride["id"]),self.clock()))
+            result.update(self.live_fields(ride,result))
+            if ride.get("driver"):
+                result["driver_card"]=self.driver_card(ride["driver"])
             result["safety_review_required"]=self._safety_block(ride["id"])
             if not share_readiness:
                 result.pop("passenger_stage",None);result.pop("passenger_stage_stale",None)
@@ -527,7 +552,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             raise Problem(400,"Luggage exceeds modeled occupied-seat capacity")
         return dict(vehicle=vehicle,seats=seats,bags=bags)
 
-    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None, flight=None):
+    def create(self, passenger, body, route=None, price_mode="OFFERS", pay_with=None, preferred=None, flight=None, comfort=None):
         """route (from itineraries, never from the client body): exact points and their estimate."""
         destination = None
         if isinstance(body, dict) and body.get("direction") == "CITY":
@@ -557,6 +582,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             details["pay_with"] = pay_with
         if preferred is not None:
             details["preferred_driver_id"], details["preferred_policy"] = preferred
+        if comfort:
+            details["comfort"] = dict(comfort)  # requests to the driver; never priced or used to choose drivers
         if flight is not None:
             if direction == "CITY":
                 raise Problem(400, "A flight goes with an airport ride")
@@ -626,7 +653,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             empty=driver_economics.approach(itinerary,r,start)
             if empty:
                 item["approach"]=empty
-            for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10"):
+            for key in ("destination_zone","child_seats","wheelchair_accessible","stops","stop_extra_minutes","stop_extra_miles10","comfort"):
                 if key in r:item[key]=deepcopy(r[key])
             if r["status"]=="RECOVERY_PENDING":
                 item["replacement_driver_fare_cents"]=r["locked_pricing"]["driver_fare_cents"]
@@ -865,6 +892,7 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
             return   # a read just after a full refresh that changed nothing (see SQLiteMarket)
         if self.VERIFICATION:
             self.check_all_expiry()
+        self.vehicle_upkeep()
         if self.FLIGHT_TRACKING:
             self.track_flights()
         self._expire_market()
@@ -1377,7 +1405,43 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVerification, FlightTr
                 return 200,self.payment_settings(uid,body if method=="POST" else None)
             if path=="/collections" and role=="driver" and method=="GET":
                 return 200,self.collections(uid)
+            if path=="/feedback" and method=="GET" and role in ("passenger","driver"):
+                return 200,self.demo_feedback_list(uid,role)
+            if path=="/travel-profiles" and role=="passenger" and method=="GET":
+                return 200,self.travel_profiles(uid)
+            if path=="/travel-profiles/business" and role=="passenger" and method=="POST":
+                return self.save_business_profile(uid,body)
+            if path=="/travel-profiles/business/remove" and role=="passenger" and method=="POST":
+                return self.remove_business_profile(uid,body)
+            m=re.fullmatch(r"/travel-profiles/statement/([A-Za-z0-9-]{1,40})",path)
+            if m and role=="passenger" and method=="GET":
+                return 200,self.business_statement(uid,m.group(1))
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/trip-profile",path)
+            if m and method=="POST" and role=="passenger":
+                return self.tag_ride(uid,m.group(1),body)
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/rider-ready",path)
+            if m and method=="POST" and role=="passenger":
+                return self.rider_ready(uid,m.group(1),body)
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/feedback",path)
+            if m and method=="POST" and role in ("passenger","driver"):
+                return self.demo_feedback(uid,role,m.group(1),body)
+            m=re.fullmatch(r"/driver/statement/([A-Za-z0-9-]{1,40})",path)
+            if m and role=="driver" and method=="GET":
+                return 200,self.driver_statement(uid,m.group(1))
             if role=="driver" and path=="/verification" and method=="GET":return 200,self.verification(uid)
+            if path=="/vehicle-rules" and method=="GET":return 200,self.vehicle_rules(self.clock().date())
+            if role=="driver" and path=="/vehicles" and method=="GET":
+                self._refresh()
+                return 200,self.vehicle_list(uid)
+            if role=="driver" and path=="/vehicles" and method=="POST":return self.vehicle_add(uid,body)
+            if role=="driver" and path=="/vehicles/preview" and method=="POST":return 200,self.vehicle_preview(body)
+            m=re.fullmatch(r"/vehicles/vin/([A-Za-z0-9-]{1,40})",path)
+            if m and role=="driver" and method=="GET":return 200,self.vehicle_vin(m.group(1))
+            m=re.fullmatch(r"/vehicles/([A-Za-z0-9-]{1,40})/(activate|update|retire)",path)
+            if m and role=="driver" and method=="POST":
+                return {"activate":self.vehicle_activate,"update":self.vehicle_update,"retire":self.vehicle_retire}[m.group(2)](uid,m.group(1),body)
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/car-report",path)
+            if m and role=="passenger" and method=="POST":return self.car_report(uid,m.group(1),body)
             if role=="driver" and path=="/verification/scan" and method=="POST":return 200,self.scan(uid,body)
             if role=="driver" and path=="/verification/work-status" and method=="POST":return 200,self.set_work_status(uid,body)
             if role=="driver" and path=="/verification/dispute" and method=="POST":return 200,self.dispute(uid,body)

@@ -55,6 +55,45 @@ export function RescheduleBox({ r }: { r: R }) {
   );
 }
 
+/** Signed in: book a completed trip again (same places, car and comfort) at a new time. Drivers send fresh offers. */
+export function RideAgainBox({ r, onBooked }: { r: R; onBooked?: () => void }) {
+  const { api, toast, refresh } = useApp();
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(() => {
+    const d = new Date(Date.now() + 86400000);
+    const src = new Date(r.pickup_at);
+    d.setHours(src.getHours(), src.getMinutes(), 0, 0);
+    return d;
+  });
+  const book = async () => {
+    if (at.getTime() <= Date.now()) return toast("Choose a pickup time in the future.", true);
+    try {
+      await api.post("/requests/{id}/repeat", { pickup_at: at.toISOString() }, { id: r.id, action: "repeat:" + r.id + ":" + at.toISOString() });
+      toast("Ride requested. Offers will appear in Trips.");
+      setOpen(false);
+      onBooked?.();
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      refresh();
+    }
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={tr("Ride again")}
+        onPress={() => setOpen(!open)} style={{ minHeight: 32, justifyContent: "center" }}>
+        <Text style={{ fontWeight: "700", color: C.info }}>{open ? "▾" : "▸"} Ride again</Text>
+      </Pressable>
+      {open ? (
+        <>
+          <TimePicker label="New pickup time" value={at} onChange={setAt} />
+          <Button label="Request offers for this trip" onPress={book} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 export function receiptLines(p: Pricing): [string, number][] {
   const lines: [string, number][] = [];
   if (p.suggested_fare_cents !== undefined && p.driver_raise_cents) {
@@ -82,9 +121,13 @@ export function ReceiptButton({ r }: { r: R }) {
   return (
     <>
       <Button kind="ghost" label="Receipt" onPress={() => setOpen(true)} />
-      <Sheet title="Receipt" visible={open} onClose={() => setOpen(false)}>
+      <Sheet title={r.journey ? "Invoice" : "Receipt"} visible={open} onClose={() => setOpen(false)}>
         <View testID="receipt" style={{ gap: 4 }}>
+          {r.journey ? <Text testID="invoice-number" style={{ fontWeight: "800", color: C.ink }}>{"Invoice " + r.journey.invoice_number}</Text> : null}
           <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(r)}</Text>
+          {r.journey ? <Muted small>{`Picked up ${when(r.journey.picked_up_at)} · ${r.journey.ride_minutes} min in the car`}</Muted> : null}
+          {r.trip_profile?.profile === "BUSINESS" ? <Muted small testID="receipt-business">{"Business ride · " + r.trip_profile.company +
+            (r.trip_profile.expense_code ? " · code " + r.trip_profile.expense_code : "") + (r.trip_profile.purpose ? " · " + r.trip_profile.purpose : "")}</Muted> : null}
           <Muted small>{"Pickup " + when(r.pickup_at) + (r.completed_at ? " · completed " + when(r.completed_at) : "")}</Muted>
           <Muted small>{"Driver: " + niceName(r.driver) + (r.distance_miles10 ? " · " + (r.distance_miles10 / 10).toFixed(1) + " mi" : "")}</Muted>
           {receiptLines(p).map(([label, cents]) => line(label, cents))}

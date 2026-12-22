@@ -10,6 +10,10 @@ const I18N = { es: data }, PATTERNS = { es: data.patterns.map(([re, out]) => [ne
 let LANG = "es";
 eval(src);
 const SAMPLES = [
+  ["Your car hasn't moved for 5 min. Everything OK?", "Tu auto no se ha movido en 5 min. ¿Todo bien?"],
+  ["Leave through Sample door C-1 on the arrivals level", "Sal por la puerta de ejemplo C-1 en el nivel de llegadas"],
+  ["Meet at Sample rideshare zone C · Sample door C-1 (sample)", "Punto de encuentro: zona de ejemplo C · Puerta de ejemplo C-1 (ejemplo)"],
+  ["Your driver sees these. They don't change the price.", "Tu conductor ve esto. No cambia el precio."],
   ["You tipped $12 + $0.60 card cost. Your driver gets all of it.", "Diste $12 de propina + $0.60 de costo de tarjeta. Tu conductor recibe todo."],
   ["You tipped $10. Give it to your driver with the fare.", "Diste $10 de propina. Dásela a tu conductor junto con la tarifa."],
   ["Tip from the rider: $16. Paid with the fare; all of it is yours.", "Propina del pasajero: $16. Se paga con la tarifa; es toda tuya."],
@@ -32,6 +36,14 @@ const SAMPLES = [
   ["Sedan · 4 seats", "Sedán · 4 asientos"],
   ["Book now · $91.77", "Reservar ahora · $91.77"],
   ["About 39.8 mi · 74 min · Katy → IAH", "Unas 39.8 mi · 74 min · Katy → IAH"],
+  ["$83.97 fare − $13.50 car costs for 45.0 mi at 30¢/mi (your setting in Earnings) − $4.50 in-app fee",
+   "tarifa $83.97 − $13.50 de costos del auto por 45.0 mi a 30¢/mi (tu ajuste en Ganancias) − $4.50 de cargo de la app"],
+  ["about $52.10 per hour", "unos $52.10 por hora"],
+  ["Driver keeps 95% of the fare · $52.25", "El conductor se queda con el 95% de la tarifa · $52.25"],
+  ["Driver keeps the whole fare · $55.00", "El conductor se queda con toda la tarifa · $55.00"],
+  ["★ 4.8 · 12 ratings", "★ 4.8 · 12 calificaciones"],
+  ["About 45.0 mi · 60 min drive", "Unas 45.0 mi · 60 min de manejo"],
+  ["UA 1420 · arrives 6:15 AM", "UA 1420 · llega 6:15 AM"],
 ];
 let bad = 0;
 for (const [en, es] of SAMPLES) {

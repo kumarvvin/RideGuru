@@ -14,7 +14,7 @@ type Messages = components["schemas"]["TripMessages"];
 type MaskedCall = components["schemas"]["MaskedCall"];
 
 const QUICK: Record<"rider" | "driver", string[]> = {
-  rider: ["I'm at the pickup", "I'll be there in 2 minutes", "Where are you?"],
+  rider: ["I'm at the curb", "At baggage claim", "Wearing a blue jacket", "I'll be there in 2 minutes", "Where are you?"],
   driver: ["I'm here", "Running 5 minutes late", "Stuck in traffic", "Where should we meet?"],
 };
 

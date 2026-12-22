@@ -29,6 +29,8 @@ KEY = {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,80}$",
        "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."}
 VERSION = {"type": "integer", "minimum": 0, "description": "The version you last saw. A stale version is refused (409)."}
 CENTS = {"type": "integer", "minimum": 0}
+DATE = {"type": "string", "format": "date"}
+STATEMENT_PERIODS = ("week", "month", "quarter", "year", "last-year")  # backend/driver_statement.PERIODS
 
 
 def enum(*values):
@@ -56,6 +58,14 @@ def obj(required=None, optional=None, extra=True):
     return out
 
 
+CAR_CLASS = enum("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
+CAR_BODY = enum("SEDAN", "HATCHBACK", "WAGON", "SUV", "MINIVAN", "PICKUP", "COUPE", "CONVERTIBLE", "VAN")
+CAR_COLOUR = enum("BLACK", "WHITE", "SILVER", "GRAY", "BLUE", "RED", "GREEN", "BROWN", "BEIGE", "GOLD", "OTHER")
+CAR_IN = {"vin": S, "plate": S, "plate_state": S, "county": S, "make": S, "model": S, "model_year": INT, "body": CAR_BODY,
+          "doors": INT, "passenger_seats": INT, "exterior_color": CAR_COLOUR, "interior_color": CAR_COLOUR, "interior": S,
+          "fuel": S, "title": S, "commercial_markings": BOOL, "wheelchair_ramp": BOOL}
+CAR_DOCS = {"registration_until": S, "insurance_until": S, "emissions_until": nullable(S),
+            "photos": enum("VALID_TEST_PHOTOS", "BLURRY_TEST_PHOTOS", "MISSING_TEST_PHOTOS")}
 FLIGHT_STATUS = enum("SCHEDULED", "DELAYED", "EARLY", "IN_AIR", "LANDED", "AT_GATE", "CANCELLED", "DIVERTED")
 FLIGHT_IN = obj({"airline": S, "number": S, "date": S}, {"international": BOOL}, extra=False)
 DOC_KIND = enum("DRIVERS_LICENSE", "US_PASSPORT", "US_PASSPORT_CARD", "GREEN_CARD", "EAD", "EAD_RENEWAL_RECEIPT")
@@ -115,17 +125,29 @@ COMPONENTS = {
                            "status": enum("OPEN", "TAKEN", "ENDED", "EXPIRED"), "offers_sent": INT},
                           {"paused": BOOL, "earliest_pickup_at": TIME, "taken_ride_id": UUID, "driver_fare_cents": CENTS,
                            "policy_version": S}),
+    "TripProfile": obj({"profile": enum("PERSONAL", "BUSINESS")}, {"purpose": nullable(S), "company": S, "expense_code": nullable(S),
+                        "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING")}),
+    "TravelProfiles": obj({"profiles": array(obj({"kind": enum("PERSONAL", "BUSINESS"), "label": S},
+                                                 {"company": S, "expense_code": nullable(S), "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING")})),
+                           "default": enum("PERSONAL", "BUSINESS"),
+                           "rewards": obj({"points": INT, "completed_rides": INT, "note": S}), "policy_version": S}),
+    "BusinessStatement": obj({"period": S, "from": DATE, "to": DATE, "total_cents": CENTS, "tip_cents": CENTS, "policy_version": S,
+                              "rides": array(obj({"date": DATE, "ride_id": UUID, "invoice_number": S, "from_area": S, "to_area": nullable(S),
+                                                  "total_cents": CENTS, "tip_cents": CENTS, "tax_cents": CENTS, "purpose": nullable(S),
+                                                  "company": nullable(S), "expense_code": nullable(S), "pay_with": nullable(S)}))}),
     "QuoteOption": obj({"vehicle": VEHICLE, "seats": INT, "bags": INT, "suggested_fare_cents": CENTS,
-                        "suggested_total_cents": CENTS, "max_total_cents": CENTS}, {"book_now_total_cents": CENTS}),
+                        "suggested_total_cents": CENTS, "max_total_cents": CENTS},
+                       {"book_now_total_cents": CENTS, "name": S, "drivers_available": INT, "pickup_eta_min": nullable(INT)}),
     "Quote": obj({"pickup": POINT, "dropoff": POINT, "from_area": S, "to_area": S, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
                   "distance_miles10": INT, "duration_min": INT, "book_now_available": BOOL, "options": array(ref("QuoteOption"))},
-                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE")}),
+                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE"),
+                  "route_shape": nullable(array(array(NUM))), "duration_traffic_min": INT, "traffic": enum("FREE", "LIGHT", "HEAVY")}),
     # Search results from our own server (backend/geocoding.py), in Photon's GeoJSON shape.
     "GeoResults": obj({"type": enum("FeatureCollection"), "features": array(obj(
         {"type": enum("Feature"),
          "geometry": obj({"type": enum("Point"), "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}),
          "properties": obj({"source": enum("photon", "nominatim", "tomtom", "here")},
-                           {"housenumber": S, "street": S, "name": S, "city": S, "state": S, "postcode": S})}))}),
+                           {"housenumber": S, "street": S, "name": S, "city": S, "state": S, "postcode": S, "approximate": BOOL})}))}),
     "TripLink": obj({"token": S, "path": S, "expires_at": TIME, "ends": enum("AT_DROP_OFF")}, {"policy_version": S}),
     "TripLinkStatus": obj({"active": BOOL, "expires_at": nullable(TIME)}, {"policy_version": S}),
     "TripMessage": obj({"id": S, "from": enum("RIDER", "DRIVER"), "kind": enum("TEXT", "CALL"), "text": S, "at": TIME, "mine": BOOL}),
@@ -142,7 +164,7 @@ COMPONENTS = {
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
-        {"flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+        {"comfort": ref("Comfort"), "flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
          "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
@@ -153,12 +175,19 @@ COMPONENTS = {
          "pickup_point": POINT, "dropoff_point": POINT, "price_mode": enum("BOOK_NOW"), "book_now_fare_cents": CENTS,
          "pay_with": PAY_WITH, "collection_status": enum("COLLECTED", "REQUESTED", "PAID"),
          "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
-         "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip")}),
+         "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip"),
+         "trip_profile": ref("TripProfile"), "journey": obj({"picked_up_at": TIME, "dropped_off_at": TIME, "ride_minutes": INT, "pickup_on_time": BOOL, "invoice_number": S},
+                       {"booked_minutes": nullable(INT), "distance_miles10": nullable(INT)}), "rider_ready": obj({"state": enum("COMING_OUT", "AT_CAR"), "at": TIME}), "car_point": obj({"lat": NUM, "lon": NUM, "source": enum("SIMULATED")}, {"from": obj({"lat": NUM, "lon": NUM})}), "route_shape": array(array(NUM)), "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "started_at": TIME}),
+    # The rider's view of their driver (backend/trip_live.py): synthetic garage car, trips, rating after 3 ratings.
+    "DriverCard": obj({"trips_completed": INT, "rating": nullable(NUM), "ratings_count": INT},
+                      {"vehicle": obj({"make": S, "model": S, "model_year": INT, "color": S, "plate": S, "body": S})}),
     "Tip": obj({"amount_cents": CENTS, "card_cost_cents": CENTS, "total_cents": CENTS, "method": enum("IN_APP", "DIRECT"),
                 "status": enum("PLANNED", "DUE", "PAID", "DIRECT")},
                {"added_at": TIME, "changed_at": TIME, "paid_at": TIME, "policy_version": S, "synthetic": BOOL}),
     "TipReceipt": obj({"id": UUID, "status": S, "version": INT, "tip": nullable(ref("Tip"))},
                       {"pickup_at": TIME, "recovery_status": S, "schedule_status": S, "cancellation_fee_status": S}),
+    # Requests to the driver; never priced or used to choose drivers (backend/comfort.py).
+    "Comfort": obj({}, {"quiet": BOOL, "cabin": enum("ANY", "COOL", "WARM"), "luggage_help": BOOL, "pet": BOOL, "extra_trunk": BOOL}, extra=False),
     "Invitation": obj(
         {"invitation_id": UUID, "direction": S, "zone": S, "vehicle": VEHICLE, "seats": INT, "bags": INT,
          "pickup_window_start": TIME, "pickup_window_end": TIME, "expires_at": TIME},
@@ -168,10 +197,21 @@ COMPONENTS = {
          "expected_version": INT, "replacement_driver_fare_cents": CENTS, "connection": enum("RETURN", "SAME_AREA"),
          "my_offer": obj({"offer_id": UUID, "status": S, "driver_fare_cents": CENTS, "expires_at": TIME}),
          "suggested_fare_cents": CENTS, "max_fare_cents": CENTS, "fare_steps_cents": array(CENTS),
-         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT"), "flight": ref("Flight")}),
+         "book_now_fare_cents": CENTS, "collection": enum("IN_APP", "DIRECT"), "flight": ref("Flight"), "comfort": ref("Comfort")}),
     "Offer": obj({"offer_id": UUID, "status": S, "expires_at": TIME, "driver_label": S, "pricing": ref("Pricing")},
-                 {"direct_methods": array(DIRECT_METHOD)}),
+                 {"direct_methods": array(DIRECT_METHOD), "saved_driver": BOOL,
+                  "driver_rating": nullable(obj({"average10": INT, "count": INT}))}),
     "PaymentSettings": obj({"collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "version": INT}, {"policy_version": S}),
+    # Driver earnings statement (backend/driver_statement.py): areas only, never addresses.
+    "StatementWeek": obj({"week_of": DATE, "trips": INT, "fares_cents": CENTS, "tips_cents": CENTS, "fees_cents": CENTS, "miles10": INT}),
+    "StatementRow": obj({"ride_id": UUID, "date": DATE, "completed_at": TIME, "from_area": S, "to_area": S,
+                         "collection": enum("IN_APP", "DIRECT"), "fare_cents": CENTS, "tip_cents": CENTS, "card_fee_cents": CENTS,
+                         "direct_pay_saved_cents": CENTS, "owed_to_coop_cents": CENTS, "miles10": INT, "minutes": INT}),
+    "DriverStatement": obj({"period": enum(*STATEMENT_PERIODS), "from": DATE, "to": DATE, "trips": INT, "miles10": INT, "trip_minutes": INT,
+                            "fares_cents": CENTS, "tips_cents": CENTS, "gross_cents": CENTS, "card_fees_cents": CENTS, "dues_cents": CENTS,
+                            "net_before_car_costs_cents": INT, "direct_rides": INT, "direct_pay_saved_cents": CENTS,
+                            "owed_to_coop_cents": CENTS, "weeks": array(ref("StatementWeek")), "rows": array(ref("StatementRow")),
+                            "policy_version": S, "synthetic": BOOL}),
     "Collections": obj({"direct_rides": INT, "collected_directly_cents": CENTS, "owed_to_coop_cents": CENTS,
                         "unconfirmed_direct_rides": INT, "in_app_rides": INT, "in_app_payout_cents": CENTS,
                         "app_fees_cents": CENTS, "unpaid_in_app_rides": INT, "app_fee_percent": INT},
@@ -196,17 +236,42 @@ COMPONENTS = {
     "Block": obj({"id": UUID, "start": TIME, "end": TIME, "note": S}),
     "VerificationDocument": obj({"id": UUID, "kind": DOC_KIND, "scenario": S, "checks": ANY_OBJ, "expires_on": nullable(S),
                                  "number_last4": S, "source": enum("SAMPLE"), "scanned_at": TIME}, {"approved": BOOL}),
+    "Car": obj({"vin": S, "plate": S, "plate_state": enum("TX"), "county": S, "make": S, "model": S, "model_year": INT,
+                "body": CAR_BODY, "doors": INT, "passenger_seats": INT, "exterior_color": CAR_COLOUR, "interior_color": CAR_COLOUR,
+                "interior": enum("CLOTH", "LEATHER", "VEGAN_LEATHER"), "fuel": enum("GAS", "HYBRID", "PLUG_IN_HYBRID", "EV"),
+                "title": enum("CLEAN", "SALVAGE", "REBUILT", "FLOOD"), "commercial_markings": BOOL, "wheelchair_ramp": BOOL},
+               {"vin_source": enum("NHTSA", "TEST", "SAMPLE", "DRIVER"), "trim": nullable(S)}),
+    "VinLookup": obj({"vin": S, "found": BOOL, "source": nullable(enum("NHTSA", "TEST", "SAMPLE")), "make": nullable(S), "model": nullable(S),
+                      "model_year": nullable(INT), "trim": nullable(S), "body": nullable(CAR_BODY), "doors": nullable(INT),
+                      "passenger_seats": nullable(INT), "seat_choices": array(INT), "fuel": nullable(S),
+                      "locked": array(S), "note": nullable(S)}),
+    "CarClasses": obj({"classes": array(CAR_CLASS), "tiers": array(enum("STANDARD", "BUSINESS", "EXECUTIVE")),
+                       "not_eligible": array(S), "upgrades": array(S), "bags_estimate": INT}),
+    "Vehicle": obj({"id": S, "status": enum("SUBMITTED", "APPROVED", "NEEDS_CHANGES", "NOT_ELIGIBLE", "PAUSED", "RETIRED"),
+                    "active": BOOL, "version": VERSION, "car": ref("Car"), "proposed": ref("CarClasses"),
+                    "approved_classes": array(CAR_CLASS), "class_names": array(S),
+                    "bags_by_occupied_seats": {"type": "object", "additionalProperties": INT},
+                    "documents": obj({}, {"registration_until": S, "insurance_until": S, "emissions_until": nullable(S), "photos": S}),
+                    "annual_review_until": nullable(S), "due": array(obj({"what": S, "until": S})),
+                    "holds": array(obj({"reason": S, "status": S}, {"at": S, "note": S})), "pending": nullable(obj({"kind": S})),
+                    "review": nullable(obj({}, {"by": S, "at": S, "note": S})), "paused_for": array(S)}),
+    "VehicleRules": obj({"max_age_years": INT, "oldest_model_year": INT, "min_passenger_seats": INT, "max_passenger_seats": INT,
+                         "classes": array(obj({"class": CAR_CLASS, "name": S, "oldest_model_year": INT, "min_passenger_seats": INT, "min_bags": INT})),
+                         "tiers": array(obj({"tier": S, "classes": array(CAR_CLASS)})), "emissions_counties": array(S), "upkeep": array(S)}),
     "Verification": obj({"status": enum("NOT_STARTED", "CHECKING", "NEEDS_REVIEW", "ACTIVE", "PAUSED", "NOT_APPROVED"),
                          "work_status": nullable(WORK_STATUS), "documents": {"type": "object", "additionalProperties": ref("VerificationDocument")},
                          "reasons": array(S), "reason_text": array(S), "reminders": array(S), "needs": array(S), "version": INT,
                          "notice": nullable(obj({"sent_at": TIME, "reason": S}, {"final_decision_after": TIME, "by": S})),
                          "dispute": nullable(obj({"message": S, "at": TIME})), "decided_by": nullable(S), "decided_at": nullable(TIME)},
                         {"fixture": BOOL}),
+    "ArrivalGuide": obj({"sample": BOOL, "steps": array(S), "meet_at": S, "walk_minutes": INT}, extra=False),
     "Flight": obj({"airline": S, "number": S, "date": S, "airport": S, "terminal": S, "scheduled_arrival": TIME, "estimated_arrival": TIME,
-                   "status": FLIGHT_STATUS, "walk_minutes": INT, "international": BOOL, "checked_at": TIME, "tracked": BOOL, "ready_at": TIME},
+                   "status": FLIGHT_STATUS, "walk_minutes": INT, "international": BOOL, "checked_at": TIME, "tracked": BOOL, "ready_at": TIME,
+                   "guide": ref("ArrivalGuide")},
                   {"early_ready_at": TIME, "moved_from": TIME, "clash": BOOL}),
     "FlightLookup": obj({"airline": S, "number": S, "date": S, "airport": S, "terminal": S, "scheduled_arrival": TIME, "estimated_arrival": TIME,
-                         "status": FLIGHT_STATUS, "walk_minutes": INT, "international": BOOL, "suggested_pickup_at": TIME, "provider": S}),
+                         "status": FLIGHT_STATUS, "walk_minutes": INT, "international": BOOL, "suggested_pickup_at": TIME, "provider": S,
+                         "guide": ref("ArrivalGuide")}),
     "Availability": obj({"available": BOOL, "version": INT}, {"until": nullable(TIME), "effective": BOOL}),
     "ReturnAnchor": obj({"id": UUID, "airport": S, "status": S, "destination_choices": array(S)},
                         {"origin_zone": S, "estimated_airport_arrival": TIME}),
@@ -247,7 +312,7 @@ OPS = [
           "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1}, "bags": {"type": "integer", "minimum": 0}},
          {"origin_id": S, "destination_id": S, "origin": POINT, "destination": POINT,
           "experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "pay_with": PAY_WITH,
-          "driver_id": S, "driver_policy": enum("ONLY", "FIRST"), "flight": FLIGHT_IN}, extra=False),
+          "driver_id": S, "driver_policy": enum("ONLY", "FIRST"), "flight": FLIGHT_IN, "comfort": ref("Comfort")}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),
@@ -255,8 +320,20 @@ OPS = [
      obj({"offer_id": UUID}), RIDE),
     ("POST", "/requests/{id}/checkout", R, PILOT, "Pay with the synthetic test card and accept the offer",
      obj({"request_id": KEY, "offer_id": UUID, "scenario": enum("APPROVE_TEST")}), ANY),
+    ("POST", "/requests/{id}/repeat", R, PILOT, "Ride again: the same completed trip, car and comfort at a new pickup time; drivers send fresh offers",
+     obj({"request_id": KEY, "pickup_at": S}, extra=False), RIDE),
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
+    ("GET", "/travel-profiles", R, BOTH, "Personal and Business profiles, and reward points", None, ref("TravelProfiles")),
+    ("POST", "/travel-profiles/business", R, BOTH, "Add or change the business profile",
+     obj({"request_id": KEY, "company": S, "expense_code": nullable(S), "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING"),
+          "default": enum("PERSONAL", "BUSINESS")}), ref("TravelProfiles")),
+    ("POST", "/travel-profiles/business/remove", R, BOTH, "Remove the business profile", obj({"request_id": KEY}), ref("TravelProfiles")),
+    ("GET", "/travel-profiles/statement/{id}", R, BOTH, "Business rides for a period, for an expense report", None, ref("BusinessStatement")),
+    ("POST", "/requests/{id}/trip-profile", R, BOTH, "Tag a ride Personal or Business",
+     obj({"request_id": KEY, "profile": enum("PERSONAL", "BUSINESS"), "purpose": nullable(S)}), ANY),
+    ("POST", "/requests/{id}/rider-ready", R, BOTH, "Tell your driver you're coming out, or at the car (after they arrive)",
+     obj({"request_id": KEY, "state": enum("COMING_OUT", "AT_CAR")}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
     ("POST", "/requests/{id}/tip", R, BOTH, "Tip your driver: change or remove it (0) during the ride, or add one within 24 hours after. The driver gets all of it",
      obj({"request_id": KEY, "expected_version": VERSION, "amount_cents": {"type": "integer", "minimum": 0, "maximum": 20000}}, extra=False), ref("TipReceipt")),
@@ -275,6 +352,25 @@ OPS = [
           "scenario": enum("CLEAN", "BARCODE_MISMATCH", "RECORDS_NO_MATCH", "FACE_NO_MATCH", "BACKGROUND_RECORD", "UNREADABLE"),
           "expires_on": nullable(S)}, extra=False), ref("Verification")),
     ("POST", "/verification/dispute", D, BOTH, "Answer a notice about your background check", obj({"request_id": KEY, "message": S}, extra=False), ref("Verification")),
+    # Driver cars (quick demo): add, classify, review, switch, keep registered and clean
+    ("GET", "/vehicle-rules", D, BOTH, "What a car needs: age, seats, classes, tiers, and the yearly upkeep", None, ref("VehicleRules")),
+    ("GET", "/vehicles", D, BOTH, "Your cars: status, classes, what's due, holds", None, array(ref("Vehicle"))),
+    ("GET", "/vehicles/vin/{id}", D, BOTH, "Look up a car by its VIN: make, model, year, body, doors, seats and fuel, filled in for the driver",
+     None, ref("VinLookup")),
+    ("POST", "/vehicles/preview", D, BOTH, "Check a car before adding it: VIN, classes it fits, what keeps it out",
+     obj({}, CAR_IN), ref("CarClasses")),
+    ("POST", "/vehicles", D, BOTH, "Add a car for review (test mode: SAMPLE VIN and test photos)",
+     obj({"request_id": KEY, **CAR_IN}, CAR_DOCS, extra=False), ref("Vehicle")),
+    ("POST", "/vehicles/{id}/activate", D, BOTH, "Drive this approved car from now on",
+     obj({"request_id": KEY, "expected_version": VERSION}, extra=False), ref("Vehicle")),
+    ("POST", "/vehicles/{id}/update", D, BOTH, "Send new documents, the yearly review, a clean-car fix or changed details",
+     obj({"request_id": KEY, "expected_version": VERSION, "kind": enum("DOCUMENTS", "ANNUAL_REVIEW", "HOLD_FIX", "RESUBMIT")},
+         {**CAR_DOCS, "car": obj({}, CAR_IN)}, extra=False), ref("Vehicle")),
+    ("POST", "/vehicles/{id}/retire", D, BOTH, "Remove a car you no longer drive",
+     obj({"request_id": KEY, "expected_version": VERSION}, extra=False), ref("Vehicle")),
+    ("POST", "/requests/{id}/car-report", R, BOTH, "Tell the co-op the car wasn't clean, smelled, was damaged or wasn't the listed car",
+     obj({"request_id": KEY, "issue": enum("NOT_CLEAN", "ODOR", "SMOKE", "DAMAGE", "DIFFERENT_CAR")}, extra=False),
+     obj({"recorded": BOOL, "hold": nullable(S)})),
     # Driver businesses: own customers, bookings and calendar (quick demo)
     ("GET", "/business", D, BOTH, "Your business: settings, booking rules and invite code", None, ref("Business")),
     ("POST", "/business", D, BOTH, "Turn on or change your business and booking rules",
@@ -304,6 +400,8 @@ OPS = [
     ("POST", "/payment-settings", D, BOTH, "Change how you get paid",
      obj({"request_id": KEY, "collect": PAY_WITH, "direct_methods": array(DIRECT_METHOD), "expected_version": INT}, extra=False),
      ref("PaymentSettings")),
+    ("GET", "/driver/statement/{id}", D, BOTH, "Earnings statement for week, month, quarter, year or last-year: fares, tips, fees, dues, miles, and one row per trip",
+     None, ref("DriverStatement")),
     ("GET", "/collections", D, BOTH, "Your money by payment type, and what you owe the co-op from direct-pay rides", None, ref("Collections")),
     ("POST", "/requests/{id}/collected", D, BOTH, "Record that the rider paid you directly, at pickup or drop-off",
      obj({"request_id": KEY, "method": DIRECT_METHOD, "moment": enum("PICKUP", "DROPOFF")}, extra=False), ref("Ride")),
@@ -342,8 +440,8 @@ OPS = [
           "decision": enum("KEEP_PICKUP", "APPLY_LATER_PICKUP", "UNLINK")}), ANY),
 
     # Shared: after the ride, help and safety
-    ("GET", "/feedback", RD, PILOT, "Ratings already given", None, array(ref("Feedback"))),
-    ("POST", "/requests/{id}/feedback", RD, PILOT, "Rate a completed ride",
+    ("GET", "/feedback", RD, BOTH, "Ratings already given", None, array(ref("Feedback"))),
+    ("POST", "/requests/{id}/feedback", RD, BOTH, "Rate a completed ride",
      obj({"request_id": KEY, "rating": {"type": "integer", "minimum": 1, "maximum": 5}, "tags": array(S)}), ANY),
     ("POST", "/requests/{id}/support", RD, PILOT, "Open a support case for a ride",
      obj({"request_id": KEY, "kind": S}, {"item_category": nullable(S), "share_with_counterpart": BOOL}), ANY),
@@ -431,6 +529,9 @@ CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "
            ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
 PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
+# Path ids that aren't UUIDs.
+PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS), ("GET", "/travel-profiles/statement/{id}"): enum(*STATEMENT_PERIODS)}
+
 # Query parameters (in: query) by operation.
 QUERY = {
     ("GET", "/geo/api/"): [("q", {"type": "string", "minLength": 3, "maxLength": 120})],
@@ -452,7 +553,7 @@ def build():
                         ([{"demoActor": []}, {"bearer": []}] if "demo" in modes else [{"bearer": []}]),
         }
         if "{id}" in path:
-            op["parameters"] = [{"name": "id", "in": "path", "required": True, "schema": UUID}]
+            op["parameters"] = [{"name": "id", "in": "path", "required": True, "schema": PATH_ID.get((method, path), UUID)}]
         for name, schema in QUERY.get((method, path), []):
             op.setdefault("parameters", []).append({"name": name, "in": "query", "required": True, "schema": schema})
         if body is not None:
