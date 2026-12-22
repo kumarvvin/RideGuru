@@ -45,7 +45,8 @@ def token_digest(token):
     return sha256(token.encode()).hexdigest()
 
 def account_view(account):
-    return {"id":account["id"],"username":account["username"],"role":account["role"],"synthetic":True}
+    return {"id":account["id"],"username":account["username"],"role":account["role"],
+            "display_name":account.get("display_name"),"synthetic":True}
 
 def prune_sessions(sessions,now):
     for digest in list(sessions):

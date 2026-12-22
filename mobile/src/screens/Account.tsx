@@ -11,6 +11,7 @@ import { setStreetMap, streetMapOn } from "../geo";
 import { getLang, setLang, type Lang } from "../i18n";
 import { AppCtx } from "../app-context";
 import { TravelCard } from "./Travel";
+import { ProviderButtons, SignInMethods } from "./ProviderSignIn";
 
 export function defaultBaseUrl() {
   // On the web the app is served by the RideGuru server itself; on a phone, type the computer's address.
@@ -108,13 +109,16 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
       ) : conn.session ? (
         <Card>
           <H2>Signed in</H2>
-          <Muted>{conn.session.account.username} · {conn.session.account.role === "driver" ? "Driver" : "Rider"}</Muted>
+          <Muted>{conn.session.account.display_name || conn.session.account.username} · {conn.session.account.role === "driver" ? "Driver" : "Rider"}</Muted>
           <Button kind="ghost" label="Sign out" onPress={async () => {
             try { await new Api(conn).post("/auth/logout", {}); } catch { /* signing out locally is enough */ }
             onChange({ ...conn, session: null });
           }} />
+          {conn.session.account.role === "passenger" ? <SignInMethods conn={conn} onSession={(session) => onChange({ ...conn, session })} /> : null}
         </Card>
       ) : method === "phone" && !creating ? (
+        <>
+        <ProviderButtons conn={conn} baseUrl={baseUrl} onSession={(session) => onChange({ ...conn, baseUrl, session })} />
         <Card>
           <H2>Sign in</H2>
           <Segmented label="Sign in with" value={method} onChange={setMethod} options={[["phone", "Phone code"], ["password", "Username"]]} />
@@ -143,6 +147,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
           )}
           <Button kind="ghost" label="Create a test account" onPress={() => setCreating("rider")} />
         </Card>
+        </>
       ) : (
         <Card>
           <H2>{creating ? "Create a test account" : "Sign in"}</H2>
