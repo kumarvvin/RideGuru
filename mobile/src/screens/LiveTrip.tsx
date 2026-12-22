@@ -170,7 +170,7 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
           {line("Platform fee", p.operating_fee_cents)}
           {line("Trip insurance", p.insurance_cents)}
           {line("Airport fee", p.external_fee_cents)}
-          {line("Card processing", (p.estimated_processing_cents ?? 0) + ((p as { app_fee_cents?: number }).app_fee_cents ?? 0))}
+          {line("Card processing", p.estimated_processing_cents ?? 0)}
           {line("Tip (all to your driver)", tipped)}
           <Row style={{ justifyContent: "space-between", borderTopWidth: 1, borderColor: C.line, paddingTop: 8 }}>
             <Text style={{ color: C.ink, fontWeight: "800" }}>Total</Text><Text style={{ color: C.ink, fontWeight: "800" }}>{money(total)}</Text>
