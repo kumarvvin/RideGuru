@@ -18,6 +18,7 @@ from .community_market import fields, get_enum, new_id, request_id
 from .community_recovery import reposition_minutes, travel_end, start as ride_start
 from . import fair_fares, itineraries, rate_cards
 from .city_routes import estimate
+from .community_experience import CAPACITY
 from .pricing import ROUTES
 
 HOUSTON = ZoneInfo("America/Chicago")
@@ -154,6 +155,22 @@ class DriverBusiness:
         a = ride_start(ride)
         b = a + timedelta(minutes=ride["duration_min"])
         return any(x["driver"] == driver and dt(x["start"]) < b and a < dt(x["end"]) for x in self._blocks.values())
+
+    def _owner_unavailable(self, driver, ride):
+        """Why the owner can't take this ride of their own customer's, or None when dispatch would
+        give it to them right now: the same rules and checks as dispatch (#113)."""
+        probe = {**ride, "id": ride.get("id") or "proposal-probe", "status": "REQUESTED",
+                 "preferred_driver_id": driver, "preferred_policy": "PREFERRED_ONLY"}
+        rules = self._rules(driver)
+        if self._blocked(driver, probe):
+            return "That time is blocked on your calendar"
+        if len(self._rides_on_day(driver, ride_start(probe), probe["id"])) >= rules["max_rides_per_day"]:
+            return "That day is at your daily ride limit"
+        if not self._within_hours(driver, probe):
+            return "That pickup is outside your working hours"
+        if not self._available(driver, probe):
+            return "You aren't free for that trip: another ride, travel time, your car or a review hold"
+        return None
 
     # ---------- dispatch hooks, called from CommunityMarket ----------
     def _business_ok(self, driver, ride):
@@ -294,6 +311,8 @@ class DriverBusiness:
         view["business_name"] = self._rules(p["driver"])["name"] or "Driver"
         if owner_view:
             view["rider_id"] = p["rider"]
+        if p.get("unavailable_reason"):
+            view["unavailable_reason"] = p["unavailable_reason"]
         return view
 
     def _expire_proposals(self):
@@ -325,22 +344,25 @@ class DriverBusiness:
         rules = self._rules(driver)
         if not self.clock() + timedelta(minutes=30) <= pickup <= self.clock() + timedelta(days=PROPOSAL_DAYS):
             raise Problem(400, "Pickup must be between 30 minutes and 7 days from now")
-        get_enum(body["vehicle"], ("SEDAN",), "vehicle")
-        seats, bags = integer(body["seats"], 1, 4, "seats"), integer(body["bags"], 0, 4, "bags")
+        vehicle = get_enum(body["vehicle"], tuple(CAPACITY), "vehicle")
+        seats = integer(body["seats"], 1, len(CAPACITY[vehicle]), "seats")
+        bags = integer(body["bags"], 0, CAPACITY[vehicle][seats - 1], "bags")   # fewer bags fit as seats fill up
         if trip["direction"] == "CITY":
             miles, minutes = estimate(trip["zone"], trip["destination_zone"])
         else:
             miles, minutes = ROUTES[trip["airport"]][trip["zone"]]
         probe = {**trip, "pickup_at": pickup.isoformat(), "duration_min": minutes, "distance_miles10": miles,
-                 "status": "ASSIGNED", "id": "probe", "vehicle": "SEDAN", "seats": seats, "bags": bags,
+                 "status": "ASSIGNED", "id": "probe", "vehicle": vehicle, "seats": seats, "bags": bags,
                  "rate_card_version": rate_cards.current(self.clock())["version"]}
         suggested = fair_fares.suggested_fare(probe)
         fare = suggested if body["fare_cents"] is None else integer(body["fare_cents"], 1000, fair_fares.max_fare(suggested), "fare")
-        if self._blocked(driver, probe):
-            raise Problem(409, "That time is blocked on your calendar")
+        reason = self._owner_unavailable(driver, probe)
+        if reason:
+            raise Problem(409, reason)
         p = {"id": new_id(), "driver": driver, "rider": rider, "status": "PROPOSED",
              "origin_id": body["origin_id"], "destination_id": body["destination_id"],
-             "pickup_at": pickup.isoformat(), "vehicle": "SEDAN", "seats": seats, "bags": bags,
+             "pickup_at": pickup.isoformat(), "vehicle": vehicle, "seats": seats, "bags": bags,
+             "trip": trip, "distance_miles10": miles,
              "fare_cents": fare, "suggested_cents": suggested, "duration_min": minutes, "ride_ids": [], "created_at": self.clock().isoformat(),
              "expires_at": min(self.clock() + PROPOSAL_WAIT, pickup).isoformat(), "version": 1,
              "rules_version": rules["version"]}
@@ -384,18 +406,38 @@ class DriverBusiness:
         return result
 
     def _book_proposal(self, p):
-        """The rider agrees: book it with the owner at the owner's price."""
+        """The rider agrees: book it with the owner at the owner's price. CONFIRMED only when every
+        ride is assigned to the owner; otherwise nothing stays booked and the proposal is UNAVAILABLE
+        with the reason, so the owner can send a new time (#113). Never handed to another driver."""
+        if p.get("trip"):
+            probe = {**p["trip"], "pickup_at": p["pickup_at"], "duration_min": p["duration_min"],
+                     "distance_miles10": p.get("distance_miles10"), "vehicle": p["vehicle"], "seats": p["seats"], "bags": p["bags"]}
+            reason = self._owner_unavailable(p["driver"], probe)
+            if reason:
+                p.update(status="UNAVAILABLE", unavailable_reason=reason, version=p["version"] + 1)
+                return
         command = {"request_id": "prop-" + p["id"][:30], "origin_id": p["origin_id"], "destination_id": p["destination_id"],
                    "pickup_at": p["pickup_at"], "return_at": None, "vehicle": p["vehicle"], "seats": p["seats"],
                    "bags": p["bags"], "price_mode": "BOOK_NOW", "driver_id": p["driver"], "driver_policy": "ONLY"}
         _, made = itineraries.submit(self, p["rider"], command)
-        p.update(status="CONFIRMED", ride_ids=list(made["ride_ids"]), version=p["version"] + 1)
         for rid in made["ride_ids"]:
             r = self._requests[rid]
             r["book_now_fare_cents"] = p["fare_cents"]
             invite = next((i for i in self._invites.values() if i["request"] == rid and i["driver"] == p["driver"] and i["active"]), None)
             if invite:
                 self.bid(p["driver"], invite["id"], {"request_id": "prop-bid-" + rid[:20], "driver_fare_cents": p["fare_cents"]})
+        rides = [self._requests[rid] for rid in made["ride_ids"]]
+        if all(r["status"] == "ASSIGNED" and r.get("driver") == p["driver"] for r in rides):
+            p.update(status="CONFIRMED", ride_ids=list(made["ride_ids"]), version=p["version"] + 1)
+            return
+        for r in rides:   # undo: no orphan open request, and no other driver is sent the owner's customer
+            if r["status"] != "CANCELLED":
+                r.update(status="CANCELLED", cancelled_at=self.clock().isoformat(), cancel_reason="OWNER_UNAVAILABLE",
+                         driver=None, version=r["version"] + 1)
+                self._close_market(r["id"])
+                self._event("PROPOSAL_BOOKING_UNDONE", r["id"], p["driver"])
+        p.update(status="UNAVAILABLE", unavailable_reason="You aren't free for that trip any more",
+                 ride_ids=[], version=p["version"] + 1)
 
     # ---------- calendar ----------
     def block_time(self, driver, body):
