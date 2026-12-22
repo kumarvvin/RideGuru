@@ -1358,11 +1358,19 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
                 p=own["pricing"] if own else breakdown(hypothetical,x["airport"],fair_fares.suggested_fare(x),self._collection_for(uid,x))
                 certainty="OWN_OFFER_PENDING" if own else "HYPOTHETICAL_FARE"
             payout=p["driver_payout_cents"]
+            # Do not turn a hypothetical price outside existing booking rules
+            # into a multi-ride recommendation. Preserve original preview data.
+            multi_eligible = certainty != "HYPOTHETICAL_FARE" or (
+                p["driver_fare_cents"] <= fair_fares.max_fare(fair_fares.suggested_fare(x))
+                and x.get("book_now_fare_cents") in (None,p["driver_fare_cents"]))
             seen.add(x["id"])
             candidates.append({"ride":x,"certainty":certainty,"payout":payout,"fare":p["driver_fare_cents"],"collection":p.get("collection"),
-                               "invitation_id":iid,"expires_at":inv["expires_at"].isoformat()})
+                               "invitation_id":iid,"expires_at":inv["expires_at"].isoformat(),"multi_eligible":multi_eligible})
+        from .schedule_policy import derive_schedule_policy
         return return_advisory(anchor=r,now=now,destination=destination,deadline=deadline,max_wait=max_wait,
-                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix)
+                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix,
+                               schedule_policy_factory=lambda ready: derive_schedule_policy(
+                                   self,uid,r,now=now,ready=ready,deadline=deadline))
 
     def dispatch(self,method,path,actor,body):
         # Team members go through the admin console's permission gate and audit log.
