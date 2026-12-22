@@ -616,7 +616,8 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding"), ("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/login"), ("POST", "/auth/phone/verify"), ("GET", "/auth/providers"), ("POST", "/auth/provider/synthetic"), ("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos")}
+CREATED = {("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos"), ("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange")}
+PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify"), ("GET", "/auth/providers"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/synthetic"), ("POST", "/auth/provider/exchange")}
 
 # Path ids that aren't UUIDs.
 PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS), ("GET", "/travel-profiles/statement/{id}"): enum(*STATEMENT_PERIODS)}
