@@ -1084,6 +1084,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/pickup-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Note for the driver at pickup (null clears); until the ride starts, seen only by the assigned driver */
+        post: operations["postRequestsByIdPickupNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/release": {
         parameters: {
             query?: never;
@@ -2305,6 +2322,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        PickupNote: {
+            text: string;
+            /** Format: date-time */
+            at: string;
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         Ride: {
             /** Format: uuid */
             id: string;
@@ -2384,6 +2409,7 @@ export interface components {
             paid_at?: string;
             tip?: components["schemas"]["Tip"];
             trip_profile?: components["schemas"]["TripProfile"];
+            pickup_note?: components["schemas"]["PickupNote"];
             journey?: {
                 /** Format: date-time */
                 picked_up_at: string;
@@ -4513,6 +4539,7 @@ export interface operations {
                         profile: "PERSONAL" | "BUSINESS";
                         purpose: string | null;
                     };
+                    pickup_note?: string | null;
                 };
             };
         };
@@ -5845,6 +5872,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ride"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdPickupNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_id: string;
+                    note: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        ride_id: string;
+                        pickup_note: components["schemas"]["PickupNote"] | null;
+                    } & {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Error */

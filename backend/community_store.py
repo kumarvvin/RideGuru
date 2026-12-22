@@ -33,7 +33,7 @@ SCHEMA_VERSION = 8
 DEMO_SCHEMA_VERSION = 7
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
-        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places")
+        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes")
 TUPLE_KEYS = {"_action_keys", "_request_keys", "_bid_keys"}
 
 def encode(value):

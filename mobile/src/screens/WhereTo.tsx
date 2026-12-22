@@ -9,7 +9,7 @@ import { Pressable, TextInput, View } from "react-native";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { VEHICLE_NAMES, clock, count, maxBags, miles, money, shortLabel } from "../format";
-import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, StickyBar, Text, s as ui } from "../ui";
+import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, StickyBar, Text, s as ui , Field } from "../ui";
 import { TripMap } from "./Tracking";
 import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
@@ -123,6 +123,14 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [comfort, setComfort] = useState(NO_COMFORT);
   const who = (conn.mode === "demo" ? conn.actor : conn.session?.account.username) ?? "guest";
   const places = useSavedPlaces(api, who);
+  const [note, setNote] = useState("");
+  const [notePickup, setNotePickup] = useState<string | null>(null);
+  const savedAt = (p: { lat: number; lon: number }) =>
+    [saved.home, saved.work, ...places.others].find((x) => x && x.lat === p.lat && x.lon === p.lon);
+  if (pickup && notePickup !== pickup.label) {
+    setNotePickup(pickup.label);
+    setNote(savedAt(pickup)?.note ?? "");
+  }
   const saved = places.saved;
   const [saving, setSaving] = useState<SavedKind | null>(null);
   const [editPlaces, setEditPlaces] = useState(false);
@@ -347,11 +355,18 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       pay_with: pilot ? "IN_APP" : payWith, ...(pilot ? {} : driverFields(driverPick)),
       ...(!pilot && quote?.direction === "FROM_AIRPORT" ? flightField(flight) : {}), ...comfortField(comfort),
       ...(work ? { trip_profile: { profile: "BUSINESS" as const, purpose: null } } : {}),
+      ...(note.trim() ? { pickup_note: note.trim() } : {}),
     };
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
       const booked = await api.post<{ ride_ids: string[] }>("/itineraries", { request_id: api.keyFor(action), ...command });
       api.forget(action);
+      // #91: a saved pickup place remembers the note used with it.
+      const home = savedAt(pickup!);
+      const used = note.trim() || null;
+      if (home?.id && used !== (home.note ?? null)) {
+        api.post("/saved-places/{id}/update", { request_id: "place-note-" + Date.now(), expected_version: home.version, pickup_note: used }, { id: home.id }).catch(() => {});
+      }
       if (how === "OFFERS" && share > 0 && !pilot) {
         for (const rid of booked.ride_ids) {
           await api.post("/requests/{id}/share-ride", { max_stops: share, if_no_match: fallback }, { id: rid, action: `share-ride:${rid}:${share}` });
@@ -440,6 +455,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               </View>
             </Pressable>
             <View style={{ flex: 1 }}>
+              <Field label="Note for the driver (optional)" value={note} onChangeText={setNote} maxLength={200}
+                placeholder="Gate code, which door, where to wait" testID="where-note" />
               <Button kind="accent" testID="where-book" label={how === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents!) : "Get offers"} onPress={book} />
             </View>
           </Row>

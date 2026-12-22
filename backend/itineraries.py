@@ -41,7 +41,7 @@ def corridor(origin, destination):
 def submit(market, rider, command):
     base = {"request_id","pickup_at","return_at","vehicle","seats","bags"}
     by_id, by_point = base|{"origin_id","destination_id"}, base|{"origin","destination"}
-    keys = set(command) - {"experience","price_mode","pay_with","driver_id","driver_policy","flight","comfort","trip_profile"} if isinstance(command,dict) else None
+    keys = set(command) - {"experience","price_mode","pay_with","driver_id","driver_policy","flight","comfort","trip_profile","pickup_note"} if isinstance(command,dict) else None
     if keys not in (by_id, by_point):
         raise Problem(400,"Invalid itinerary fields")
     mode = command.get("price_mode","OFFERS")
@@ -64,6 +64,8 @@ def submit(market, rider, command):
     # #112: Personal or Business is part of the booking, checked before anything is created and
     # stored on every leg in the same step, so a booking is never left half-classified.
     profile = market._booking_profile(rider, command["trip_profile"]) if "trip_profile" in command else None
+    # #91: a note for the driver goes with the first pickup; checked before anything is created.
+    note = market._place_note(command["pickup_note"]) if command.get("pickup_note") is not None else None
     flight = command.get("flight")
     if flight is not None and not getattr(market, "FLIGHT_TRACKING", False):
         raise Problem(409,"In signed-in mode, link the flight from the ride after booking")
@@ -102,7 +104,7 @@ def submit(market, rider, command):
     # dispatch() holds the market lock. SQLite also holds its writer transaction.
     staged = copy(market)
     changed = ("_requests","_original_requests","_request_keys","_dispatch_state",
-               "_invites","_events","_itineraries","_trip_points")
+               "_invites","_events","_itineraries","_trip_points","_pickup_notes")
     for name in changed:
         setattr(staged,name,copy(getattr(market,name)))
     itinerary = str(uuid4())
@@ -122,6 +124,8 @@ def submit(market, rider, command):
         rid = ride["id"]
         if profile:
             staged._requests[rid]["trip_profile"] = dict(profile)
+        if note and number == 1:
+            staged._set_note(rid, note)
         rides.append(rid)
         staged._trip_points[rid] = dict(itinerary_id=itinerary,leg=number,
                                         origin_id=start["id"],destination_id=end["id"])
@@ -137,6 +141,9 @@ def submit(market, rider, command):
 def private_view(market, ride):
     # Only for the owning rider or the currently assigned, active driver.
     result = market._request_view(ride)
+    note = market.note_view(ride) if hasattr(market, "note_view") else None
+    if note:
+        result["pickup_note"] = note
     points = market._trip_points.get(ride["id"])
     if points:
         result["trip_points"] = dict(points)
