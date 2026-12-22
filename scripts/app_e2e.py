@@ -1046,6 +1046,47 @@ def pickup_note(browser, log):
         log("note booked with the ride, seen only by the assigned driver, edited by the rider and masked")
 
 
+def dropoff_change(browser, log):
+    """#93: the rider changes the drop-off on the web and sees the new price; the driver accepts on the phone."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=45)
+        demo_post(base, "rider-a", "/saved-places", {"request_id": "drop-0000", "kind": "OTHER", "name": "Test office",
+                  "point": {"lat": 29.7604, "lon": -95.3698, "label": "Test office, Downtown"}})
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "drop-0001", "pickup_at": pickup.isoformat(), "return_at": None,
+                  "origin": {"lat": 29.7858, "lon": -95.8244, "label": "Test point, Katy"},
+                  "destination": {"lat": 29.76, "lon": -95.62, "label": "Test point, West Houston"},
+                  "vehicle": "SEDAN", "seats": 1, "bags": 0})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "drop-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+        before = demo_get(base, "rider-a", "/requests")[0]["locked_pricing"]["total_cents"]
+
+        web = Screen(browser, base, "web-rider-drop")
+        web.tab("Trips")
+        web.page.click(f'[data-change-dropoff="{ride["id"]}"]')
+        web.tap("Test office, Downtown")
+        time.sleep(1.0)
+        preview = web.page.locator(f'[data-dropoff-preview="{ride["id"]}"]')
+        check(preview.count() == 1 and "new total" in preview.inner_text(), "rider sees the new price first")
+        web.tap("Send to driver")
+        time.sleep(1.0)
+        check("Waiting for your driver to accept" in web.text(), "pending shown: " + web.text()[-300:])
+
+        phone = Phone(browser, url, "phone-driver-drop")
+        phone.be("Driver A")
+        phone.tab("Rides")
+        check("New drop-off requested: Test office, Downtown" in phone.text(), "driver asked: " + phone.text()[-300:])
+        phone.tap("Accept", exact=True)
+        after = demo_get(base, "rider-a", "/requests")[0]
+        check(after["dropoff_point"]["label"] == "Test office, Downtown" and after["locked_pricing"]["total_cents"] > before, "route and price changed")
+        web.tab("Account")
+        web.tab("Trips")
+        check("Drop-off changed to Test office, Downtown" in web.text(), "rider told")
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("rider previewed and sent a new drop-off; driver accepted on the phone; route and price changed")
+
+
 def trip_contact(browser, log):
     """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
     with server(pilot=False) as base, mobile_app(base) as url:
@@ -2269,6 +2310,7 @@ JOURNEYS = {
     "ride_back_confirmation": ride_back_confirmation,
     "signed_in": signed_in_requirements_and_delay,
     "pickup_note": pickup_note,
+    "dropoff_change": dropoff_change,
     "mobile_booking": mobile_booking,
     "mobile_demo_ride": mobile_demo_ride,
     "mobile_demo_safety": mobile_demo_safety,

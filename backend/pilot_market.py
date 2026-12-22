@@ -271,6 +271,15 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             return 200,self._request_view(self._requests[rid])
         return self._once(uid,rid,"checkout",body,operation)
 
+    def _after_reprice(self,r):
+        # #93: an accepted drop-off change moves the test authorization to the new locked total.
+        p=self._payments.get(r["id"])
+        if not p or p["state"]!="AUTHORIZED":
+            raise Problem(409,"Test authorization required")
+        p.update(quote=deepcopy(r["locked_pricing"]),amount_cents=finance.locked_total(r["locked_pricing"]),
+                 reauthorized_at=self.clock().isoformat())
+        self._event("TEST_REAUTHORIZED",r["id"],r.get("driver"))
+
     def _tip_card_cost(self,cents,ride):
         # Signed-in checkout prices card processing at an illustrative 2.9% (community_market.breakdown);
         # the tip rides on the same card payment, so no second fixed fee.

@@ -211,6 +211,7 @@ from .trip_share import TripShare  # noqa: E402
 from .travel_profiles import TravelProfiles  # noqa: E402
 from .saved_places import SavedPlaces  # noqa: E402
 from .pickup_notes import PickupNotes  # noqa: E402
+from .dropoff_change import DropoffChange  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
@@ -223,7 +224,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes):
+class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -1421,6 +1422,12 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
                 return 200,self.collections(uid)
             if path=="/feedback" and method=="GET" and role in ("passenger","driver"):
                 return 200,self.demo_feedback_list(uid,role)
+            m=re.fullmatch(r"/requests/([a-f0-9-]{36})/dropoff-change(?:/(answer|withdraw))?",path)
+            if m and method=="POST":
+                which=m.group(2)
+                if role=="passenger" and which is None:return 200,self.propose_dropoff(uid,m.group(1),body)
+                if role=="passenger" and which=="withdraw":return 200,self.withdraw_dropoff(uid,m.group(1),body)
+                if role=="driver" and which=="answer":return 200,self.answer_dropoff(uid,m.group(1),body)
             m=re.fullmatch(r"/requests/([a-f0-9-]{36})/pickup-note",path)
             if m and role=="passenger" and method=="POST":return self.pickup_note(uid,m.group(1),body)
             if path=="/saved-places" and role=="passenger":
