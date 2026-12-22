@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
+import { BlockDriverButton } from "./Blocks";
 import React, { useState } from "react";
 import { TripProfileBox } from "./Travel";
 import { DropoffChangeBox, PickupNoteBox } from "./PickupNote";
@@ -244,6 +245,7 @@ export function TripsScreen() {
           {r.status === "COMPLETED" ? (
             <ReceiptButton r={r} />
           ) : null}
+          <BlockDriverButton r={r} />
           {pilot && r.status === "COMPLETED" ? <RideAgainBox r={r} onBooked={() => setChosen("UPCOMING")} /> : null}
           <CarReport r={r} />
         </Card>

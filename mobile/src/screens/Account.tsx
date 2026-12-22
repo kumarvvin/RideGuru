@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Choose the server and who you are: demo identities or a signed-in test account.
+import { BlockedCard } from "./Blocks";
 import React, { useContext, useState } from "react";
 import { Platform, View } from "react-native";
 import { Api, DEMO_IDENTITIES, type Connection, type Mode, type Session } from "../api/client";
@@ -89,6 +90,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
       </Card>
       {signedIn ? <EmergencyCard /> : null}
+      {signedIn && !(conn.mode === "demo" ? conn.actor.startsWith("driver") : conn.session?.account.role === "driver") ? <BlockedCard /> : null}
       {signedIn ? <TravelCard /> : null}
       <Card>
         <H2>Language</H2>

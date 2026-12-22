@@ -213,6 +213,7 @@ from .saved_places import SavedPlaces  # noqa: E402
 from .pickup_notes import PickupNotes  # noqa: E402
 from .dropoff_change import DropoffChange  # noqa: E402
 from .emergency import Emergency  # noqa: E402
+from .rider_blocks import RiderBlocks  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
@@ -225,7 +226,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency):
+class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -248,6 +249,7 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
         self._pickup_notes={}
         self._emergency_contacts={}
         self._sos_alerts={}
+        self._rider_blocks={}
         self._staff_audit={}
         self._trip_points={}
         self._invites={}
@@ -364,6 +366,8 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
         return rides
 
     def _available(self, driver, ride):
+        if self._rider_blocked(ride.get("passenger"), driver):
+            return False  # #94: this rider blocked this driver; never matched again
         if not self._verified(driver):
             return False  # license and work authorization must be current
         if not self._collection_ok(driver, ride):
@@ -1396,6 +1400,12 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
             m=re.fullmatch(r"/sos-alerts/([a-f0-9-]{36})/close",path)
             if m and role=="reviewer" and method=="POST":
                 return 200,self.staff_close_alert(uid,m.group(1),body)
+            if role=="passenger":
+                if path=="/blocked-drivers" and method=="GET":return 200,self.blocked_drivers(uid)
+                m=re.fullmatch(r"/requests/([a-f0-9-]{36})/block-driver",path)
+                if m and method=="POST":return 200,self.block_driver(uid,m.group(1),body)
+                m=re.fullmatch(r"/blocked-drivers/([a-f0-9-]{36})/unblock",path)
+                if m and method=="POST":return 200,self.unblock_driver(uid,m.group(1),body)
             if role in ("passenger","driver"):
                 if path=="/emergency-contacts" and method=="GET":return 200,self.emergency_contacts(uid)
                 if path=="/emergency-contacts" and method=="POST":return 201,self.add_contact(uid,body)
@@ -1501,7 +1511,7 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
             if routed is not None:
                 return routed
             if path=="/empty-legs" and method=="GET":
-                return 200,self.empty_legs()
+                return 200,self.empty_legs(rider=uid if role=="passenger" else None)
             if path=="/empty-legs/mine" and role=="driver" and method=="GET":
                 return 200,self.my_empty_legs(uid)
             if path=="/empty-legs" and role=="driver" and method=="POST":
