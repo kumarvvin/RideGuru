@@ -11474,7 +11474,8 @@
               "CONFIRMED",
               "DECLINED",
               "WITHDRAWN",
-              "EXPIRED"
+              "EXPIRED",
+              "UNAVAILABLE"
             ]
           },
           "origin_id": {
@@ -11531,6 +11532,9 @@
             "type": "integer"
           },
           "rider_id": {
+            "type": "string"
+          },
+          "unavailable_reason": {
             "type": "string"
           }
         },

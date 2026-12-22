@@ -2574,7 +2574,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            status: "PROPOSED" | "CONFIRMED" | "DECLINED" | "WITHDRAWN" | "EXPIRED";
+            status: "PROPOSED" | "CONFIRMED" | "DECLINED" | "WITHDRAWN" | "EXPIRED" | "UNAVAILABLE";
             origin_id: string;
             destination_id: string;
             origin_label: string;
@@ -2593,6 +2593,7 @@ export interface components {
             business_name: string;
             version: number;
             rider_id?: string;
+            unavailable_reason?: string;
         } & {
             [key: string]: unknown;
         };

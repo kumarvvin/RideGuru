@@ -93,7 +93,10 @@ export function ProposalCards() {
           <Muted small>{`${when(p.pickup_at)} · driver's fare ${money(p.fare_cents)}`}</Muted>
           <Row>
             <View style={{ flex: 1 }}><Button label="Confirm" testID={"confirm-" + p.id}
-              onPress={act(() => api.post("/ride-proposals/{id}/confirm", {}, { id: p.id, action: "confirm:" + p.id }), "Confirmed. Your driver is booked.")} /></View>
+              onPress={act(async () => {
+                const done = await api.post<Proposal>("/ride-proposals/{id}/confirm", {}, { id: p.id, action: "confirm:" + p.id });
+                if (done.status !== "CONFIRMED") throw new Error(`Your driver can't take this ride: ${done.unavailable_reason ?? ""}. Nothing was booked.`);
+              }, "Confirmed. Your driver is booked.")} /></View>
             <View style={{ flex: 1 }}><Button kind="ghost" label="Decline" testID={"decline-" + p.id}
               onPress={act(() => api.post("/ride-proposals/{id}/decline", {}, { id: p.id, action: "decline:" + p.id }), "Declined.")} /></View>
           </Row>
