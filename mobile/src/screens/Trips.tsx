@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { TripProfileBox } from "./Travel";
 import { DropoffChangeBox, PickupNoteBox } from "./PickupNote";
+import { SosBanner } from "./Emergency";
 import { Pressable, View } from "react-native";
 import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
@@ -157,6 +158,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <Muted>{routeText(r)} · pickup {when(r.pickup_at)}{pricing?.total_cents ? " · " + money(pricing.total_cents) : ""}</Muted>
       <LiveSteps r={r} />
       <DriverRow r={r} />
+      <SosBanner r={r} />
       <PickupNoteBox r={r} />
       <DropoffChangeBox r={r} />
       <TripProfileBox r={r} />

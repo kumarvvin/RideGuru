@@ -212,6 +212,7 @@ from .travel_profiles import TravelProfiles  # noqa: E402
 from .saved_places import SavedPlaces  # noqa: E402
 from .pickup_notes import PickupNotes  # noqa: E402
 from .dropoff_change import DropoffChange  # noqa: E402
+from .emergency import Emergency  # noqa: E402
 from .shared_rides import SharedRides  # noqa: E402
 from .empty_legs import EmptyLegs  # noqa: E402
 from .quotes import Quotes  # noqa: E402
@@ -224,7 +225,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange):
+class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -245,6 +246,8 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
         self._travel_profiles={}
         self._saved_places={}
         self._pickup_notes={}
+        self._emergency_contacts={}
+        self._sos_alerts={}
         self._staff_audit={}
         self._trip_points={}
         self._invites={}
@@ -1388,6 +1391,21 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
                 with self._with_history(past):
                     return 200,[{k:v for k,v in self._request_view(self._requests.get(r["id"],r)).items()
                                  if k not in ("pickup_point","dropoff_point")} for r in done]
+            if path=="/sos-alerts" and role=="reviewer" and method=="GET":
+                return 200,self.staff_alerts()
+            m=re.fullmatch(r"/sos-alerts/([a-f0-9-]{36})/close",path)
+            if m and role=="reviewer" and method=="POST":
+                return 200,self.staff_close_alert(uid,m.group(1),body)
+            if role in ("passenger","driver"):
+                if path=="/emergency-contacts" and method=="GET":return 200,self.emergency_contacts(uid)
+                if path=="/emergency-contacts" and method=="POST":return 201,self.add_contact(uid,body)
+                m=re.fullmatch(r"/emergency-contacts/([a-f0-9-]{36})/delete",path)
+                if m and method=="POST":return 200,self.remove_contact(uid,m.group(1),body)
+                m=re.fullmatch(r"/requests/([a-f0-9-]{36})/sos",path)
+                if m and method=="POST":return self.raise_sos(uid,role,m.group(1),body)
+                if path=="/sos" and method=="GET":return 200,self.my_alerts(uid)
+                m=re.fullmatch(r"/sos/([a-f0-9-]{36})/safe",path)
+                if m and method=="POST":return 200,self.mark_safe(uid,m.group(1),body)
             case_match=re.fullmatch(r"/safety-cases/([a-f0-9-]{36})/decision",path)
             if case_match and role=="reviewer" and method=="POST":
                 return 200,self.case_decision(uid,case_match.group(1),body)

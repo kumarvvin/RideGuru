@@ -1808,7 +1808,21 @@
    "The drop-off can't be changed on an airport ride; contact support": "No se puede cambiar el destino de un viaje al aeropuerto; contacta a soporte",
    "The drop-off can't be changed on a shared ride": "No se puede cambiar el destino de un viaje compartido",
    "Choose a new drop-off in the city, not at an airport": "Elige un nuevo destino en la ciudad, no en un aeropuerto",
-   "That is already the drop-off": "Ese ya es el destino"
+   "That is already the drop-off": "Ese ya es el destino",
+   "Emergency contacts": "Contactos de emergencia",
+   "Send SOS to my emergency contacts": "Enviar SOS a mis contactos de emergencia",
+   "SOS is on": "SOS activado",
+   "I'm safe": "Estoy a salvo",
+   "Add contact": "Agregar contacto",
+   "Test number": "Número de prueba",
+   "Emergency contact saved.": "Contacto de emergencia guardado.",
+   "Glad you're safe. Your contacts were told (simulated).": "Qué bueno que estás a salvo. Avisamos a tus contactos (simulado).",
+   "If you press SOS on a ride, they get a link to follow it. Test version: messages are simulated and only 555-0100 to 555-0199 numbers work.": "Si presionas SOS en un viaje, reciben un enlace para seguirlo. Versión de prueba: los mensajes son simulados y solo funcionan números 555-0100 a 555-0199.",
+   "Couldn't load your contacts.": "No pudimos cargar tus contactos.",
+   "If you are in danger, call 911 now.": "Si estás en peligro, llama al 911 ahora.",
+   "You can save up to 3 emergency contacts": "Puedes guardar hasta 3 contactos de emergencia",
+   "That contact is already saved": "Ese contacto ya está guardado",
+   "This alert is already closed": "Esta alerta ya está cerrada"
   },
   "patterns": [
    [

@@ -11,6 +11,7 @@ import { setStreetMap, streetMapOn } from "../geo";
 import { getLang, setLang, type Lang } from "../i18n";
 import { AppCtx } from "../app-context";
 import { TravelCard } from "./Travel";
+import { EmergencyCard } from "./Emergency";
 import { ProviderButtons, SignInMethods } from "./ProviderSignIn";
 
 export function defaultBaseUrl() {
@@ -87,6 +88,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
         <Segmented label="Mode" value={conn.mode} onChange={setMode}
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
       </Card>
+      {signedIn ? <EmergencyCard /> : null}
       {signedIn ? <TravelCard /> : null}
       <Card>
         <H2>Language</H2>

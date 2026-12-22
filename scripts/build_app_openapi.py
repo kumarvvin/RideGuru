@@ -182,6 +182,11 @@ COMPONENTS = {
                           "destination_zone": S, "distance_miles10": INT, "duration_min": INT, "pricing": ref("Pricing"),
                           "previous_total_cents": INT, "new_total_cents": INT, "difference_cents": INT,
                           "proposed_at": TIME, "answered_at": TIME}),
+    "EmergencyContact": obj({"id": UUID, "name": S, "number_hint": S, "added_at": TIME}),
+    "SosAlert": obj({"id": UUID, "ride_id": UUID, "role": enum("RIDER", "DRIVER"), "status": enum("ACTIVE", "SAFE", "CLOSED_BY_STAFF"),
+                     "raised_at": TIME, "closed_at": TIME, "closed_by": S, "ride_status_at_alert": S, "contacts_alerted": INT,
+                     "call_911": S, "trip_link_path": S,
+                     "sent": array(obj({"to": S, "number_hint": S, "kind": enum("ALERT", "ALL_CLEAR"), "text": S, "at": TIME, "simulated": BOOL}))}),
     "PickupNote": obj({"text": S, "at": TIME, "version": INT}),
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
@@ -383,6 +388,17 @@ OPS = [
      obj({"request_id": KEY, "expected_version": INT}, extra=False), obj({"id": UUID, "status": S, "version": INT, "dropoff_change": ref("DropoffChange")})),
     ("POST", "/requests/{id}/dropoff-change/answer", D, BOTH, "Accept (route and price change) or decline (the original ride stays) the rider's new drop-off",
      obj({"request_id": KEY, "expected_version": INT, "accept": BOOL}, extra=False), obj({"id": UUID, "status": S, "version": INT, "dropoff_change": ref("DropoffChange")})),
+    ("GET", "/emergency-contacts", RD, BOTH, "Your emergency contacts (up to 3; numbers shown as a hint)", None,
+     obj({"contacts": array(ref("EmergencyContact")), "max": INT, "synthetic": BOOL})),
+    ("POST", "/emergency-contacts", RD, BOTH, "Save an emergency contact: a name and a fictional 555-0100..0199 test number",
+     obj({"request_id": KEY, "name": S, "number": S}, extra=False), ref("EmergencyContact")),
+    ("POST", "/emergency-contacts/{id}/delete", RD, BOTH, "Remove an emergency contact; they get no later alerts",
+     obj({"request_id": KEY}, extra=False), obj({"removed": UUID})),
+    ("POST", "/requests/{id}/sos", RD, BOTH, "SOS on a live ride: opens an alert and sends your contacts a trip link (simulated). Call 911 if in danger",
+     obj({"request_id": KEY}, extra=False), ref("SosAlert")),
+    ("GET", "/sos", RD, BOTH, "Your SOS alerts", None, array(ref("SosAlert"))),
+    ("POST", "/sos/{id}/safe", RD, BOTH, "I'm safe: closes the alert and tells your contacts (simulated)",
+     obj({"request_id": KEY}, extra=False), ref("SosAlert")),
     ("POST", "/requests/{id}/pickup-note", R, BOTH, "Note for the driver at pickup (null clears); until the ride starts, seen only by the assigned driver",
      obj({"request_id": S, "note": nullable(S)}, extra=False), obj({"ride_id": UUID, "pickup_note": nullable(ref("PickupNote"))})),
     ("GET", "/saved-places", R, BOTH, "Home, Work and other places saved on the account (private to the rider)", None, ref("SavedPlaces")),
@@ -600,9 +616,8 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
-PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify"),
-          ("GET", "/auth/providers"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/synthetic"), ("POST", "/auth/provider/exchange")}
+CREATED = {("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos"), ("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange")}
+PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify"), ("GET", "/auth/providers"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/synthetic"), ("POST", "/auth/provider/exchange")}
 
 # Path ids that aren't UUIDs.
 PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS), ("GET", "/travel-profiles/statement/{id}"): enum(*STATEMENT_PERIODS)}
