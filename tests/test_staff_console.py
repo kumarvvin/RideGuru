@@ -126,10 +126,10 @@ class StaffConsoleStorage(unittest.TestCase):
             path = Path(tmp) / "demo.sqlite3"
             first = SQLiteMarket(path, mode="demo")
             first.dispatch("POST", "/admin/staff/staff-ops", A("staff-admin"),
-                           {"request_id": "role-store-1", "role": "TREASURER", "reason": "Month-end help", "expected_version": 0})
+                           {"request_id": "role-store-1", "role": "MEMBERSHIP", "reason": "Driver check backlog", "expected_version": 0})
             again = SQLiteMarket(path, mode="demo")
             me = again.dispatch("GET", "/admin/me", A("staff-ops"), None)[1]
-            self.assertEqual(me["staff_role"], "TREASURER")
+            self.assertEqual(me["staff_role"], "MEMBERSHIP")
             self.assertEqual(len(again.dispatch("GET", "/admin/audit", A("staff-auditor"), None)[1]), 1)
 
     def test_signed_in_reviewers_are_leads(self):

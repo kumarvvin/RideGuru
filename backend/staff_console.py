@@ -9,6 +9,7 @@ log, and change nothing. Synthetic data only.
 """
 import re
 from copy import deepcopy
+from urllib.parse import parse_qs, urlsplit
 
 from .app import Problem
 from .community_market import fields, new_id, request_id
@@ -35,6 +36,7 @@ STAFF_ROLES = {
                 READ | {"audit.read"}),
 }
 ASSIGNABLE = tuple(r for r in STAFF_ROLES if r != "LEAD")
+ELEVATED_ROLES = ("ADMIN", "TREASURER", "AUDITOR")    # need a second admin's approval (#137)
 
 # Synthetic team for the quick demo. "reviewer" is the original all-access identity.
 DEMO_STAFF = {
@@ -62,7 +64,33 @@ GATES = (
     ("POST", rf"/requests/{UUID}/(flight|retry)", "recovery.act"),
     ("GET", r"/reviews", "offers.review"),
     ("POST", rf"/reviews/{UUID}/decision", "offers.review"),
+    # Signed-in pilot staff routes (#137): each role gets what its description promises.
+    ("GET", r"/return-impact", "ops.read"),
+    ("POST", rf"/requests/{UUID}/flight-observation", "recovery.act"),
+    ("POST", rf"/requests/{UUID}/(review-reset|review-recovery)", "recovery.act"),
+    ("POST", r"/eligibility/[a-z0-9-]{1,80}/decision", "drivers.verify"),
+    ("GET", r"/onboarding-queue", "drivers.read"),
+    ("POST", r"/onboarding/[a-z0-9-]{1,80}/decision", "drivers.verify"),
+    ("POST", rf"/safety-restrictions/{UUID}/decision", "cases.decide"),
+    ("GET", r"/support-cases", "cases.read"),
+    ("POST", rf"/support-cases/{UUID}/(decision|share|respond)", "cases.decide"),
+    ("GET", r"/finance-desk|/finance-journal", "finance.read"),
+    ("POST", rf"/finance/{UUID}/(payout|refund)", "finance.decide"),
     ("GET", r"/public/.*|/health", None),
+)
+# Console routes and the capability each needs, for the permission view (#137). "member" means
+# any active team member.
+ADMIN_ROUTES = (
+    ("GET", "/admin/me", None), ("GET", "/admin/overview", None), ("GET", "/admin/team", None),
+    ("GET", "/admin/permissions", None), ("GET", "/admin/staff", None),
+    ("GET", "/admin/rides", "rides.read"), ("GET", "/admin/people", "people.read"),
+    ("POST", "/admin/staff/{id}", "staff.manage"), ("GET", "/admin/team/candidates", "staff.manage"),
+    ("POST", "/admin/team/invites", "staff.manage"), ("POST", "/admin/team/requests/{id}/review", "staff.manage"),
+    ("POST", "/admin/team/requests/{id}/revoke", "staff.manage"), ("POST", "/admin/team/{id}/status", "staff.manage"),
+    ("GET", "/admin/team/requests", "staff.manage"), ("GET", "/admin/audit", "audit.read"),
+    ("GET", "/admin/audit-log", "audit.read"), ("POST", "/admin/cases/{kind}/{id}/assign", "cases.decide"),
+    ("GET", "/admin/verifications", "drivers.read"), ("POST", "/admin/verifications/{id}/decision", "drivers.verify"),
+    ("GET", "/admin/vehicles", "drivers.read"), ("POST", "/admin/vehicles/{id}/decision", "drivers.verify"),
 )
 AUDIT_LIMIT = 2000
 REASON_MAX = 200
@@ -96,20 +124,33 @@ class StaffConsole:
         return stored + [e for e in self._events if e.get("subject") in subjects and e["event_id"] not in seen]
 
     STAFF_DEFAULTS = DEMO_STAFF
+    DEMO_UNASSIGNED = ("staff-new",)
 
     # ---- roles and permissions ----
     def staff_role(self, uid):
         row = self._staff.get(uid)
-        if row:
+        if row and row.get("role"):
             return row["role"]
         if uid in self.STAFF_DEFAULTS:
             return self.STAFF_DEFAULTS[uid]
-        # Signed-in reviewer accounts are operations leads until an admin narrows them.
-        return "LEAD" if self._role(uid) == "reviewer" else None
+        # Signed-in pilot: the founding staff account (the first one set up on the server) is the
+        # operations lead. Any later staff account has no role until invited and accepted (#137).
+        if self._role(uid) == "reviewer" and self._founding_lead() == uid:
+            return "LEAD"
+        return None
+
+    def _founding_lead(self):
+        marked = [i for i, row in self._staff.items() if row.get("founding")]
+        if marked:
+            return marked[0]
+        staff = self._staff_accounts()
+        return staff[0] if len(staff) == 1 else None   # stores from before #137 with one staff account
 
     def staff_caps(self, uid):
         role = self.staff_role(uid)
-        return STAFF_ROLES[role][2] if role in STAFF_ROLES else frozenset()
+        if role not in STAFF_ROLES or self.staff_status(uid) != "ACTIVE":
+            return frozenset()
+        return STAFF_ROLES[role][2]
 
     def _need(self, uid, cap):
         if cap not in self.staff_caps(uid):
@@ -134,12 +175,19 @@ class StaffConsole:
 
     # ---- entry point for every staff request ----
     def staff_dispatch(self, method, path, uid, body, route):
+        if path.startswith("/team/invitations"):        # a staff account answering its invitation
+            return self._invitation_route(uid, method, path, body)
         role = self.staff_role(uid)
         if role not in STAFF_ROLES:
             raise Problem(403, "No team role yet. Ask a co-op admin.")
+        status = self.staff_status(uid)
+        if status != "ACTIVE":
+            raise Problem(403, "Your team access is " + ("suspended" if status == "SUSPENDED" else "ended") + ". Ask a co-op admin.")
         if path.startswith("/admin/"):
             self._refresh()
-            return self._admin(uid, method, path, body)
+            parts = urlsplit(path)
+            query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+            return self._admin(uid, method, parts.path, body, query)
         known, cap = gate(method, path)
         if role != "LEAD" and (not known or (cap and cap not in STAFF_ROLES[role][2])):
             raise Problem(403, "Your team role can't do this. Ask a co-op admin.")
@@ -150,7 +198,60 @@ class StaffConsole:
             self._audit(uid, label(path), target, reason=why if isinstance(why, str) else None)
         return status, result
 
-    def _admin(self, uid, method, path, body):
+    def _invitation_route(self, uid, method, path, body):
+        if self._role(uid) != "reviewer":
+            raise Problem(403, "Only staff accounts can join the team")
+        if path == "/team/invitations" and method == "GET":
+            return 200, self.my_invitations(uid)
+        m = re.fullmatch(rf"/team/invitations/({UUID})/answer", path)
+        if m and method == "POST":
+            return 200, self.answer_invitation(uid, m.group(1), body)
+        raise Problem(404, "Endpoint unavailable")
+
+    def permission_matrix(self):
+        """Every staff route, the capability it needs and which roles have it (#137)."""
+        rows = [{"method": v, "route": p, "capability": c,
+                 "roles": sorted(r for r, (_, _, caps) in STAFF_ROLES.items() if c is None or c in caps)}
+                for v, p, c in GATES]
+        rows += [{"method": v, "route": p, "capability": c,
+                  "roles": sorted(r for r, (_, _, caps) in STAFF_ROLES.items() if c is None or c in caps)}
+                 for v, p, c in ADMIN_ROUTES]
+        return {"roles": [{"role": r, "title": t, "about": a, "capabilities": sorted(c), "elevated": r in ELEVATED_ROLES}
+                          for r, (t, a, c) in STAFF_ROLES.items()], "routes": rows,
+                "rule": "Anything not listed is refused for every role but the operations lead."}
+
+    def _admin(self, uid, method, path, body, query=None):
+        query = query or {}
+        if path == "/admin/team" and method == "GET":
+            return 200, self.team_roster(query)
+        if path == "/admin/permissions" and method == "GET":
+            return 200, self.permission_matrix()
+        if path == "/admin/team/requests" and method == "GET":
+            if not ({"staff.manage", "audit.read"} & self.staff_caps(uid)):
+                raise Problem(403, "Your team role can't do this. Ask a co-op admin.")
+            return 200, self.team_requests(query)
+        if path == "/admin/team/candidates" and method == "GET":
+            self._need(uid, "staff.manage")
+            return 200, self.staff_candidates()
+        if path == "/admin/team/invites" and method == "POST":
+            self._need(uid, "staff.manage")
+            return self.invite_staff(uid, body)
+        m = re.fullmatch(rf"/admin/team/requests/({UUID})/(review|revoke)", path)
+        if m and method == "POST":
+            self._need(uid, "staff.manage")
+            fn = self.review_staff_request if m.group(2) == "review" else self.revoke_staff_request
+            return 200, fn(uid, m.group(1), body)
+        m = re.fullmatch(r"/admin/team/([a-z0-9][a-z0-9_-]{1,63})/status", path)
+        if m and method == "POST":
+            self._need(uid, "staff.manage")
+            return 200, self.set_member_status(uid, m.group(1), body)
+        m = re.fullmatch(rf"/admin/cases/(safety|sos|support)/({UUID})/assign", path)
+        if m and method == "POST":
+            self._need(uid, "cases.decide")
+            return 200, self.assign_case(uid, m.group(1), m.group(2), body)
+        if path == "/admin/audit-log" and method == "GET":
+            self._need(uid, "audit.read")
+            return 200, self.audit_page(query)
         if path == "/admin/me" and method == "GET":
             return 200, self.admin_me(uid)
         if path == "/admin/overview" and method == "GET":
@@ -170,7 +271,7 @@ class StaffConsole:
         m = re.fullmatch(r"/admin/staff/([a-z0-9][a-z0-9_-]{1,63})", path)
         if m and method == "POST":
             self._need(uid, "staff.manage")
-            return 200, self.set_staff_role(uid, m.group(1), body)
+            return self.set_staff_role(uid, m.group(1), body)
         if path == "/admin/verifications" and method == "GET":
             self._need(uid, "drivers.read")
             return 200, self.admin_verifications()
@@ -197,7 +298,8 @@ class StaffConsole:
         role = self.staff_role(uid)
         return {"id": uid, "staff_role": role, "title": STAFF_ROLES[role][0], "about": STAFF_ROLES[role][1],
                 "capabilities": sorted(STAFF_ROLES[role][2]),
-                "roles": [{"role": r, "title": t, "about": a, "capabilities": sorted(c)} for r, (t, a, c) in STAFF_ROLES.items()]}
+                "roles": [{"role": r, "title": t, "about": a, "capabilities": sorted(c), "elevated": r in ELEVATED_ROLES}
+                          for r, (t, a, c) in STAFF_ROLES.items()]}
 
     def _money(self):
         done = [r for r in self._requests.values() if r["status"] == "COMPLETED" and (r.get("locked_pricing") or {}).get("collection")]
@@ -330,8 +432,10 @@ class StaffConsole:
         for i in self._staff_ids():
             role = self.staff_role(i)
             row = self._staff.get(i, {})
+            if role is None and not row:
+                continue                     # a staff account not on the team yet
             rows.append({"id": i, "staff_role": role, "title": STAFF_ROLES.get(role, ("No role",))[0],
-                         "version": row.get("version", 0), "updated_by": row.get("updated_by"),
+                         "status": self.staff_status(i), "version": row.get("version", 0), "updated_by": row.get("updated_by"),
                          "reason": row.get("reason"), "updated_at": row.get("updated_at")})
         return rows
 
@@ -342,7 +446,9 @@ class StaffConsole:
         if prior:
             if prior[0] != body:
                 raise Problem(409, "Request ID reused")
-            return deepcopy(prior[1])
+            saved = prior[1]   # (status, result); stores from before #137 kept the result alone
+            return (saved[0], deepcopy(saved[1])) if isinstance(saved, (tuple, list)) and len(saved) == 2 and isinstance(saved[0], int) \
+                else (200, deepcopy(saved))
         self._admit_action(uid, "staff-role")
         if target == uid:
             raise Problem(409, "Ask another admin to change your own role")
@@ -360,10 +466,16 @@ class StaffConsole:
         row = self._staff.get(target, {"version": 0})
         if body["expected_version"] != row["version"]:
             raise Problem(409, "Team member changed; refresh")
-        row = {"role": role, "version": row["version"] + 1, "updated_by": uid, "reason": reason.strip(),
-               "updated_at": self.clock().isoformat()}
-        self._staff[target] = row
+        if self.staff_status(target) != "ACTIVE":
+            raise Problem(409, "Only active team members can change role")
+        if role in ELEVATED_ROLES:
+            # #137: an elevated role needs a second admin's approval before it applies.
+            result = self.request_role(uid, target, body, before)
+            self._action_keys[key] = (deepcopy(body), (202, deepcopy(result)))
+            return 202, result
+        self._guard_coverage(target, new_role=role)
+        self._write_member(target, uid, role=role, reason=reason.strip())
         self._audit(uid, "staff.role", target, before=before, after=role, reason=reason.strip())
         result = next(s for s in self.admin_staff() if s["id"] == target)
-        self._action_keys[key] = (deepcopy(body), deepcopy(result))
-        return result
+        self._action_keys[key] = (deepcopy(body), (200, deepcopy(result)))
+        return 200, result

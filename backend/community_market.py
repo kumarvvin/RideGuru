@@ -70,6 +70,8 @@ DEMO_ACTORS = {
     "staff-treasurer": ("staff-treasurer", "reviewer"),
     "staff-membership": ("staff-membership", "reviewer"),
     "staff-auditor": ("staff-auditor", "reviewer"),
+    # A staff account that isn't on the team yet: invite it from Team (#137).
+    "staff-new": ("staff-new", "reviewer"),
 }
 
 def synthetic_profile(now):
@@ -221,13 +223,14 @@ from .quotes import Quotes  # noqa: E402
 from .payment_choice import PaymentChoice  # noqa: E402
 from .tips import Tips  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
+from .staff_team import StaffTeam  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, StaffTeam, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -239,6 +242,8 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
         self._empty_legs={}
         self._pay_settings={}
         self._staff={}
+        self._staff_requests={}
+        self._case_assignments={}
         self._businesses={}
         self._customers={}
         self._proposals={}
