@@ -2604,6 +2604,7 @@ export interface components {
             drive_minutes_before?: number | null;
             conflict?: boolean;
             flight?: string | null;
+            clipped?: boolean;
         } & {
             [key: string]: unknown;
         };

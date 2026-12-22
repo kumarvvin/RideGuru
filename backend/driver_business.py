@@ -155,6 +155,28 @@ class DriverBusiness:
         b = a + timedelta(minutes=ride["duration_min"])
         return any(x["driver"] == driver and dt(x["start"]) < b and a < dt(x["end"]) for x in self._blocks.values())
 
+    def _buffer_clash(self, driver, ride):
+        """True when this ride and one the owner already has don't leave the drive between them plus
+        the owner's own buffer: the same sum the calendar shows (end + drive + buffer <= next start).
+        The buffer is on top of the drive and the turnaround, never instead of them (#114)."""
+        gap = timedelta(minutes=self._rules(driver)["buffer_minutes"])
+        a0 = ride_start(ride)
+        a1 = a0 + timedelta(minutes=ride["duration_min"])
+        for r in self._requests.values():
+            if r.get("driver") != driver or r["id"] == ride.get("id") or r["status"] not in LIVE:
+                continue
+            b0, b1 = ride_start(r), travel_end(r, self.clock())
+            if b1 <= a0:
+                first, second, end, nxt = r, ride, b1, a0
+            elif a1 <= b0:
+                first, second, end, nxt = ride, r, a1, b0
+            else:
+                return True   # they overlap
+            drive = reposition_minutes(first, second)
+            if drive is None or end + timedelta(minutes=drive) + gap > nxt:
+                return True
+        return False
+
     # ---------- dispatch hooks, called from CommunityMarket ----------
     def _business_ok(self, driver, ride):
         """False when the owner's business rules keep this ride away from them."""
@@ -170,7 +192,9 @@ class DriverBusiness:
             return False
         if len(self._rides_on_day(driver, ride_start(ride), ride["id"])) >= rules["max_rides_per_day"]:
             return False
-        if preferred == driver and not self._within_hours(driver, ride):
+        if not self._within_hours(driver, ride):
+            return False
+        if self._buffer_clash(driver, ride):
             return False
         return True
 
@@ -461,7 +485,15 @@ class DriverBusiness:
                 items.append({"kind": "BLOCK", "id": b["id"], "start": b["start"], "end": b["end"], "label": b["note"] or "Blocked"})
         out = []
         for d in days:
-            todays = sorted((x for x in items if dt(x["start"]).astimezone(HOUSTON).date() == d), key=lambda x: x["start"])
+            day_a = datetime.combine(d, time(0), HOUSTON)
+            day_b = day_a + timedelta(days=1)
+            todays = [x for x in items if dt(x["start"]).astimezone(HOUSTON).date() == d and x["kind"] != "BLOCK"]
+            for x in items:   # a block across midnight shows on each day it covers, clipped to that day
+                if x["kind"] == "BLOCK" and dt(x["start"]) < day_b and dt(x["end"]) > day_a:
+                    clipped = dt(x["start"]) < day_a or dt(x["end"]) > day_b
+                    todays.append({**x, "start": max(dt(x["start"]), day_a).isoformat(),
+                                   "end": min(dt(x["end"]), day_b).isoformat(), **({"clipped": True} if clipped else {})})
+            todays.sort(key=lambda x: x["start"])
             self._mark_drives(todays, mine, rules)
             out.append({"date": d.isoformat(), "working": d.weekday() in rules["workdays"],
                         "hours": [rules["start"], rules["end"]] if d.weekday() in rules["workdays"] else None,

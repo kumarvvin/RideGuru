@@ -11578,6 +11578,9 @@
                 "type": "null"
               }
             ]
+          },
+          "clipped": {
+            "type": "boolean"
           }
         },
         "additionalProperties": true,

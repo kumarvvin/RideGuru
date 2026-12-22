@@ -229,7 +229,7 @@ COMPONENTS = {
                         {"rider_id": S}),
     "CalendarItem": obj({"kind": enum("RIDE", "DONE", "REQUEST", "PROPOSAL", "BLOCK"), "id": UUID, "start": TIME, "end": TIME, "label": S},
                         {"buffer_end": TIME, "rider_id": S, "status": S, "fare_cents": nullable(CENTS), "own": BOOL,
-                         "invitation_id": UUID, "drive_minutes_before": nullable(INT), "conflict": BOOL, "flight": nullable(S)}),
+                         "invitation_id": UUID, "drive_minutes_before": nullable(INT), "conflict": BOOL, "flight": nullable(S), "clipped": BOOL}),
     "Calendar": obj({"enabled": BOOL, "booking_days": INT, "max_rides_per_day": INT, "buffer_minutes": INT,
                      "days": array(obj({"date": S, "working": BOOL, "rides": INT, "items": array(ref("CalendarItem"))},
                                        {"hours": nullable(array(S))}))}),
