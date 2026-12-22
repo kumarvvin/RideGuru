@@ -92,8 +92,20 @@ COMPONENTS = {
                        "point": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "label": S}),
                        "pickup_note": nullable(S), "version": INT, "updated_at": TIME}),
     "SavedPlaces": obj({"places": array(ref("SavedPlace")), "max": INT}, {"synthetic": BOOL}),
-    "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
-    "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
+    "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL},
+                   {"display_name": nullable(S)}),
+    "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}, {"new_account": BOOL}),
+    "SignInProviders": obj({"providers": array(obj({"provider": enum("google", "apple"), "label": S, "available": BOOL,
+                                                    "mode": enum("SYNTHETIC", "OFF"), "note": S})),
+                            "terms_version": S}, {"synthetic": BOOL}),
+    "ProviderAttempt": obj({"provider": enum("google", "apple"), "state": S, "nonce": S, "client_id": S, "expires_at": TIME,
+                            "mode": enum("SYNTHETIC")}, {"synthetic": BOOL}),
+    "ProviderPage": obj({"outcome": enum("AUTHORIZED", "CANCELLED")},
+                        {"id_token": S, "user": obj({"name": S}), "synthetic": BOOL}),
+    "SignInMethods": obj({"password": BOOL, "text_code": BOOL, "can_unlink": BOOL,
+                          "providers": array(obj({"provider": enum("google", "apple"), "account_hint": nullable(S),
+                                                  "private_relay": BOOL, "linked_at": TIME}))},
+                         {"terms": nullable(obj({"version": S, "accepted_at": TIME})), "display_name": nullable(S), "synthetic": BOOL}),
     "Experience": obj(optional={
         "stops": {**array(STOP), "maxItems": 2},
         "child_seats": {"type": "integer", "minimum": 0},
@@ -330,7 +342,22 @@ OPS = [
      obj({"phone": S}, extra=False), ref("PhoneChallenge")),
     ("POST", "/auth/phone/verify", RD, PILOT, "Sign in (or create an account) with the code",
      obj({"challenge_id": S, "code": S, "role": enum("passenger", "driver")}, extra=False), ref("Session")),
+    ("GET", "/auth/providers", RD, PILOT, "Which Google / Apple sign-ins are on (synthetic test providers only)", None, ref("SignInProviders")),
+    ("POST", "/auth/provider/start", RD, PILOT, "Start a Google or Apple sign-in: single-use state and nonce",
+     obj({"provider": enum("google", "apple"), "purpose": enum("SIGN_IN", "LINK")}, extra=False), ref("ProviderAttempt")),
+    ("POST", "/auth/provider/synthetic", RD, PILOT, "The synthetic provider's own page: a test person allows or cancels",
+     obj({"provider": enum("google", "apple"), "nonce": S, "test_user": enum("test-rider-1", "test-rider-2", "test-rider-3"),
+          "consent": BOOL}, extra=False), ref("ProviderPage")),
+    ("POST", "/auth/provider/exchange", RD, PILOT, "Sign in (first time: create a passenger account) with the provider's ID token",
+     obj({"provider": enum("google", "apple"), "state": S, "id_token": S},
+         {"name": S, "terms_version": S}, extra=False), ref("Session")),
     ("GET", "/auth/me", RD, PILOT, "The signed-in account", None, ref("Account")),
+    ("GET", "/auth/methods", RD, PILOT, "Ways this account can sign in", None, ref("SignInMethods")),
+    ("POST", "/auth/provider/link", R, PILOT, "Add Google or Apple sign-in (within 10 minutes of signing in)",
+     obj({"provider": enum("google", "apple"), "state": S, "id_token": S}, extra=False), ref("SignInMethods")),
+    ("POST", "/auth/provider/unlink", R, PILOT, "Remove Google or Apple sign-in (never the last way in)",
+     obj({"provider": enum("google", "apple")}, extra=False), ref("SignInMethods")),
+    ("POST", "/auth/profile", RD, PILOT, "Change the name shown on the account", obj({"name": S}, extra=False), ref("SignInMethods")),
     ("POST", "/auth/logout", RD, PILOT, "End this session", obj(), ANY),
 
     # Place search, answered by our server so phones never call a map vendor (backend/geocoding.py)
@@ -606,10 +633,8 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos"), ("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
-           ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
-           ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
-PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
+CREATED = {("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos"), ("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange")}
+PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify"), ("GET", "/auth/providers"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/synthetic"), ("POST", "/auth/provider/exchange")}
 
 # Path ids that aren't UUIDs.
 PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS), ("GET", "/travel-profiles/statement/{id}"): enum(*STATEMENT_PERIODS)}
