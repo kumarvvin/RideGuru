@@ -597,6 +597,8 @@ OPS = [
      obj({"request_id": KEY, "fixture": enum("VALID_TEST_DOCUMENTS"), "vehicle": VEHICLE,
           "child_seats": {"type": "integer", "minimum": 0}, "wheelchair_accessible": BOOL}), ANY),
     ("GET", "/wallet", D, PILOT, "Synthetic earnings and payouts", None, ANY),
+    ("POST", "/account/delete", RD, PILOT, "Delete my account (type DELETE). Refused while a ride is booked or under way, or money is owed; sessions end and sign-in stops working",
+     obj({"request_id": KEY, "confirm": S}, extra=False), obj({"deleted": BOOL, "deleted_at": TIME})),
 ]
 
 

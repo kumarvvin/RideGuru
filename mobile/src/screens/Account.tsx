@@ -117,6 +117,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
             try { await new Api(conn).post("/auth/logout", {}); } catch { /* signing out locally is enough */ }
             onChange({ ...conn, session: null });
           }} />
+          <DeleteAccount conn={conn} onDeleted={() => onChange({ ...conn, session: null })} />
         </Card>
       ) : method === "phone" && !creating ? (
         <Card>
@@ -164,6 +165,28 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
             onPress={() => setCreating(creating ? null : "rider")} />
         </Card>
       )}
+    </View>
+  );
+}
+
+// #89: delete my account. Refused while a ride is booked or under way, or money is owed.
+function DeleteAccount({ conn, onDeleted }: { conn: Connection; onDeleted: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (!open) return <Button kind="ghost" testID="delete-account" label="Delete my account" onPress={() => setOpen(true)} />;
+  return (
+    <View style={{ gap: 8 }}>
+      <Muted small>This removes your sign-in, name, phone link, saved places, contacts and settings. Past rides, payments and safety reports are kept without your name. You can't delete while a ride is booked or under way, or money is owed.</Muted>
+      <Field label="Type DELETE to confirm" value={text} onChangeText={setText} autoCapitalize="characters" testID="delete-confirm" />
+      {error ? <Banner kind="warn">{error}</Banner> : null}
+      <Button kind="danger" label="Delete my account" onPress={async () => {
+        try {
+          const api = new Api(conn);
+          await api.post("/account/delete", { request_id: api.keyFor("delete-account:" + Date.now()), confirm: text.trim() });
+          onDeleted();
+        } catch (e) { setError((e as Error).message); }
+      }} />
     </View>
   );
 }

@@ -18,7 +18,9 @@ from .phone_sign_in import PhoneSignIn
 
 PILOT_MAPS=("_accounts","_sessions","_login_guard","_phone_codes","_onboarding","_payments","_journal","_refund_requests","_feedback","_support_cases","_support_assignments","_flight_plans","_inbox","_return_watches")
 
-class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
+from .account_deletion import AccountDeletion
+
+class PilotMarket(AccountDeletion, PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, SafetyContinuity, CommunityMarket):
     DEMO_FIXTURE_DRIVERS = ()  # signed-in drivers keep their real renewal path
     def __init__(self,clock):
         super().__init__(clock)
@@ -30,7 +32,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         return self._accounts.get(uid,{}).get("role")
 
     def _account_by_name(self,name):
-        return next((a for a in self._accounts.values() if a["username"]==name),None)
+        return next((a for a in self._accounts.values() if a["username"]==name and a.get("status")!="DELETED"),None)
 
     def create_account(self,name,secret,role):
         name=accounts.username(name);accounts.password(secret)
@@ -68,7 +70,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     def session(self,token):
         digest=accounts.token_digest(token)
         row=self._sessions.get(digest)
-        if not row or dt(row["expires_at"])<=self.clock() or row["uid"] not in self._accounts:
+        if not row or dt(row["expires_at"])<=self.clock() or row["uid"] not in self._accounts or self._deleted(row["uid"]):
             raise Problem(401,"Sign in required")
         return self._accounts[row["uid"]],digest
 
@@ -98,6 +100,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
         return self._accounts.get(driver,{}).get("preference_consent") is True
 
     def _available(self,driver,ride):
+        if self._deleted(driver):return False  # #89
         preferred=ride.get("preferred_driver_id")
         if ride.get("preferred_policy")=="PREFERRED_ONLY" and driver!=preferred:return False
         if preferred==driver and not self._preference_consent(driver):return False
@@ -592,6 +595,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
             if method=="POST":return self.onboarding_submit(uid,body)
         if path=="/onboarding-queue" and role=="reviewer" and method=="GET":return 200,deepcopy(list(self._onboarding.values()))
         if path=="/wallet" and role=="driver" and method=="GET":return 200,self.driver_wallet(uid)
+        if path=="/account/delete" and method=="POST":return 200,self.delete_account(uid,role,body)
         if path=="/finance-desk" and role=="reviewer" and method=="GET":return 200,self.finance_desk()
         if path=="/finance-journal" and role=="reviewer" and method=="GET":
             return 200,deepcopy([v for _,v in self._archived().entities("_journal")]+list(self._journal.values()))
