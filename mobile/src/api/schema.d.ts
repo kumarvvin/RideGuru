@@ -1562,6 +1562,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/saved-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home, Work and other places saved on the account (private to the rider) */
+        get: operations["getSavedPlaces"];
+        put?: never;
+        /** Save a place (one Home, one Work, up to 20), with an optional note for the driver */
+        post: operations["postSavedPlaces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-places/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete a saved place */
+        post: operations["postSavedPlacesByIdDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-places/{id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rename a place, change its kind, point or note */
+        post: operations["postSavedPlacesByIdUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shared-trips": {
         parameters: {
             query?: never;
@@ -1938,6 +1990,33 @@ export interface components {
             fare_policy_version?: string;
             flash_discount_percent?: number;
             regular_total_cents?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        SavedPlace: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "HOME" | "WORK" | "OTHER";
+            name: string;
+            point: {
+                lat: number;
+                lon: number;
+                label: string;
+            } & {
+                [key: string]: unknown;
+            };
+            pickup_note: string | null;
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        SavedPlaces: {
+            places: components["schemas"]["SavedPlace"][];
+            max: number;
+            synthetic?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -7117,6 +7196,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RideProposal"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSavedPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlaces"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postSavedPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_id: string;
+                    /** @enum {string} */
+                    kind: "HOME" | "WORK" | "OTHER";
+                    name: string;
+                    point: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    pickup_note?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlace"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postSavedPlacesByIdDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlaces"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postSavedPlacesByIdUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_id: string;
+                    expected_version: number;
+                    /** @enum {string} */
+                    kind?: "HOME" | "WORK" | "OTHER";
+                    name?: string;
+                    point?: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    pickup_note?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlace"];
                 };
             };
             /** @description Error */

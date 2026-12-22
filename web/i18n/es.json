@@ -1152,7 +1152,26 @@
     "For your security, sign in again, then try within 10 minutes": "Por tu seguridad, inicia sesión de nuevo e inténtalo dentro de 10 minutos",
     "Add another way to sign in before removing your last one": "Agrega otra forma de iniciar sesión antes de quitar la última",
     "Too many sign-in attempts. Try again in 15 minutes.": "Demasiados intentos de inicio de sesión. Inténtalo de nuevo en 15 minutos.",
-    "Only passenger accounts can add Google or Apple sign-in for now": "Por ahora solo las cuentas de pasajero pueden agregar Google o Apple"
+    "Only passenger accounts can add Google or Apple sign-in for now": "Por ahora solo las cuentas de pasajero pueden agregar Google o Apple",
+    "Saved on your account, private to you. ": "Guardado en tu cuenta, solo tú lo ves. ",
+    "Saved on your account, private to you.": "Guardado en tu cuenta, solo tú lo ves.",
+    "Saved on your account, private to you. You can change or remove it any time.": "Guardado en tu cuenta, solo tú lo ves. Puedes cambiarlo o quitarlo cuando quieras.",
+    "Home or Work is saved only in this browser. Move it to your account to use it on every device?": "Casa o Trabajo está guardado solo en este navegador. ¿Lo pasamos a tu cuenta para usarlo en todos tus dispositivos?",
+    "Home or Work is saved only on this device. Move it to your account to use it everywhere?": "Casa o Trabajo está guardado solo en este dispositivo. ¿Lo pasamos a tu cuenta para usarlo en todas partes?",
+    "Move to my account": "Pasar a mi cuenta",
+    "Forget them": "Olvidarlos",
+    "Moved to your account.": "Pasado a tu cuenta.",
+    "Remove Home and Work": "Quitar Casa y Trabajo",
+    "Rename": "Cambiar nombre",
+    "Delete": "Borrar",
+    "Name": "Nombre",
+    "☆ Save drop-off as a place": "☆ Guardar el destino como lugar",
+    "Saved. Rename it from Edit on Where to?.": "Guardado. Cámbiale el nombre desde Editar en ¿A dónde?.",
+    "Home saved.": "Casa guardada.",
+    "Work saved.": "Trabajo guardado.",
+    "You can save up to 20 places": "Puedes guardar hasta 20 lugares",
+    "Place not found": "Lugar no encontrado",
+    "This place changed; refresh": "Este lugar cambió; actualiza"
   },
   "patterns": [
     [

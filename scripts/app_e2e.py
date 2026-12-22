@@ -31,7 +31,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import threading
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -62,13 +64,39 @@ def free_port():
         return s.getsockname()[1]
 
 
+class _FakePhoton(BaseHTTPRequestHandler):
+    """A local stand-in for the address search, so journeys never depend on the internet."""
+
+    def do_GET(self):
+        body = json.dumps(PHOTON_SAMPLE if "q=" in self.path else {"features": PHOTON_SAMPLE["features"][:1]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+_PHOTON = None
+
+
+def fake_photon_url():
+    global _PHOTON
+    if _PHOTON is None:
+        _PHOTON = ThreadingHTTPServer(("127.0.0.1", 0), _FakePhoton)
+        threading.Thread(target=_PHOTON.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{_PHOTON.server_port}"
+
+
 @contextmanager
 def server(pilot):
     """Start community_local.py (demo) or pilot_local.py (signed in) on a temp database."""
     folder = tempfile.TemporaryDirectory()
     db = str(Path(folder.name) / "e2e.sqlite3")
     port = free_port()
-    env = {**os.environ, "AERO_COMMUNITY_TICK_SECONDS": "5"}
+    env = {**os.environ, "AERO_COMMUNITY_TICK_SECONDS": "5", "RIDEGURU_GEOCODERS": "photon", "RIDEGURU_PHOTON_URL": fake_photon_url()}
     if pilot:
         from backend.community_store import SQLiteMarket
         SQLiteMarket(db, mode="pilot").bootstrap_reviewer(*REVIEWER)
@@ -955,7 +983,10 @@ def provider_sign_in(browser, log):
         web.page.click("[data-provider=google]")
         time.sleep(0.6)
         web.page.click("[data-test-person=test-rider-1]")
-        time.sleep(0.8)
+        for _ in range(20):          # the earlier "cancelled" toast can still be showing
+            if "Agree to the terms" in web.toast():
+                break
+            time.sleep(0.2)
         check("Agree to the terms" in web.toast(), "new account needs the terms: " + web.toast())
         web.page.check("#terms")
         web.page.click("[data-provider=google]")
@@ -2102,7 +2133,7 @@ def trip_segments(browser, log):
 
 
 def saved_places(browser, log):
-    """Home and Work: saved on the device in both apps, then one tap fills the drop-off."""
+    """Home and Work saved on the account (#92): web saves Home, the phone sees it, one tap fills the drop-off."""
     with server(pilot=False) as base, mobile_app(base) as url:
         photon = lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE))
         web = Screen(browser, base, "saved-places", where_to=True)
@@ -2124,6 +2155,8 @@ def saved_places(browser, log):
         check(web.page.input_value("#where-dropoff").startswith("Katy Mills"), "one tap on Home fills the drop-off")
         phone = Phone(browser, url, "phone-saved", where_to=True)
         phone.page.route("https://photon.komoot.io/api/**", photon)
+        time.sleep(0.8)
+        check(phone.page.get_by_test_id("saved-home").count() == 1, "phone sees the Home saved on the web (same account)")
         phone.page.get_by_test_id("save-work").click()
         time.sleep(0.5)
         phone.page.get_by_test_id("where-Work address").fill("bush")
@@ -2136,7 +2169,11 @@ def saved_places(browser, log):
         time.sleep(0.6)
         check(phone.page.get_by_test_id("where-pickup").count() == 1, "one tap on Work opens search for the pickup")
         check(not web.errors and not phone.errors, web.errors + phone.errors)
-        log("Home and Work saved on the device in both apps")
+        web.page.reload()
+        web.page.wait_for_selector("h1")
+        time.sleep(1.0)
+        check(web.page.locator('[data-saved-place="work"]').count() == 1, "web sees the Work saved on the phone")
+        log("Home and Work saved on the account and shared between web and phone")
 
 
 def ridecheck(browser, log):
