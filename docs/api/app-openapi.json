@@ -10460,6 +10460,12 @@
               "SCHEDULE"
             ]
           },
+          "pickup_eta_status": {
+            "type": "string",
+            "enum": [
+              "DELAYED"
+            ]
+          },
           "started_at": {
             "type": "string",
             "format": "date-time"
