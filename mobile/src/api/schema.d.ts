@@ -2074,6 +2074,30 @@ export interface components {
             /** Format: date-time */
             paid_at?: string;
             tip?: components["schemas"]["Tip"];
+            driver_card?: components["schemas"]["DriverCard"];
+            pickup_eta_min?: number;
+            dropoff_eta_min?: number;
+            /** @enum {string} */
+            eta_source?: "LIVE" | "SCHEDULE";
+            /** Format: date-time */
+            started_at?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        DriverCard: {
+            trips_completed: number;
+            rating: number | null;
+            ratings_count: number;
+            vehicle?: {
+                make: string;
+                model: string;
+                model_year: number;
+                color: string;
+                plate: string;
+                body: string;
+            } & {
+                [key: string]: unknown;
+            };
         } & {
             [key: string]: unknown;
         };

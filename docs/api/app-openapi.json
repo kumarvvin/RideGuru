@@ -1620,9 +1620,13 @@
           "driver"
         ],
         "x-modes": [
+          "demo",
           "pilot"
         ],
         "security": [
+          {
+            "demoActor": []
+          },
           {
             "bearer": []
           }
@@ -3954,9 +3958,13 @@
           "driver"
         ],
         "x-modes": [
+          "demo",
           "pilot"
         ],
         "security": [
+          {
+            "demoActor": []
+          },
           {
             "bearer": []
           }
@@ -9564,6 +9572,26 @@
           },
           "tip": {
             "$ref": "#/components/schemas/Tip"
+          },
+          "driver_card": {
+            "$ref": "#/components/schemas/DriverCard"
+          },
+          "pickup_eta_min": {
+            "type": "integer"
+          },
+          "dropoff_eta_min": {
+            "type": "integer"
+          },
+          "eta_source": {
+            "type": "string",
+            "enum": [
+              "LIVE",
+              "SCHEDULE"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": true,
@@ -9577,6 +9605,65 @@
           "seats",
           "bags",
           "zone"
+        ]
+      },
+      "DriverCard": {
+        "type": "object",
+        "properties": {
+          "trips_completed": {
+            "type": "integer"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ratings_count": {
+            "type": "integer"
+          },
+          "vehicle": {
+            "type": "object",
+            "properties": {
+              "make": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "model_year": {
+                "type": "integer"
+              },
+              "color": {
+                "type": "string"
+              },
+              "plate": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "make",
+              "model",
+              "model_year",
+              "color",
+              "plate",
+              "body"
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "trips_completed",
+          "rating",
+          "ratings_count"
         ]
       },
       "Tip": {

@@ -163,7 +163,11 @@ COMPONENTS = {
          "pickup_point": POINT, "dropoff_point": POINT, "price_mode": enum("BOOK_NOW"), "book_now_fare_cents": CENTS,
          "pay_with": PAY_WITH, "collection_status": enum("COLLECTED", "REQUESTED", "PAID"),
          "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
-         "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip")}),
+         "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip"),
+         "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "started_at": TIME}),
+    # The rider's view of their driver (backend/trip_live.py): synthetic garage car, trips, rating after 3 ratings.
+    "DriverCard": obj({"trips_completed": INT, "rating": nullable(NUM), "ratings_count": INT},
+                      {"vehicle": obj({"make": S, "model": S, "model_year": INT, "color": S, "plate": S, "body": S})}),
     "Tip": obj({"amount_cents": CENTS, "card_cost_cents": CENTS, "total_cents": CENTS, "method": enum("IN_APP", "DIRECT"),
                 "status": enum("PLANNED", "DUE", "PAID", "DIRECT")},
                {"added_at": TIME, "changed_at": TIME, "paid_at": TIME, "policy_version": S, "synthetic": BOOL}),
@@ -413,8 +417,8 @@ OPS = [
           "decision": enum("KEEP_PICKUP", "APPLY_LATER_PICKUP", "UNLINK")}), ANY),
 
     # Shared: after the ride, help and safety
-    ("GET", "/feedback", RD, PILOT, "Ratings already given", None, array(ref("Feedback"))),
-    ("POST", "/requests/{id}/feedback", RD, PILOT, "Rate a completed ride",
+    ("GET", "/feedback", RD, BOTH, "Ratings already given", None, array(ref("Feedback"))),
+    ("POST", "/requests/{id}/feedback", RD, BOTH, "Rate a completed ride",
      obj({"request_id": KEY, "rating": {"type": "integer", "minimum": 1, "maximum": 5}, "tags": array(S)}), ANY),
     ("POST", "/requests/{id}/support", RD, PILOT, "Open a support case for a ride",
      obj({"request_id": KEY, "kind": S}, {"item_category": nullable(S), "share_with_counterpart": BOOL}), ANY),

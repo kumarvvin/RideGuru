@@ -206,7 +206,8 @@ class Garage(unittest.TestCase):
             m._vehicle_upkeep_one(v)
             self.assertEqual(v["status"], "APPROVED")
             self.assertTrue(any(r.startswith("REGISTRATION:" + soon) for r in v["reminders"]))
-            v["documents"]["registration_until"] = (m.clock().date() - timedelta(days=1)).isoformat()
+            # Two days back: one day back is still "today" in Houston for the first hours of a UTC day.
+            v["documents"]["registration_until"] = (m.clock().date() - timedelta(days=2)).isoformat()
             m._vehicle_upkeep_one(v)
             self.assertEqual((v["status"], v["paused_for"]), ("PAUSED", ["REGISTRATION"]))
             m._project(v)

@@ -19,6 +19,7 @@ import { MyDriversCard, ProposalCards } from "./Business";
 import { RiderFlight } from "./Flight";
 import { comfortChips, type Comfort } from "./Comfort";
 import { CarReport } from "./Cars";
+import { DoneCard, DriverRow, LiveHero, LiveSteps } from "./LiveTrip";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 type Seg = "ACTIVE" | "UPCOMING" | "PAST";
@@ -145,22 +146,14 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
 }
 
 function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void; plan?: FlightPlan }) {
-  const ident = (r as Ride & { pickup_identity?: { vehicle_class: string; sample_plate: string } }).pickup_identity;
-  const title = r.status === "IN_PROGRESS" ? "On your way to " + ends(r)[1]
-    : r.driver_stage === "ARRIVED" ? niceName(r.driver) + " has arrived"
-    : r.driver_stage === "EN_ROUTE" ? niceName(r.driver) + " is on the way"
-    : "Ride confirmed";
   const pricing = r.locked_pricing;
   return (
     <Card highlight>
-      <H2>{title}</H2>
-      <Muted>{routeText(r)} · pickup {when(r.pickup_at)}</Muted>
-      <Row>
-        <Chip>{niceName(r.driver)}</Chip>
-        {ident ? <Chip>{VEHICLE_NAMES[ident.vehicle_class] ?? ident.vehicle_class} · plate {ident.sample_plate}</Chip> : null}
-        {pricing?.total_cents ? <Chip>{money(pricing.total_cents)}</Chip> : null}
-      </Row>
+      <LiveHero r={r} />
       <TripTracker r={r} driver={false} />
+      <Muted>{routeText(r)} · pickup {when(r.pickup_at)}{pricing?.total_cents ? " · " + money(pricing.total_cents) : ""}</Muted>
+      <LiveSteps r={r} />
+      <DriverRow r={r} />
       {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
       <Needs r={r} />
       <FlightBox r={r} plan={plan} />
@@ -181,7 +174,8 @@ export function TripsScreen() {
   const { data, error } = useLoad(() => api.get<Ride[]>("/requests"));
   const pilot = conn.mode === "pilot";
   const { data: plans } = useLoad(() => (pilot ? api.get<FlightPlan[]>("/flight-plans") : Promise.resolve([] as FlightPlan[])), [pilot]);
-  const { data: rated } = useLoad(() => (pilot ? api.get<{ ride_id: string }[]>("/feedback") : Promise.resolve([])), [pilot]);
+  const { data: rated } = useLoad(() => api.get<{ ride_id: string }[]>("/feedback"), [pilot]);
+  const [seen, setSeen] = useState<string[]>([]);
   const planFor = (r: Ride) => (plans ?? []).find((p) => p.ride_id === r.id);
   const isRated = (r: Ride) => (rated ?? []).some((f) => f.ride_id === r.id);
   const [pins, setPins] = useState<Record<string, string>>({});
@@ -215,8 +209,11 @@ export function TripsScreen() {
         options={SEGS.map(([k, name]) => [k, name + (groups[k].length ? " · " + groups[k].length : "")] as [Seg, string])} /> : null}
       {live.map((r) => <LiveCard key={r.id} r={r} pins={pins} setPin={setPin} plan={planFor(r)} />)}
       {open.map((r) => <OffersCard key={r.id} r={r} plan={planFor(r)} />)}
-      {shown === "ACTIVE" && past.length ? <H2>Just finished</H2> : null}
-      {past.map((r) => (
+      {past.filter((r) => justFinished(r) && r.status === "COMPLETED" && !seen.includes(r.id)).map((r) => (
+        <DoneCard key={"done-" + r.id} r={r} rated={isRated(r)} onDone={() => setSeen([...seen, r.id])} />
+      ))}
+      {shown === "ACTIVE" && past.some((r) => !justFinished(r) || seen.includes(r.id) || r.status !== "COMPLETED") ? <H2>Just finished</H2> : null}
+      {past.filter((r) => !(justFinished(r) && r.status === "COMPLETED" && !seen.includes(r.id))).map((r) => (
         <Card key={r.id}>
           <Row style={{ justifyContent: "space-between" }}>
             <View style={{ flexShrink: 1 }}>
@@ -231,7 +228,7 @@ export function TripsScreen() {
           {r.status === "COMPLETED" ? <RiderTip r={r} /> : null}
           {r.status === "COMPLETED" ? (
             <Row>
-              {pilot ? (isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />) : null}
+              {isRated(r) ? <Chip>Rated</Chip> : <RateButton r={r} />}
               <HelpButton r={r} compact />
             </Row>
           ) : null}
