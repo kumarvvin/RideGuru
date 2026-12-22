@@ -20,7 +20,7 @@ import re
 from datetime import timedelta
 
 from .app import Problem, dt
-from .driver_statement import PERIODS, _tip_cents, period_range
+from .driver_statement import PERIODS, _tip_cents, payment_status, period_range
 from .subscriptions import HOUSTON
 from .trip_live import invoice_number
 
@@ -126,15 +126,21 @@ class TravelProfiles:
                 continue
             p = r["locked_pricing"]
             tip = _tip_cents(r)
+            payments = getattr(self, "_payments", None)
+            status = payment_status(r, payments[r["id"]]["state"]) if payments and r["id"] in payments else payment_status(r)
             frm, to = self._route_areas(r)
             rows.append({"date": day.isoformat(), "ride_id": r["id"], "invoice_number": invoice_number(r),
-                         "from_area": frm, "to_area": to, "total_cents": p["total_cents"], "tip_cents": tip,
+                         "from_area": frm, "to_area": to, "total_cents": p["total_cents"], "tip_cents": tip, "payment_status": status,
                          "tax_cents": p.get("tax_cents", 0), "purpose": tag.get("purpose"), "company": tag.get("company"),
                          "expense_code": tag.get("expense_code"), "pay_with": tag.get("pay_with")})
         rows.sort(key=lambda x: x["date"])
         return {"period": period, "from": start.isoformat(), "to": end.isoformat(), "rides": rows,
                 "total_cents": sum(x["total_cents"] + x["tip_cents"] for x in rows),
-                "tip_cents": sum(x["tip_cents"] for x in rows), "policy_version": POLICY_VERSION}
+                "tip_cents": sum(x["tip_cents"] for x in rows),
+                # what the rider has actually paid, and what is still owed (not yet a settled expense)
+                "paid_cents": sum(x["total_cents"] + x["tip_cents"] for x in rows if x["payment_status"] == "PAID"),
+                "outstanding_cents": sum(x["total_cents"] + x["tip_cents"] for x in rows if x["payment_status"] == "PENDING"),
+                "policy_version": POLICY_VERSION}
 
     @staticmethod
     def _route_areas(r):
