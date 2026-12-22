@@ -19,6 +19,7 @@ from . import itineraries
 from . import fair_fares, driver_economics, rate_cards
 from .subscriptions import DriverSubscriptions
 from .driver_statement import DriverStatement
+from .driver_today import DriverToday
 from .trip_live import TripLive
 from .ledger import PublicLedger
 from .city_routes import ZONES, estimate
@@ -220,7 +221,7 @@ from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles):
+class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -1434,6 +1435,8 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
             m=re.fullmatch(r"/requests/([a-f0-9-]{36})/feedback",path)
             if m and method=="POST" and role in ("passenger","driver"):
                 return self.demo_feedback(uid,role,m.group(1),body)
+            if path=="/driver/today" and role=="driver" and method=="GET":
+                return 200,self.driver_today(uid)
             m=re.fullmatch(r"/driver/statement/([A-Za-z0-9-]{1,40})",path)
             if m and role=="driver" and method=="GET":
                 return 200,self.driver_statement(uid,m.group(1))

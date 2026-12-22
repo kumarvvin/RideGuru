@@ -193,6 +193,60 @@ function InvitationCard({ i }: { i: Invitation }) {
   );
 }
 
+type DriverDay = components["schemas"]["DriverToday"];
+type DayRide = components["schemas"]["DayRide"];
+const placeWord = (a: string) => (a === "IAH" ? "IAH Airport" : a === "HOU" ? "Hobby Airport" : a);
+
+/** The driver's day at a glance (#128): real figures only; a leave-by time only when it can be worked out. */
+function DayCard() {
+  const { api } = useApp();
+  const { data: t } = useLoad(() => api.get<DriverDay>("/driver/today"));
+  if (!t) return null;
+  const e = t.earnings;
+  const nxt = t.next_pickup;
+  const mins = nxt?.leave_at ? Math.ceil((new Date(nxt.leave_at).getTime() - Date.now()) / 60000) : null;
+  const leave = mins === null ? "Allow time to get there: there's no earlier ride to plan from" : mins > 0 ? "Leave in " + count(mins, "minute") : "Leave now";
+  const stateWord = (x: DayRide) => (x.state === "OFFER_SENT" ? "Offer sent · rider decides by " + clock(x.offer_expires_at ?? x.pickup_at) : x.status === "IN_PROGRESS" ? "On the trip" : "Confirmed");
+  const tile = { flex: 1, padding: 14, borderRadius: 18, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, gap: 4 } as const;
+  return (
+    <View style={{ gap: 12 }} testID="day-card">
+      {t.online.effective ? null : <Banner kind="warn">{t.online.reasons.join(" · ")}</Banner>}
+      <Row style={{ gap: 10 }}>
+        <View style={tile}><Muted small>Today's net (paid)</Muted><Text testID="day-net" style={{ fontSize: 28, fontWeight: "800", color: C.ok }}>{money(e.net_cents)}</Text>
+          {e.pending_trips ? <Muted small>{money(e.receivable_cents) + " waiting for payment"}</Muted> : null}</View>
+        <View style={tile}><Muted small>Today's rides</Muted><Text testID="day-rides" style={{ fontSize: 28, fontWeight: "800", color: C.ink }}>{t.rides.done} / {t.rides.booked}</Text>
+          <Muted small>{"done / booked" + (t.rides.max ? " · limit " + t.rides.max : "")}</Muted></View>
+      </Row>
+      {nxt ? (
+        <Card>
+          <Row style={{ justifyContent: "space-between" }}><Chip>Next pickup</Chip><Muted>{clock(nxt.pickup_at)}</Muted></Row>
+          <H2>{placeWord(nxt.from_area) + " → " + placeWord(nxt.to_area)}</H2>
+          <Row style={{ justifyContent: "space-between" }}>
+            <Muted>{[nxt.distance_miles10 ? miles(nxt.distance_miles10) : "", nxt.duration_min ? nxt.duration_min + " min" : ""].filter(Boolean).join(" · ")}</Muted>
+            {nxt.driver_take_cents != null ? <Text style={{ fontWeight: "800", color: C.ink }}>{money(nxt.driver_take_cents)}</Text> : null}
+          </Row>
+          <Banner>{leave}</Banner>
+        </Card>
+      ) : <Empty>No booked pickups yet.</Empty>}
+      {t.schedule.length ? (
+        <Card>
+          <H2>Next 24 hours</H2>
+          {t.schedule.map((x) => (
+            <Row key={x.ride_id + (x.state ?? "")} style={{ gap: 12, alignItems: "flex-start" }}>
+              <Text style={{ width: 76, fontWeight: "700", color: C.ink }}>{clock(x.pickup_at)}</Text>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontWeight: "700", color: C.ink }}>{placeWord(x.from_area) + " → " + placeWord(x.to_area)}</Text>
+                <Muted small>{stateWord(x)}</Muted>
+                {x.conflict ? <Chip warn>Schedule clash: check timings</Chip> : null}
+              </View>
+            </Row>
+          ))}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
+
 export function TodayScreen() {
   const { api, conn } = useApp();
   const approval = useApproval();
@@ -205,6 +259,7 @@ export function TodayScreen() {
   return (
     <View style={{ gap: 16 }}>
       <H1>Today</H1>
+      <DayCard />
       {verification && (verification.reminders ?? []).length ? <VerificationCard v={verification} /> : null}
       <AvailabilityCard />
       <CarsCard />
