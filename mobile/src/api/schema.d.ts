@@ -1014,6 +1014,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/dropoff-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the drop-off on a city ride: preview:true shows the new price and changes nothing; otherwise sends it to the driver */
+        post: operations["postRequestsByIdDropoffChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/dropoff-change/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept (route and price change) or decline (the original ride stays) the rider's new drop-off */
+        post: operations["postRequestsByIdDropoffChangeAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requests/{id}/dropoff-change/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a drop-off change the driver hasn't answered */
+        post: operations["postRequestsByIdDropoffChangeWithdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/feedback": {
         parameters: {
             query?: never;
@@ -2530,6 +2581,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        DropoffChange: {
+            /** @enum {string} */
+            status: "PREVIEW" | "PENDING" | "ACCEPTED" | "DECLINED" | "WITHDRAWN";
+            destination: {
+                lat: number;
+                lon: number;
+                label?: string;
+            };
+            destination_zone: string;
+            distance_miles10: number;
+            duration_min: number;
+            pricing: components["schemas"]["Pricing"];
+            previous_total_cents: number;
+            new_total_cents: number;
+            difference_cents: number;
+            /** Format: date-time */
+            proposed_at: string;
+            /** Format: date-time */
+            answered_at: string;
+        } & {
+            [key: string]: unknown;
+        };
         PickupNote: {
             text: string;
             /** Format: date-time */
@@ -2618,6 +2691,7 @@ export interface components {
             tip?: components["schemas"]["Tip"];
             trip_profile?: components["schemas"]["TripProfile"];
             pickup_note?: components["schemas"]["PickupNote"];
+            dropoff_change?: components["schemas"]["DropoffChange"];
             journey?: {
                 /** Format: date-time */
                 picked_up_at: string;
@@ -5795,6 +5869,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ride"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdDropoffChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                    destination: {
+                        lat: number;
+                        lon: number;
+                        label?: string;
+                    };
+                    preview?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        version: number;
+                        dropoff_change: components["schemas"]["DropoffChange"];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdDropoffChangeAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        version: number;
+                        dropoff_change: components["schemas"]["DropoffChange"];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postRequestsByIdDropoffChangeWithdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                        version: number;
+                        dropoff_change: components["schemas"]["DropoffChange"];
+                    } & {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Error */

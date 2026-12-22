@@ -1795,7 +1795,20 @@
    "Your driver will see the note.": "Tu conductor verá la nota.",
    "Note removed.": "Nota quitada.",
    "Only your driver sees it. Phone numbers and emails are hidden.": "Solo tu conductor la ve. Los teléfonos y correos se ocultan.",
-   "The note can be changed until the ride starts": "Puedes cambiar la nota hasta que empiece el viaje"
+   "The note can be changed until the ride starts": "Puedes cambiar la nota hasta que empiece el viaje",
+   "Change drop-off": "Cambiar destino",
+   "New drop-off": "Nuevo destino",
+   "Search a new drop-off": "Busca un nuevo destino",
+   "Send to driver": "Enviar al conductor",
+   "Accept": "Aceptar",
+   "Sent. Your driver will accept or decline.": "Enviado. Tu conductor lo aceptará o rechazará.",
+   "New drop-off accepted.": "Nuevo destino aceptado.",
+   "Declined. The original drop-off stays.": "Rechazado. Se mantiene el destino original.",
+   "Your driver declined the new drop-off. Your original drop-off stays.": "Tu conductor rechazó el nuevo destino. Se mantiene tu destino original.",
+   "The drop-off can't be changed on an airport ride; contact support": "No se puede cambiar el destino de un viaje al aeropuerto; contacta a soporte",
+   "The drop-off can't be changed on a shared ride": "No se puede cambiar el destino de un viaje compartido",
+   "Choose a new drop-off in the city, not at an airport": "Elige un nuevo destino en la ciudad, no en un aeropuerto",
+   "That is already the drop-off": "Ese ya es el destino"
   },
   "patterns": [
    [

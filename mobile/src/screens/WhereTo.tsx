@@ -21,7 +21,7 @@ import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
 import { TimePicker } from "./Book";
 
-type Point = { lat: number; lon: number; label: string; area?: string | null; approximate?: boolean };
+export type Point = { lat: number; lon: number; label: string; area?: string | null; approximate?: boolean };
 type Quote = components["schemas"]["Quote"];
 
 export const AIRPORT_POINTS: Point[] = [
@@ -60,7 +60,7 @@ function localMatches(q: string, recent: Point[]): Point[] {
   }).slice(0, 5);
 }
 
-function PlaceSearch({ label, value, onPick, recent, autoFocus }:
+export function PlaceSearch({ label, value, onPick, recent, autoFocus }:
   { label: string; value: Point | null; onPick: (p: Point | null) => void; recent: Point[]; autoFocus?: boolean }) {
   const { api } = useApp();
   const [text, setText] = useState(value?.label ?? "");
