@@ -8,10 +8,10 @@ Never use this as the authoritative eligibility or reservation transaction.
 from dataclasses import dataclass
 from datetime import timedelta
 from math import ceil
-from .app import dt
+from .app import Problem, dt
 from .city_routes import endpoints, estimate, ZONES
 from .pricing import ROUTES
-from .community_recovery import TURNAROUND_MIN
+from .community_recovery import TURNAROUND_MIN, travel_end
 
 MAX_TASKS = 32
 MAX_HORIZON = 720
@@ -51,6 +51,7 @@ class SchedulePolicy:
     vehicle: str
     passenger_seats: int
     bags_by_seats: tuple[int, ...]
+    extra_buffer_min: int = 0
 
 
 def _integer(v, lo, hi):
@@ -76,6 +77,7 @@ def _valid_policy(policy, horizon):
         isinstance(policy, SchedulePolicy) and _integer(policy.work_start_min, -MAX_HORIZON, 0)
         and _integer(policy.work_end_min, horizon, MAX_HORIZON)
         and _integer(policy.max_new_rides, 0, MAX_NEW)
+        and _integer(policy.extra_buffer_min, 0, 60)
         and isinstance(policy.vehicle, str) and bool(policy.vehicle)
         and _integer(policy.passenger_seats, 1, 7)
         and isinstance(policy.bags_by_seats, tuple)
@@ -200,7 +202,7 @@ def solve_schedule(*, tasks, policy, origin, destination, horizon, max_wait,
         edges[src,sink] = (direct[0], direct[1])
     for j,t in enumerate(order):
         first = _safe_leg(matrix, origin, t.origin)
-        if first and first[1] <= t.earliest and (t.fixed or t.latest-first[1] <= max_wait):
+        if first and first[1]+policy.extra_buffer_min <= t.earliest and (t.fixed or t.latest-first[1] <= max_wait):
             edges[src,j] = (first[0], 0)
         tail = _safe_leg(matrix, t.destination, destination)
         finish = t.latest+t.duration+TURNAROUND_MIN
@@ -212,8 +214,11 @@ def solve_schedule(*, tasks, policy, origin, destination, horizon, max_wait,
             # Entire coarse pickup window fits, not just actual private pickup.
             if leg is None:
                 continue
-            arrival = previous.latest+previous.duration+TURNAROUND_MIN+leg[1]
-            if arrival <= t.earliest and (t.fixed or t.latest-arrival <= max_wait):
+            arrival = previous.latest+previous.duration+TURNAROUND_MIN+leg[1]+policy.extra_buffer_min
+            # Earlier prior pickups can mean longer waiting; include the entire
+            # public window and business buffer, not only the latest arrival.
+            earliest_arrival = previous.earliest+previous.duration+TURNAROUND_MIN+leg[1]
+            if arrival <= t.earliest and (t.fixed or t.latest-earliest_arrival <= max_wait):
                 edges[i,j] = (leg[0], 0)
     try:
         if cp is None:
@@ -297,6 +302,7 @@ def plan_multi(*, candidates, itinerary, anchor, now, ready, deadline,
             if fixed and (r["id"] not in fixed_ids or r["status"]!="ASSIGNED"):
                 return _result("COMMITMENT_REVIEW")
             if not fixed and (c["certainty"] not in ("HYPOTHETICAL_FARE", "OWN_OFFER_PENDING", "REPLACEMENT_INVITATION")
+                              or c.get("multi_eligible") is False
                               or not c.get("invitation_id") or dt(c["expires_at"])<=now):
                 continue
             if r["vehicle"]!=policy.vehicle or (r.get("airport") not in (None,anchor["airport"])):
@@ -304,7 +310,8 @@ def plan_multi(*, candidates, itinerary, anchor, now, ready, deadline,
                 continue
             # Preserve known special equipment and stop constraints; stop geometry
             # is not collected, so do not sequence these trips.
-            if r.get("stop_extra_minutes") or r.get("wheelchair_accessible") or r.get("child_seats"):
+            if any(r.get(k) for k in ("stop_extra_minutes", "stop_extra_miles10", "wheelchair_accessible",
+                                      "child_seats", "sharing", "pickup_point", "dropoff_point")):
                 if fixed: return _result("COMMITMENT_REVIEW")
                 continue
             a,b=endpoints(r)
@@ -319,8 +326,9 @@ def plan_multi(*, candidates, itinerary, anchor, now, ready, deadline,
             latest=ceil((high-ready).total_seconds()/60)
             if fixed and (low-ready).total_seconds()%60:
                 return _result("COMMITMENT_REVIEW")
+            actual_estimate = ceil((travel_end(r,now)-at).total_seconds()/60) if fixed else 0
             t=Task(r["id"] if fixed else c["invitation_id"],a,b,earliest,latest,
-                   max(r["duration_min"],leg[1]),max(r["distance_miles10"],leg[0]),
+                   max(r["duration_min"],leg[1],actual_estimate),max(r["distance_miles10"],leg[0]),
                    c["payout"],r["seats"],r["bags"],r["vehicle"],fixed)
             if not _valid_task(t,horizon,policy):
                 if fixed: return _result("COMMITMENT_REVIEW")
@@ -332,5 +340,5 @@ def plan_multi(*, candidates, itinerary, anchor, now, ready, deadline,
         return solve_schedule(tasks=tasks,policy=policy,origin=anchor["airport"],
                               destination=destination,horizon=horizon,max_wait=max_wait,
                               cost_rate=cost_rate,time_rate=time_rate,matrix=matrix)
-    except (TypeError, KeyError, ValueError, AttributeError, OverflowError):
+    except (Problem, TypeError, KeyError, ValueError, AttributeError, OverflowError):
         return _result("CANDIDATE_REVIEW")
