@@ -2295,6 +2295,8 @@ export interface components {
             dropoff_eta_min?: number;
             /** @enum {string} */
             eta_source?: "LIVE" | "SCHEDULE";
+            /** @enum {string} */
+            pickup_eta_status?: "DELAYED";
             /** Format: date-time */
             started_at?: string;
         } & {

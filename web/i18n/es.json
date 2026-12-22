@@ -1084,7 +1084,8 @@
     "Last 30 days": "Últimos 30 días",
     "Last 90 days": "Últimos 90 días",
     "Driver set off": "Salida del conductor",
-    "Waiting for payment (not counted) · ": "Pago pendiente (no contado) · "
+    "Waiting for payment (not counted) · ": "Pago pendiente (no contado) · ",
+    " is running late. No arrival time yet": " va con retraso. Aún sin hora de llegada"
   },
   "patterns": [
     [

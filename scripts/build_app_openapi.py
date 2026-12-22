@@ -178,7 +178,7 @@ COMPONENTS = {
          "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
          "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip"),
          "trip_profile": ref("TripProfile"), "journey": obj({"picked_up_at": TIME, "dropped_off_at": TIME, "ride_minutes": INT, "pickup_on_time": BOOL, "invoice_number": S},
-                       {"booked_minutes": nullable(INT), "distance_miles10": nullable(INT)}), "rider_ready": obj({"state": enum("COMING_OUT", "AT_CAR"), "at": TIME}), "car_point": obj({"lat": NUM, "lon": NUM, "source": enum("SIMULATED")}, {"from": obj({"lat": NUM, "lon": NUM})}), "route_shape": array(array(NUM)), "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "started_at": TIME}),
+                       {"booked_minutes": nullable(INT), "distance_miles10": nullable(INT)}), "rider_ready": obj({"state": enum("COMING_OUT", "AT_CAR"), "at": TIME}), "car_point": obj({"lat": NUM, "lon": NUM, "source": enum("SIMULATED")}, {"from": obj({"lat": NUM, "lon": NUM})}), "route_shape": array(array(NUM)), "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "pickup_eta_status": enum("DELAYED"), "started_at": TIME}),
     # The rider's view of their driver (backend/trip_live.py): synthetic garage car, trips, rating after 3 ratings.
     "DriverCard": obj({"trips_completed": INT, "rating": nullable(NUM), "ratings_count": INT},
                       {"vehicle": obj({"make": S, "model": S, "model_year": INT, "color": S, "plate": S, "body": S})}),
