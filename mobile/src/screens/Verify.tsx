@@ -24,7 +24,8 @@ const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().
 
 export function useVerification() {
   const { api, conn } = useApp();
-  const { data } = useLoad(() => (conn.mode === "pilot" ? Promise.resolve(null) : api.get<Verification>("/verification")), [conn.mode]);
+  // Signed-in pilot: only when the server has driver checks switched on (#127); otherwise it answers 409.
+  const { data } = useLoad(() => (conn.mode === "pilot" ? api.get<Verification>("/verification").catch(() => null) : api.get<Verification>("/verification")), [conn.mode]);
   return data;
 }
 

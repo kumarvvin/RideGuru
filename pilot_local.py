@@ -91,6 +91,11 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("--init-reviewer",metavar="SYNTHETIC_USERNAME")
     args=parser.parse_args()
+    if os.getenv("RIDEGURU_PILOT_VERIFICATION")=="1":
+        # Synthetic pilot only (#127): sample driver documents, decided by a reviewer.
+        from backend.pilot_market import PilotMarket
+        PilotMarket.VERIFICATION=True
+        print("Driver checks are on for this synthetic pilot.")
     if os.getenv("RIDEGURU_PILOT_BUSINESS")=="1":
         # Synthetic pilot only (#116): driver businesses with random codes, consent and checkout.
         from backend.pilot_market import PilotMarket
