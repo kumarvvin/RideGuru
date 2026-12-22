@@ -88,6 +88,10 @@ COMPONENTS = {
                     "collection": enum("IN_APP", "DIRECT"), "app_fee_cents": CENTS, "app_fee_percent": INT, "owed_to_coop_cents": CENTS,
                     "suggested_fare_cents": CENTS, "driver_raise_cents": INT, "shared": BOOL, "riders": INT, "discount_percent": INT, "rate_card_version": S, "fare_policy_version": S,
                     "flash_discount_percent": INT, "regular_total_cents": CENTS}),
+    "SavedPlace": obj({"id": UUID, "kind": enum("HOME", "WORK", "OTHER"), "name": S,
+                       "point": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "label": S}),
+                       "pickup_note": nullable(S), "version": INT, "updated_at": TIME}),
+    "SavedPlaces": obj({"places": array(ref("SavedPlace")), "max": INT}, {"synthetic": BOOL}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL}),
     "Session": obj({"token": S, "account": ref("Account"), "expires_in_seconds": INT}),
     "Experience": obj(optional={
@@ -339,6 +343,14 @@ OPS = [
      obj({"request_id": KEY, "pickup_at": S}, extra=False), RIDE),
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
+    ("GET", "/saved-places", R, BOTH, "Home, Work and other places saved on the account (private to the rider)", None, ref("SavedPlaces")),
+    ("POST", "/saved-places", R, BOTH, "Save a place (one Home, one Work, up to 20), with an optional note for the driver",
+     obj({"request_id": S, "kind": enum("HOME", "WORK", "OTHER"), "name": S, "point": obj({"lat": {"type": "number"}, "lon": {"type": "number"}}, {"label": S})},
+         {"pickup_note": nullable(S)}, extra=False), ref("SavedPlace")),
+    ("POST", "/saved-places/{id}/update", R, BOTH, "Rename a place, change its kind, point or note",
+     obj({"request_id": S, "expected_version": INT}, {"kind": enum("HOME", "WORK", "OTHER"), "name": S,
+         "point": obj({"lat": {"type": "number"}, "lon": {"type": "number"}}, {"label": S}), "pickup_note": nullable(S)}, extra=False), ref("SavedPlace")),
+    ("POST", "/saved-places/{id}/delete", R, BOTH, "Delete a saved place", obj({"request_id": S}, extra=False), ref("SavedPlaces")),
     ("GET", "/travel-profiles", R, BOTH, "Personal and Business profiles, and reward points", None, ref("TravelProfiles")),
     ("POST", "/travel-profiles/business", R, BOTH, "Add or change the business profile",
      obj({"request_id": KEY, "company": S, "expense_code": nullable(S), "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING"),
@@ -546,7 +558,7 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
+CREATED = {("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"),
            ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"),
            ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding")}
 PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
