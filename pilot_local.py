@@ -96,6 +96,10 @@ def main():
         from backend.pilot_market import PilotMarket
         PilotMarket.VERIFICATION=True
         print("Driver checks are on for this synthetic pilot.")
+    if os.getenv("RIDEGURU_PILOT_PROVIDERS")=="off":
+        # Hide the synthetic Google/Apple test sign-in (#126); real providers are never on here.
+        from backend.pilot_market import PilotMarket
+        PilotMarket.PROVIDER_MODE="OFF"
     if os.getenv("RIDEGURU_PILOT_BUSINESS")=="1":
         # Synthetic pilot only (#116): driver businesses with random codes, consent and checkout.
         from backend.pilot_market import PilotMarket
