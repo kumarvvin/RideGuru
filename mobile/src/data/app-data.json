@@ -1842,7 +1842,15 @@
    "Card cost on waiting and tolls": "Costo de tarjeta por espera y peajes",
    "Report tolls during the ride": "Reporta los peajes durante el viaje",
    "No tolls are waiting for your answer": "No hay peajes esperando tu respuesta",
-   "The rider already approved the tolls": "El pasajero ya aprobó los peajes"
+   "The rider already approved the tolls": "El pasajero ya aprobó los peajes",
+   "Delete my account": "Eliminar mi cuenta",
+   "Type DELETE to confirm": "Escribe DELETE para confirmar",
+   "Your account was deleted.": "Tu cuenta fue eliminada.",
+   "This removes your sign-in, name, phone link, saved places, contacts and settings. Past rides, payments and safety reports are kept without your name. You can't delete while a ride is booked or under way, or money is owed.": "Esto elimina tu acceso, nombre, teléfono vinculado, lugares guardados, contactos y ajustes. Los viajes, pagos y reportes de seguridad pasados se conservan sin tu nombre. No puedes eliminarla mientras tengas un viaje reservado o en curso, o dinero pendiente.",
+   "You have a ride booked or under way. Finish or cancel it first.": "Tienes un viaje reservado o en curso. Termínalo o cancélalo primero.",
+   "A refund request is still open. Wait for it to be decided.": "Hay una solicitud de reembolso abierta. Espera a que se decida.",
+   "You have test earnings not yet paid out. Ask for your payout first.": "Tienes ganancias de prueba sin pagar. Pide tu pago primero.",
+   "Team accounts are removed by a co-op admin": "Las cuentas del equipo las elimina un administrador de la cooperativa"
   },
   "patterns": [
    [

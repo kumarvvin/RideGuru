@@ -1281,6 +1281,35 @@ def tolls(browser, log):
         log("driver reported $7.25 tolls on the web; rider approved on the phone; itemised at cost")
 
 
+def delete_account(browser, log):
+    """#89 (signed in): a rider deletes their account from Account; sign-in stops working."""
+    with server(pilot=True) as base:
+        web = Screen(browser, base, "web-delete")
+        web.sign_up("rider-delete")
+        time.sleep(1.0)
+        web.tab("Account")
+        web.page.click('[data-delete-account] summary')
+        web.page.fill("#delete-confirm", "nope")
+        web.page.locator('[data-delete-account] button:has-text("Delete my account")').click()
+        time.sleep(0.8)
+        check("Type DELETE" in web.toast(), "confirmation needed: " + web.toast())
+        if not web.page.locator("#delete-confirm").is_visible():
+            web.page.click('[data-delete-account] summary')
+        web.page.fill("#delete-confirm", "DELETE")
+        web.page.locator('[data-delete-account] button:has-text("Delete my account")').click()
+        time.sleep(1.2)
+        check("Your account was deleted" in web.toast(), "deleted: " + web.toast())
+        check("Create a test account" in web.text(), "back at sign-in")
+        refused = ""
+        try:
+            api(base, "/auth/login", {"username": "rider-delete", "password": PASSWORD})
+        except Exception as e:   # the helper raises with the status in its message
+            refused = str(e)
+        check("401" in refused, "sign-in refused: " + refused)
+        check(not web.errors, web.errors)
+        log("rider deleted their account after typing DELETE; sign-in refused")
+
+
 def trip_contact(browser, log):
     """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
     with server(pilot=False) as base, mobile_app(base) as url:
@@ -2508,6 +2537,7 @@ JOURNEYS = {
     "sos": sos,
     "block_driver": block_driver,
     "tolls": tolls,
+    "delete_account": delete_account,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,
     "mobile_booking": mobile_booking,
