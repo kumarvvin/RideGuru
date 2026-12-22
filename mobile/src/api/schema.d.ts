@@ -347,6 +347,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/driver/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your day: paid earnings so far, rides done and booked, next pickup with a leave-by time when it can be worked out, and the next 24 hours */
+        get: operations["getDriverToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/empty-legs": {
         parameters: {
             query?: never;
@@ -2515,6 +2532,68 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        DayRide: {
+            /** Format: uuid */
+            ride_id: string;
+            /** Format: date-time */
+            pickup_at: string;
+            from_area: string;
+            to_area: string;
+            status: string;
+            direction?: string | null;
+            driver_stage?: string | null;
+            distance_miles10?: number | null;
+            duration_min?: number | null;
+            driver_take_cents?: number | null;
+            collection?: string;
+            conflict?: string;
+            /** @enum {string} */
+            state?: "CONFIRMED" | "OFFER_SENT";
+            /** Format: date-time */
+            offer_expires_at?: string;
+            leave_at?: string | null;
+            /** @enum {string} */
+            leave_basis?: "AFTER_PREVIOUS_RIDE" | "UNKNOWN";
+        } & {
+            [key: string]: unknown;
+        };
+        DriverToday: {
+            /** Format: date */
+            date: string;
+            synthetic: boolean;
+            online: {
+                declared: boolean;
+                effective: boolean;
+                until: string | null;
+                reasons: string[];
+            } & {
+                [key: string]: unknown;
+            };
+            earnings: {
+                net_cents: number;
+                fares_cents: number;
+                tips_cents: number;
+                card_fees_cents: number;
+                dues_cents: number;
+                paid_trips: number;
+                pending_trips: number;
+                receivable_cents: number;
+            } & {
+                [key: string]: unknown;
+            };
+            rides: {
+                done: number;
+                booked: number;
+                max?: number;
+            } & {
+                [key: string]: unknown;
+            };
+            current: components["schemas"]["DayRide"] | null;
+            next_pickup: components["schemas"]["DayRide"] | null;
+            schedule: components["schemas"]["DayRide"][];
+        } & {
+            [key: string]: unknown;
+        };
         DriverStatement: {
             /** @enum {string} */
             period: "week" | "month" | "quarter" | "year" | "last-year";
@@ -3767,6 +3846,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriverStatement"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getDriverToday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriverToday"];
                 };
             };
             /** @description Error */

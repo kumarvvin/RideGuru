@@ -1502,6 +1502,49 @@
         }
       }
     },
+    "/driver/today": {
+      "get": {
+        "operationId": "getDriverToday",
+        "summary": "Your day: paid earnings so far, rides done and booked, next pickup with a leave-by time when it can be worked out, and the next 24 hours",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverToday"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/empty-legs": {
       "get": {
         "operationId": "getEmptyLegs",
@@ -11299,6 +11342,269 @@
           "owed_to_coop_cents",
           "miles10",
           "minutes"
+        ]
+      },
+      "DayRide": {
+        "type": "object",
+        "properties": {
+          "ride_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "from_area": {
+            "type": "string"
+          },
+          "to_area": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "driver_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distance_miles10": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "driver_take_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection": {
+            "type": "string"
+          },
+          "conflict": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "OFFER_SENT"
+            ]
+          },
+          "offer_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leave_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leave_basis": {
+            "type": "string",
+            "enum": [
+              "AFTER_PREVIOUS_RIDE",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "ride_id",
+          "pickup_at",
+          "from_area",
+          "to_area",
+          "status"
+        ]
+      },
+      "DriverToday": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "online": {
+            "type": "object",
+            "properties": {
+              "declared": {
+                "type": "boolean"
+              },
+              "effective": {
+                "type": "boolean"
+              },
+              "until": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "declared",
+              "effective",
+              "until",
+              "reasons"
+            ]
+          },
+          "earnings": {
+            "type": "object",
+            "properties": {
+              "net_cents": {
+                "type": "integer"
+              },
+              "fares_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tips_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "card_fees_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "dues_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "paid_trips": {
+                "type": "integer"
+              },
+              "pending_trips": {
+                "type": "integer"
+              },
+              "receivable_cents": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "net_cents",
+              "fares_cents",
+              "tips_cents",
+              "card_fees_cents",
+              "dues_cents",
+              "paid_trips",
+              "pending_trips",
+              "receivable_cents"
+            ]
+          },
+          "rides": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "booked": {
+                "type": "integer"
+              },
+              "max": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "done",
+              "booked"
+            ]
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayRide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_pickup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayRide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayRide"
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "date",
+          "synthetic",
+          "online",
+          "earnings",
+          "rides",
+          "current",
+          "next_pickup",
+          "schedule"
         ]
       },
       "DriverStatement": {

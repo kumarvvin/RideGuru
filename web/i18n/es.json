@@ -1103,7 +1103,19 @@
     "First page": "Primera página",
     "Next 50": "Siguientes 50",
     "New code": "Código nuevo",
-    "New code ready. The old one no longer works; customers who joined stay.": "Código nuevo listo. El anterior ya no funciona; los clientes que se unieron se quedan."
+    "New code ready. The old one no longer works; customers who joined stay.": "Código nuevo listo. El anterior ya no funciona; los clientes que se unieron se quedan.",
+    "Today's net (paid)": "Neto de hoy (cobrado)",
+    "Today's rides": "Viajes de hoy",
+    "Next pickup": "Próxima recogida",
+    "Leave now": "Sal ahora",
+    "Allow time to get there: there's no earlier ride to plan from": "Calcula tu tiempo para llegar: no hay un viaje anterior para planificar",
+    "No booked pickups yet.": "Aún no hay recogidas reservadas.",
+    "Next 24 hours": "Próximas 24 horas",
+    "On the trip": "En el viaje",
+    "Schedule clash: check timings": "Choque de horario: revisa los tiempos",
+    " waiting for payment": " esperando pago",
+    "Choose the car you're driving": "Elige el auto que manejas",
+    "Your driver checks aren't current": "Tus verificaciones de conductor no están al día"
   },
   "patterns": [
     [

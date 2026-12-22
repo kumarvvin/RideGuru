@@ -20,6 +20,8 @@ APP_FEE_PERCENT = 5  # payment_choice.APP_FEE_PERCENT: what direct pay saved
 
 
 def period_range(period, today):
+    if period == "today":   # the driver's day view (#128); not a statement period
+        return today, today
     if period == "week":
         return today - timedelta(days=6), today
     if period == "month":
