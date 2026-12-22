@@ -364,6 +364,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/emergency-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your emergency contacts (up to 3; numbers shown as a hint) */
+        get: operations["getEmergencyContacts"];
+        put?: never;
+        /** Save an emergency contact: a name and a fictional 555-0100..0199 test number */
+        post: operations["postEmergencyContacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/emergency-contacts/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove an emergency contact; they get no later alerts */
+        post: operations["postEmergencyContactsByIdDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/empty-legs": {
         parameters: {
             query?: never;
@@ -1323,6 +1358,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** SOS on a live ride: opens an alert and sends your contacts a trip link (simulated). Call 911 if in danger */
+        post: operations["postRequestsByIdSos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/start": {
         parameters: {
             query?: never;
@@ -1574,6 +1626,40 @@ export interface paths {
         put?: never;
         /** Take a shared trip: every ride in it is assigned to you */
         post: operations["postSharedTripsByIdTake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your SOS alerts */
+        get: operations["getSos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sos/{id}/safe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** I'm safe: closes the alert and tells your contacts (simulated) */
+        post: operations["postSosByIdSafe"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2392,6 +2478,49 @@ export interface components {
             proposed_at: string;
             /** Format: date-time */
             answered_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        EmergencyContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            number_hint: string;
+            /** Format: date-time */
+            added_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        SosAlert: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ride_id: string;
+            /** @enum {string} */
+            role: "RIDER" | "DRIVER";
+            /** @enum {string} */
+            status: "ACTIVE" | "SAFE" | "CLOSED_BY_STAFF";
+            /** Format: date-time */
+            raised_at: string;
+            /** Format: date-time */
+            closed_at: string;
+            closed_by: string;
+            ride_status_at_alert: string;
+            contacts_alerted: number;
+            call_911: string;
+            trip_link_path: string;
+            sent: ({
+                to: string;
+                number_hint: string;
+                /** @enum {string} */
+                kind: "ALERT" | "ALL_CLEAR";
+                text: string;
+                /** Format: date-time */
+                at: string;
+                simulated: boolean;
+            } & {
+                [key: string]: unknown;
+            })[];
         } & {
             [key: string]: unknown;
         };
@@ -4054,6 +4183,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriverToday"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getEmergencyContacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        contacts: components["schemas"]["EmergencyContact"][];
+                        max: number;
+                        synthetic: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postEmergencyContacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    name: string;
+                    number: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyContact"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postEmergencyContactsByIdDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        removed: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Error */
@@ -6587,6 +6832,44 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdSos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SosAlert"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postRequestsByIdStart: {
         parameters: {
             query?: never;
@@ -7224,6 +7507,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SosAlert"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postSosByIdSafe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SosAlert"];
                 };
             };
             /** @description Error */

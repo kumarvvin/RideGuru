@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Help during or after a ride (safety reports, support cases), private ratings and flights.
+import { SosButton } from "./Emergency";
 import React, { useState } from "react";
 import { Linking, View } from "react-native";
 import type { Ride } from "../api/client";
@@ -45,6 +46,7 @@ function HelpSheet({ r, onClose }: { r: Ride; onClose: () => void }) {
     <Sheet title="Get help" visible onClose={onClose}>
       <Banner kind="warn">In danger? Call 911 now. RideGuru doesn't contact emergency services.</Banner>
       <Button label="Call 911" onPress={() => { Linking.openURL("tel:911").catch(() => toast("Dial 911 from your phone.", true)); }} />
+      <SosButton r={r} onDone={onClose} />
       <Label>Report a safety problem · what happened?</Label>
       <Choices label="Safety problem" value={safety} onChange={setSafety} options={HELP.safety.map((k) => [k, HELP_NAMES[k]] as [string, string])} />
       <Button label="Send safety report" onPress={send(() => api.post("/requests/{id}/safety-report", { category: safety },

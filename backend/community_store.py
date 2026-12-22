@@ -33,7 +33,7 @@ SCHEMA_VERSION = 8
 DEMO_SCHEMA_VERSION = 7
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
-        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes")
+        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes", "_emergency_contacts", "_sos_alerts")
 TUPLE_KEYS = {"_action_keys", "_request_keys", "_bid_keys"}
 
 def encode(value):
@@ -59,8 +59,8 @@ QUIET_FOR = timedelta(0)
 PER_RIDE = ("_invites", "_offers", "_action_keys", "_released", "_original_requests", "_request_keys",
             "_bid_keys", "_dispatch_state", "_journeys", "_messages", "_share_links", "_proposals",
             "_payments", "_journal", "_refund_requests", "_feedback", "_support_cases", "_flight_plans",
-            "_inbox", "_cases")
-CLOSED_CASE = ("RESOLVED", "CLOSED", "APPROVED", "REJECTED", "REFUNDED", "DECLINED")
+            "_inbox", "_cases", "_sos_alerts")
+CLOSED_CASE = ("RESOLVED", "CLOSED", "APPROVED", "REJECTED", "REFUNDED", "DECLINED", "SAFE", "CLOSED_BY_STAFF")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -484,7 +484,7 @@ class SQLiteMarket:
             if bucket not in PER_RIDE:
                 blocked |= refs & candidates   # shared data still points at the ride: keep it live
                 continue
-            if refs and bucket in ("_cases", "_support_cases", "_refund_requests") and \
+            if refs and bucket in ("_cases", "_support_cases", "_refund_requests", "_sos_alerts") and \
                     decoded(bucket, row[0]).get("status") not in CLOSED_CASE:
                 blocked |= refs & candidates   # open case or refund: keep the ride live
             if refs:

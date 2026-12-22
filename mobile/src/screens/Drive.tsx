@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
 import { DriverNote, DropoffAsk } from "./PickupNote";
+import { SosBanner } from "./Emergency";
 import React, { useState } from "react";
 import { Linking, Platform, Pressable, TextInput, View } from "react-native";
 import type { Availability, Invitation, Ride } from "../api/client";
@@ -343,6 +344,7 @@ export function RidesScreen() {
         <Card key={r.id} highlight={idx === 0}>
           <H2>{ends(r)[0]} pickup · {when(r.pickup_at)}</H2>
           <Muted>{routeText(r)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
+          <SosBanner r={r} />
           <DriverNote r={r} />
           <DropoffAsk r={r} />
           {idx === 0 || r.status === "IN_PROGRESS" ? <TripTracker r={r} driver /> : null}

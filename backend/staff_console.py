@@ -54,6 +54,8 @@ UUID = r"[a-f0-9-]{36}"
 GATES = (
     ("GET", r"/safety-cases", "cases.read"),
     ("POST", rf"/safety-cases/{UUID}/decision", "cases.decide"),
+    ("GET", r"/sos-alerts", "cases.read"),
+    ("POST", rf"/sos-alerts/{UUID}/close", "cases.decide"),
     ("GET", r"/ops-status", "ops.read"),
     ("POST", r"/dispatch-cycle", "dispatch.run"),
     ("GET", r"/recovery-desk", "ops.read"),

@@ -1087,6 +1087,54 @@ def dropoff_change(browser, log):
         log("rider previewed and sent a new drop-off; driver accepted on the phone; route and price changed")
 
 
+def sos(browser, log):
+    """#90: rider saves a contact on the web, presses SOS, staff see the alert, rider taps I'm safe."""
+    with server(pilot=False) as base:
+        pickup = datetime.now(timezone.utc) + timedelta(minutes=45)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "sos-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = demo_get(base, "driver-a", "/invitations")[0]
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": "sos-0002", "driver_fare_cents": invite["suggested_fare_cents"]})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+
+        web = Screen(browser, base, "web-rider-sos")
+        web.tab("Account")
+        web.page.fill("#ec-name", "Test Contact A")
+        web.page.fill("#ec-number", "713-555-0142")
+        web.tap("Add contact")
+        time.sleep(1.0)
+        check("Test Contact A · •••-0142" in web.text(), "contact saved: " + web.text()[-300:])
+        web.tab("Trips")
+        web.tap("Get help")
+        check(web.page.locator('a[href="tel:911"]').count() >= 1, "Call 911 stays in the sheet")
+        web.tap("Send SOS to my emergency contacts")
+        time.sleep(1.0)
+        check("SOS sent to 1 contact" in web.toast(), "SOS toast: " + web.toast())
+        web.tab("Account")
+        web.tab("Trips")
+        time.sleep(1.0)
+        check(web.page.locator("[data-sos-active]").count() == 1, "SOS banner on the ride")
+
+        context = browser.new_context(viewport={"width": 1280, "height": 860})
+        page = context.new_page()
+        page.goto(base + "/admin")
+        page.wait_for_selector("#staff-pick")
+        page.select_option("#staff-pick", "staff-safety")
+        time.sleep(1.2)
+        page.click('nav button[data-section="safety"]')
+        time.sleep(1.0)
+        check(page.locator("[data-sos]").count() == 1 and "Test Contact" not in page.inner_text("main"), "staff see the alert, not the contacts")
+
+        web.tap("I'm safe")
+        time.sleep(1.0)
+        check(web.page.locator("[data-sos-active]").count() == 0, "banner gone after I'm safe")
+        check(demo_get(base, "rider-a", "/sos")[0]["status"] == "SAFE", "alert closed")
+        check(not web.errors, web.errors)
+        context.close()
+        log("contact saved; SOS sent with Call 911 kept; staff saw the alert; I'm safe closed it")
+
+
 def trip_contact(browser, log):
     """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
     with server(pilot=False) as base, mobile_app(base) as url:
@@ -2311,6 +2359,7 @@ JOURNEYS = {
     "signed_in": signed_in_requirements_and_delay,
     "pickup_note": pickup_note,
     "dropoff_change": dropoff_change,
+    "sos": sos,
     "mobile_booking": mobile_booking,
     "mobile_demo_ride": mobile_demo_ride,
     "mobile_demo_safety": mobile_demo_safety,

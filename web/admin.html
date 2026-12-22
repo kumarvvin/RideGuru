@@ -328,10 +328,23 @@ function caseCard(c) {
     can("cases.decide") && c.status === "ACKNOWLEDGED" ? h("button", { type: "button", class: "btn dark", onclick: decide("RESOLVE", "SYNTHETIC_CHECK_COMPLETE", "Report closed.") }, "Close report") : null);
 }
 
+// #90: SOS alerts from riders and drivers. Staff see the ride and status, never the person's contacts.
+function sosCard(a) {
+  return h("div", { class: "card", "data-sos": a.id },
+    h("div", { class: "row" }, h("b", {}, "SOS from the " + (a.role === "DRIVER" ? "driver" : "rider")), chip(a.status === "ACTIVE" ? "active" : a.status.replace(/_/g, " ").toLowerCase(), a.status === "ACTIVE" ? "warn" : "ok")),
+    h("div", { class: "small muted" }, "Ride " + short(a.ride_id) + " · raised " + when(a.raised_at) + " · ride now " + (a.ride_status || "?").toLowerCase().replace(/_/g, " ") + " · " + a.contacts_alerted + " contact(s) alerted (simulated)"),
+    can("cases.decide") && a.status === "ACTIVE" ? h("button", { type: "button", class: "btn dark", onclick: act(() => api("/sos-alerts/" + a.id + "/close", { request_id: key() }), "Alert closed.") }, "Close after checking in") : null);
+}
+
 async function renderSafety() {
   const cases = await api("/safety-cases");
   const open = cases.filter(c => c.status !== "RESOLVED");
-  return [h("h1", {}, "Safety reports"),
+  const alerts = await api("/sos-alerts").catch(() => []);
+  const live = alerts.filter(a => a.status === "ACTIVE");
+  return [h("h1", {}, "Safety"),
+    h("h2", {}, "SOS alerts"),
+    live.length ? h("div", { class: "stack" }, live.map(sosCard)) : h("div", { class: "empty" }, "No open SOS alerts."),
+    h("h2", { style: "margin-top:20px" }, "Safety reports"),
     can("cases.decide") ? null : h("p", { class: "muted" }, "You can read reports. A safety reviewer starts and closes them."),
     open.length ? h("div", { class: "stack" }, open.map(caseCard)) : h("div", { class: "empty" }, "No open safety reports."),
     cases.length > open.length ? h("p", { class: "muted small" }, (cases.length - open.length) + " closed.") : null];
