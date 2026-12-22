@@ -53,7 +53,10 @@ class ReturnTests(unittest.TestCase):
         self.assertEqual(x["kind"],"FULL_RETURN");self.assertEqual(x["paid_miles10"],710)
         self.assertEqual(x["empty_miles10"],0);self.assertEqual(x["physical_miles10"],710)
         self.assertEqual(x["certainty"],"HYPOTHETICAL_FARE")
-        self.assertEqual(x["projected_driver_payout_cents"],8500)
+        # #115: the fare tried out is 8500; the driver nets it less the in-app fee, as a real bid would.
+        self.assertEqual(x["projected_driver_fare_cents"],8500)
+        self.assertEqual(x["projected_driver_payout_cents"],8500-x["app_fee_cents"])
+        self.assertGreater(x["app_fee_cents"],0)
         self.assertEqual(x["wait_min_range"],[10,70])
         self.assertEqual(x["pickup_window_start"],self.at(180))
         self.assertNotIn("pickup_at",x);self.assertNotIn("booking_id",x);self.assertNotIn("passenger",x)
@@ -102,7 +105,7 @@ class ReturnTests(unittest.TestCase):
         a=self.anchor();self.create("rider-b","FROM_AIRPORT",190)
         inv=self.invite("driver-b","Galveston","FROM_AIRPORT")
         self.bid("driver-b",inv,inv["max_fare_cents"])  # another driver's highest allowed price stays private
-        self.assertEqual(self.plan(a)["recommended"]["projected_driver_payout_cents"],8500)
+        self.assertEqual(self.plan(a)["recommended"]["projected_driver_fare_cents"],8500)   # #115: fare tried out; payout is net of the fee
         self.now+=timedelta(minutes=11)
         self.assertEqual(self.plan(a)["decision"],"LEAVE_IF_NO_MATCH")
     def test_hold_and_eligibility(self):

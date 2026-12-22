@@ -11,7 +11,7 @@ import { TimePicker } from "./Book";
 type Anchor = components["schemas"]["ReturnAnchor"];
 type Option = {
   kind: string; invitation_id?: string; feasible: boolean; certainty?: string; paid_miles10?: number; empty_miles10?: number;
-  wait_min_range?: [number, number]; arrive_by: string; incremental_value_cents: number; projected_driver_payout_cents: number;
+  wait_min_range?: [number, number]; arrive_by: string; incremental_value_cents: number; projected_driver_payout_cents: number; projected_driver_fare_cents: number; app_fee_cents?: number;
 };
 type Plan = { decision: string; options: Option[] };
 
@@ -94,9 +94,9 @@ export function ReturnPanel({ anchor }: { anchor: Anchor }) {
                 <Muted small>{[o.wait_min_range ? `${o.wait_min_range[0]}–${o.wait_min_range[1]} min wait` : "", "home by " + clock(o.arrive_by)].filter(Boolean).join(" · ")}</Muted>
                 {o.incremental_value_cents > 0 ? <Text style={{ color: C.ok, fontWeight: "600" }}>About {money(o.incremental_value_cents)} better than driving back empty</Text> : null}
                 {done ? <Banner kind="ok">Offer sent</Banner> : (
-                  <Button label={"Offer " + money(o.projected_driver_payout_cents)} onPress={async () => {
+                  <Button label={"Offer " + money(o.projected_driver_fare_cents) + (o.app_fee_cents ? " · you get " + money(o.projected_driver_payout_cents) : "")} onPress={async () => {
                     try {
-                      await api.post("/invitations/{id}/bid", { driver_fare_cents: o.projected_driver_payout_cents },
+                      await api.post("/invitations/{id}/bid", { driver_fare_cents: o.projected_driver_fare_cents },
                         { id: o.invitation_id, action: "bid:" + o.invitation_id });
                       setSent({ ...sent, [o.invitation_id!]: true });
                       toast("Offer sent. The rider decides.");

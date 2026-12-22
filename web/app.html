@@ -3801,8 +3801,8 @@ function returnResult(anchor, f, plan) {
         o.incremental_value_cents > 0 ? h("span", { class: "small", style: "color:var(--ok);font-weight:600" },
           "About " + money(o.incremental_value_cents) + " better than driving back empty") : null),
       sent ? h("span", { class: "chip ok" }, "Offer sent")
-        : btn("Offer " + money(o.projected_driver_payout_cents), "btn", async () => {
-          const cents = o.projected_driver_payout_cents;
+        : btn("Offer " + money(o.projected_driver_fare_cents) + (o.app_fee_cents ? " · you get " + money(o.projected_driver_payout_cents) : ""), "btn", async () => {
+          const cents = o.projected_driver_fare_cents;
           const sentOffer = await api("/invitations/" + o.invitation_id + "/bid", { driver_fare_cents: cents }, "bid:" + o.invitation_id);
           f.sent[o.invitation_id] = true;
           state.sentOffers[o.invitation_id] = { cents, status: sentOffer.status };
@@ -3825,7 +3825,7 @@ async function returnWatchCard() {
     card.append(h("div", { class: "inset" },
       h("div", { class: "stack" }, h("b", {}, "Match: " + miles(m.paid_miles10) + " paid"),
         h("span", { class: "muted small" }, "Home by " + clock(m.arrive_by))),
-      btn("Offer " + money(m.projected_driver_payout_cents), "btn", async () => {
+      btn("Offer " + money(m.projected_driver_fare_cents) + (m.app_fee_cents ? " · you get " + money(m.projected_driver_payout_cents) : ""), "btn", async () => {
         await api("/invitations/" + m.invitation_id + "/return-offer", { expected_version: w.version }, "return-offer:" + m.invitation_id);
         toast("Return offer sent. The rider decides.");
       })));

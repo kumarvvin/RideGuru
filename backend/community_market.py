@@ -1319,7 +1319,9 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
         candidates=[]
         for x in itinerary:
             if x["status"]=="ASSIGNED" and x.get("driver")==uid and self._eligible(uid,x):
-                candidates.append({"ride":x,"certainty":"CONFIRMED","payout":x["locked_pricing"]["driver_payout_cents"]})
+                lp=x["locked_pricing"]
+                candidates.append({"ride":x,"certainty":"CONFIRMED","payout":lp["driver_payout_cents"],
+                                   "fare":lp["driver_fare_cents"],"collection":lp.get("collection")})
         seen=set()
         for iid,inv in self._invites.items():
             if inv["driver"]!=uid:continue
@@ -1331,15 +1333,18 @@ class CommunityMarket(StaffConsole, DriverBusiness, DriverVehicles, DriverVerifi
             # No reviewed/rejected/pending anomalies are presented as available.
             if any(o["status"] in ("REVIEW_REQUIRED","REJECTED") for o in offers):continue
             if x["status"]=="RECOVERY_PENDING":
-                payout=x["locked_pricing"]["driver_payout_cents"]
+                p=x["locked_pricing"]
                 certainty="REPLACEMENT_INVITATION"
             else:
                 own=next((o for o in offers if o["status"]=="OFFERED" and o["expires_at"]>now),None)
-                payout=own["pricing"]["driver_payout_cents"] if own else hypothetical
-                if not own and payout<REVIEW_UNDER:continue
+                if not own and hypothetical<REVIEW_UNDER:continue
+                # #115: a fare the driver is only trying out is priced exactly as their bid would be
+                # (same fee, same way of being paid), so the plan's "you get" matches the real offer.
+                p=own["pricing"] if own else breakdown(hypothetical,x["airport"],fair_fares.suggested_fare(x),self._collection_for(uid,x))
                 certainty="OWN_OFFER_PENDING" if own else "HYPOTHETICAL_FARE"
+            payout=p["driver_payout_cents"]
             seen.add(x["id"])
-            candidates.append({"ride":x,"certainty":certainty,"payout":payout,
+            candidates.append({"ride":x,"certainty":certainty,"payout":payout,"fare":p["driver_fare_cents"],"collection":p.get("collection"),
                                "invitation_id":iid,"expires_at":inv["expires_at"].isoformat()})
         return return_advisory(anchor=r,now=now,destination=destination,deadline=deadline,max_wait=max_wait,
                                min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix)
