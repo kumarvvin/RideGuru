@@ -66,6 +66,17 @@ def evaluate(profile,ride,now):
         start, finish = ride.get('zone'), ride.get('destination_zone')
         city = (isinstance(start,str) and isinstance(finish,str) and
                 start in ZONES and finish in ZONES and start != finish)
+        if not city and isinstance(start, str) and start == finish and start in ZONES:
+            # Same area is valid only for two independently validated city points.
+            from . import places_geo as geo
+            from .app import Problem
+            try:
+                a = geo.point(ride.get("pickup_point"), "pickup")
+                b = geo.point(ride.get("dropoff_point"), "drop-off")
+                city = (geo.area_of(a) == geo.area_of(b) == start and
+                        geo.miles_between((a["lat"], a["lon"]), (b["lat"], b["lon"])) >= geo.MIN_TRIP_MI)
+            except Problem:
+                city = False
     if not city and (permit is None or permit<=max(now,end)): reasons.append('AIRPORT_AUTHORIZATION')
     stamp=moment(c.get('checked_at'))
     if stamp is None or not timedelta(0)<=now-stamp<=timedelta(hours=24): reasons.append('CLEANLINESS_CHECK_STALE')

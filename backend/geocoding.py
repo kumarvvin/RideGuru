@@ -180,8 +180,30 @@ def _house_number(q):
     return m.group(1).lower() if m else None
 
 
-def _has_house(features, number):
-    return any((f["properties"].get("housenumber") or "").lower() == number for f in features)
+_ABBREVIATIONS = dict(street="st", road="rd", lane="ln", circle="cir", drive="dr",
+                      court="ct", boulevard="blvd", avenue="ave", trail="trl", parkway="pkwy",
+                      way="way", place="pl", north="n", south="s", east="e", west="w")
+
+
+def _words(value):
+    return [_ABBREVIATIONS.get(w, w) for w in re.findall(r"[a-z0-9]+", str(value).lower())]
+
+
+def _matches_address(f, number, query):
+    p = f["properties"]
+    if str(p.get("housenumber", "")).lower() != number:
+        return False
+    street = _words(p.get("street", ""))
+    words = _words(query)
+    if not street or words[1:1+len(street)] != street:
+        return False
+    zip_code = re.search(r"\b(\d{5})(?:-\d{4})?\s*$", query)
+    if zip_code and str(p.get("postcode", ""))[:5] != zip_code[1]:
+        return False
+    rest = words[1+len(street):]
+    city = _words(p.get("city", ""))
+    return not rest or rest[0] in ("tx", "texas", "apt", "unit", "suite", "ste") or \
+        rest[0].isdigit() or bool(city and rest[:len(city)] == city)
 
 
 def _cached(key, compute):
@@ -203,7 +225,7 @@ def _cached(key, compute):
     return value
 
 
-def search(q):
+def search(q, *, suggest=False):
     q = " ".join((q or "").split())[:120]
     if len(q) < 3:
         return {"type": "FeatureCollection", "features": []}
@@ -211,7 +233,7 @@ def search(q):
         number, found, asked, errors, chain = _house_number(q), [], 0, 0, providers()
         for name in chain:
             # Nominatim only fills in a house number the providers before it missed.
-            if name == "nominatim" and len(chain) > 1 and (not number or _has_house(found, number)):
+            if name == "nominatim" and (suggest or (len(chain) > 1 and not number)):
                 continue
             asked += 1
             try:
@@ -219,10 +241,9 @@ def search(q):
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 errors += 1
                 continue
-            # An exact house match goes first.
-            if number and _has_house(got, number):
-                found = [f for f in got if (f["properties"].get("housenumber") or "").lower() == number] + found + \
-                        [f for f in got if (f["properties"].get("housenumber") or "").lower() != number]
+            exact = [f for f in got if number and _matches_address(f, number, q)]
+            if exact:
+                found = exact + found + [f for f in got if f not in exact]
                 break
             found += got
         if errors and errors == asked:
@@ -234,9 +255,11 @@ def search(q):
             k = (round(lat, 4), round(lon, 4), p.get("housenumber"), p.get("name"))
             if k not in seen:
                 seen.add(k)
+                if number:
+                    f = {**f, "address_match": _matches_address(f, number, q)}
                 unique.append(f)
         return {"type": "FeatureCollection", "features": unique[:LIMIT]}, errors == 0
-    return _cached(("search", q.lower(), tuple(providers())), run)
+    return _cached(("search", suggest, q.lower(), tuple(providers())), run)
 
 
 def reverse(lat, lon):
@@ -285,7 +308,7 @@ def handle(path, client):
         return 429, {"error": "Too many searches; wait a moment."}
     try:
         if parsed.path in ("/geo/api", "/geo/api/"):
-            return 200, search(args.get("q", ""))
+            return 200, search(args.get("q", ""), suggest=args.get("suggest") == "1")
         if parsed.path == "/geo/reverse":
             return 200, reverse(args.get("lat"), args.get("lon"))
     except Problem as e:

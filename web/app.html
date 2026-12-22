@@ -649,7 +649,7 @@ function btn(label, cls, fn, attrs) {
 // browsers never fetch tiles.
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const tilesOn = () => !navigator.webdriver && store("rg.map") === "on";
-const APPROACH_MS = 4 * 60000;   // simulated drive to pickup in test mode
+const APPROACH_MS = 6 * 60000;   // simulated drive to pickup in test mode
 const MPH = 28;                  // planning speed for rough arrival estimates
 const ROAD_FACTOR = 1.3;         // road miles per straight-line mile
 
@@ -788,10 +788,13 @@ function sketch(from, to, marks = {}) {
 // on, from this phone's GPS. Riders share single points only.
 const liveShares = new Map(); // ride id -> { mode, since, ride, session, pos, fix, watch, busy, error }
 
+function tripCoordinates(r) {
+  return mapEnds(r).map(p => typeof p === "string" ? POINTS[p] : [p.lat, p.lon]);
+}
+
 function simulatedPosition(s) {
   const r = s.ride;
-  const [from, to] = ends(r);
-  const a = POINTS[from], b = POINTS[to];
+  const [a, b] = tripCoordinates(r);
   const now = Date.now();
   const clamp = f => Math.min(1, Math.max(0, f));
   if (r.status === "IN_PROGRESS") {
@@ -875,14 +878,38 @@ async function endShare(r) {
 // Riders share single points (a snapshot lasts up to 30 seconds). Drivers can also
 // share live location while this screen is open (see liveShares above).
 const pendingPoints = new Set();
+// Foreground notification only. A replacement or pickup change starts a new cycle.
+const pickupNotices = new Set();
+function pickupEstimate(r, minutes, miles, sample) {
+  const title = miles < 0.15 ? "Driver nearby · waiting for arrival confirmation"
+    : "Driver arriving in " + minutes + " min";
+  const key = JSON.stringify([me(), r.id, r.driver, r.pickup_at, r.pickup_point?.lat, r.pickup_point?.lon]);
+  if (minutes <= 5 && !document.hidden && !pickupNotices.has(key)) {
+    pickupNotices.add(key);
+    if (pickupNotices.size > 100) pickupNotices.delete(pickupNotices.values().next().value);
+    toast(title + (sample ? " · demo" : " · estimated"));
+  }
+  return title + " · " + miles.toFixed(1) + " mi" + (sample ? " · simulated" : " · estimated");
+}
+
 function tripTracking(r) {
-  const route = ends(r);
-  if (!PILOT || !["ASSIGNED", "IN_PROGRESS"].includes(r.status) ||
-      r.pickup_change_pending || r.safety_review_required) return sketch(...mapEnds(r));
+  const route = mapEnds(r);
+  if (!["ASSIGNED", "IN_PROGRESS"].includes(r.status) || r.pickup_change_pending ||
+      r.no_show_reported || r.safety_review_required) return sketch(...route);
+  const [A, B] = tripCoordinates(r);
+  const approaching = r.status === "ASSIGNED" && r.driver_stage === "EN_ROUTE" && !r.driver_stage_stale;
+  if (!PILOT) {
+    if (role() !== "rider" || !approaching || !Number.isFinite(Date.parse(r.driver_stage_at))) return sketch(...route);
+    const car = simulatedPosition({ ride: r, since: Date.now() });
+    const remaining = Math.min(APPROACH_MS, APPROACH_MS - (Date.now() - Date.parse(r.driver_stage_at)));
+    const miles = estimateTo(car, A).miles;
+    const text = pickupEstimate(r, Math.max(1, Math.ceil(remaining / 60000)), miles, true);
+    return h("div", { class: "stack" }, sketch(...route, {car, carTo: A}),
+      h("strong", { "data-eta": "1", "aria-live": "polite" }, text));
+  }
   const session = state.session;
   const driver = role() === "driver";
   const peer = driver ? "Rider" : "Driver";
-  const [A, B] = [POINTS[route[0]], POINTS[route[1]]];
   // The driver's own live position, the rider's view of the car, and where the car is heading.
   const heading = () => r.status === "IN_PROGRESS" ? B : A;
   const marksFor = point => {
@@ -908,7 +935,7 @@ function tripTracking(r) {
       if (mode === "stop") {
         await api(path + "-consent", { share: false });
       } else {
-        let [lat, lon] = POINTS[route[0]];
+        let [lat, lon] = A;
         let observed = Date.now(), accuracy = 25;
         if (mode === "DEVICE_TEST") {
           if (!ask("Share one device position with the assigned " + peer.toLowerCase() +
@@ -953,19 +980,22 @@ function tripTracking(r) {
     const sharing = data.sharing_remaining_ms > elapsed;
     const age = point ? Math.floor(data.peer_age_seconds + elapsed / 1000) : 0;
     let status;
-    if (point && !driver) {
+    const canEstimate = point && !driver && point.accuracy_m <= 100 && (approaching || r.status === "IN_PROGRESS");
+    if (canEstimate) {
       const est = estimateTo([point.lat, point.lon], heading());
-      const where = r.status === "IN_PROGRESS" ? route[1] : "your pickup";
-      status = est.miles < 0.3 ? (r.status === "IN_PROGRESS" ? "Almost at " + route[1] : "Your driver is at the pickup")
-        : "About " + est.minutes + " min to " + where + " · " + est.miles.toFixed(1) + " mi";
-      status += " · updated " + age + "s ago" + (point.source === "SIMULATOR" ? " · test route" : "");
+      const sample = point.source === "SIMULATOR";
+      status = approaching ? pickupEstimate(r, Math.max(1, Math.ceil(est.miles / MPH * 60)), est.miles, sample)
+        : "About " + est.minutes + " min to " + ends(r)[1] + " · " + est.miles.toFixed(1) + " mi" + (sample ? " · test route" : "");
+      status += " · updated " + age + "s ago";
+    } else if (!driver && approaching) {
+      status = "Driver on the way · ETA unavailable until a fresh, accurate location is shared";
     } else {
       status = point ? peer + (point.source === "SIMULATOR" ? " · Sample point" : " · Device point") +
         " · " + age + "s ago · ±" + Math.ceil(point.accuracy_m) + " m"
         : peer + (data.peer_status === "NOT_SHARED" ? " isn’t sharing" : " · No recent point");
     }
     const live = driver && liveShares.get(r.id);
-    panel.replaceChildren(sketch(...route, marksFor(point)), h("strong", { class: point ? "fresh" : "", "data-eta": point && !driver ? "1" : null }, status),
+    panel.replaceChildren(sketch(...route, marksFor(point)), h("strong", { class: point ? "fresh" : "", "data-eta": canEstimate ? "1" : null }, status),
       h("span", { class: "muted small" }, live ? "Your rider, and anyone they share the trip with, see your " + (live.mode === "SIMULATOR" ? "test route position" : "phone's position") +
         " while this screen is open." + (live.error ? " Last update failed: " + live.error : "")
         : sharing ? "Your sharing expires in " + Math.ceil((data.sharing_remaining_ms - elapsed) / 1000) + "s"
@@ -1221,7 +1251,7 @@ function featurePoint(feature) {
   const p = feature.properties || {};
   const street = [p.housenumber, p.street].filter(Boolean).join(" ");
   const first = p.name || street || p.city || "Unnamed place";
-  const rest = [p.name && street ? street : "", p.city || p.district || p.county, p.state === "Texas" ? "TX" : p.state].filter(Boolean);
+  const rest = [p.name && street ? street : "", p.city || p.district || p.county, p.state === "Texas" ? "TX" : p.state, p.postcode].filter(Boolean);
   const [lon, lat] = feature.geometry.coordinates;
   return { lat, lon, label: [first, ...rest].join(", ").slice(0, 160) };
 }
@@ -1229,7 +1259,9 @@ function featurePoint(feature) {
 // Same origin only: the page's connect-src is 'self'.
 async function geoFetch(path, signal) {
   const res = await fetch(path, { headers: { Accept: "application/json" }, signal });
-  if (!res.ok) throw new Error("Address search is busy; try again in a moment.");
+  if (res.status === 429) throw new Error("Search limit reached. Wait a minute and retry.");
+  if (!res.ok || !(res.headers.get("content-type") || "").includes("application/json"))
+    throw new Error("Address service unavailable. Open /app on the RideGuru server or paste latitude, longitude.");
   return res.json();
 }
 
@@ -1288,10 +1320,14 @@ function useHere(w) {
 
 function placeField(w, key, label, placeholder) {
   const chosen = w[key];
-  const input = h("input", { id: "where-" + key, type: "search", autocomplete: "off", placeholder,
-    value: chosen ? chosen.label : "", "aria-label": label });
+  const input = h("input", { id: "where-" + key, type: "search", autocomplete: "off", style: "min-width:0", placeholder,
+    value: chosen ? chosen.label : w[key + "Draft"] || "", "aria-label": label });
   const list = h("div", { class: "suggest", role: "listbox", id: "where-" + key + "-list" });
   const choose = p => {
+    clearTimeout(timer);
+    if (ask) ask.abort();
+    delete w[key + "Draft"];
+    w.quoteKey = "";
     w[key] = { lat: p.lat, lon: p.lon, label: p.label };
     w.field = null;
     w.quote = null;
@@ -1304,28 +1340,66 @@ function placeField(w, key, label, placeholder) {
       note ? h("p", { class: "muted small", style: "padding:6px 4px" }, note) : "");
   };
   let timer, ask;
-  input.addEventListener("focus", () => { w.field = key; fill(localMatches(input.value)); });
+  const search = async full => {
+    clearTimeout(timer);
+    if (ask) ask.abort();
+    const q = input.value.trim();
+    if (!input.isConnected) return;
+    const local = localMatches(q);
+    if (q.length < 3) return fill(local, "Enter at least three characters.");
+    // A copied map pin is useful when the provider has no house record.
+    const pin = q.match(/^(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/);
+    if (pin) {
+      const lat = Number(pin[1]), lon = Number(pin[2]);
+      return lat >= 29 && lat <= 30.5 && lon >= -96.4 && lon <= -94.5
+        ? fill([{ lat, lon, label: "Map pin, " + q }], "Check the pin before booking.")
+        : fill([], "That pin is outside the Houston search area.");
+    }
+    const request = ask = new AbortController();
+    const current = () => input.isConnected && !request.signal.aborted && input.value.trim() === q;
+    fill(local, full ? "Checking the full address…" : "Finding addresses…");
+    try {
+      const data = await geoFetch("/geo/api/?q=" + encodeURIComponent(q) + (full ? "" : "&suggest=1"), request.signal);
+      if (!current()) return;
+      const house = /^\d+[a-z]?\s+\S/i.test(q);
+      const features = (data.features || []).filter(f => !house || f.address_match === true);
+      const matches = [...features.map(featurePoint), ...local];
+      const unique = matches.filter((p, i) => matches.findIndex(x => x.label === p.label) === i);
+      const hint = full ? "No exact match. Check the street, city and ZIP, or paste a map pin as latitude, longitude."
+        : "Press Enter or select Search to check the full address.";
+      fill(unique.slice(0, 8), features.length ? "" : hint);
+    } catch (e) {
+      if (current()) fill(local, e.message || "Search unavailable. Try again or paste latitude, longitude.");
+    }
+  };
+  input.addEventListener("focus", () => {
+    w.field = key;
+    if (!list.childElementCount) fill(localMatches(input.value));
+  });
   input.addEventListener("input", () => {
     w[key] = null;
     w.quote = null;
-    const q = input.value.trim();
-    fill(localMatches(q));
+    w.quoteKey = "";
+    w[key + "Draft"] = input.value;
+    w.field = key;
     clearTimeout(timer);
-    if (q.length < 3) return;
-    timer = setTimeout(async () => {
-      if (ask) ask.abort();
-      ask = new AbortController();
-      try {
-        const data = await geoFetch(`/geo/api/?q=${encodeURIComponent(q)}`, ask.signal);
-        fill([...localMatches(q), ...(data.features || []).map(featurePoint)].slice(0, 8));
-      } catch (e) {
-        if (e.name !== "AbortError") fill(localMatches(q), "Address search isn't reachable right now. Airports and recent places still work.");
-      }
-    }, 350);
+    if (ask) ask.abort();
+    fill(localMatches(input.value));
+    if (input.value.trim().length >= 3) timer = setTimeout(() => search(false), 350);
   });
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); search(true); }
+    if (e.key === "ArrowDown") { e.preventDefault(); list.querySelector("button")?.focus(); }
+  });
+  list.setAttribute("aria-live", "polite");
+  const find = h("button", { type: "button", class: "link", "aria-label": "Search " + label, onclick: () => search(true) }, "Search");
   const icon = h("span", { class: key === "pickup" ? "dot" : "square", "aria-hidden": "true" });
-  if (w.field === key && !chosen) setTimeout(() => fill(localMatches(input.value)), 0);
-  return h("div", { class: "where-row" }, icon, h("div", { style: "flex:1;min-width:0" }, input, list));
+  if (w.field === key && !chosen) {
+    fill(localMatches(input.value));
+    if (input.value.trim().length >= 3) timer = setTimeout(() => search(false), 350);
+  }
+  return h("div", { class: "where-row" }, icon, h("div", { style: "flex:1;min-width:0" },
+    h("div", { class: "row" }, input, find), list));
 }
 
 // A simple car drawing for the car list (our own artwork).
