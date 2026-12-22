@@ -33,7 +33,7 @@ class ReturnWatch:
                 if o.get("invitation_id") and o["certainty"] in ("HYPOTHETICAL_FARE", "OWN_OFFER_PENDING")
                 and o["feasible"] and o["incremental_value_cents"] > 0
                 and o["incremental_value_cents"] >= w["plan"]["min_incremental_value_cents"]
-                and o["projected_driver_payout_cents"] == w["plan"]["hypothetical_driver_fare_cents"]]
+                and o["projected_driver_fare_cents"] == w["plan"]["hypothetical_driver_fare_cents"]]
 
     def watch_view(self, uid):
         w = self._return_watches.get(uid)

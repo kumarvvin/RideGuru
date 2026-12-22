@@ -126,7 +126,8 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
     baseline=calc(paid=0,empty=total_miles,wait=0,drive=total_drive,payout=0,**base_args)
     baseline.update(kind="LEAVE_EMPTY",certainty="BASELINE",feasible=feasible(baseline_finish),
                     arrive_by=baseline_finish.isoformat(),wait_min_range=[0,0],
-                    projected_driver_payout_cents=0,empty_miles_converted10=0,additional_physical_miles10=0,
+                    projected_driver_payout_cents=0,projected_driver_fare_cents=0,app_fee_cents=0,
+                    empty_miles_converted10=0,additional_physical_miles10=0,
                     incremental_net_cents=0,incremental_value_cents=0)
     options=[baseline]
     for candidate in candidates:
@@ -163,6 +164,10 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
                  arrive_by=finish.isoformat(),wait_min_range=[wait_low,wait_high],
                  pickup_window_start=low.isoformat(),pickup_window_end=high.isoformat(),
                  projected_driver_payout_cents=candidate["payout"],
+                 # What the rider is offered, and what of it the app keeps (#115): the plan bids the fare.
+                 projected_driver_fare_cents=candidate.get("fare",candidate["payout"]),
+                 app_fee_cents=candidate.get("fare",candidate["payout"])-candidate["payout"],
+                 **({"collection":candidate["collection"]} if candidate.get("collection") else {}),
                  empty_miles_converted10=max(0,total_miles-empty),additional_physical_miles10=paid+empty-total_miles,
                  incremental_net_cents=x["projected_return_net_cents"]-baseline["projected_return_net_cents"],
                  incremental_value_cents=x["projected_value_cents"]-baseline["projected_value_cents"])
