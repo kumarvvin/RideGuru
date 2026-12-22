@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
+import { TollsBox } from "./Extras";
 import { BlockDriverButton } from "./Blocks";
 import React, { useState } from "react";
 import { TripProfileBox } from "./Travel";
@@ -160,6 +161,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <LiveSteps r={r} />
       <DriverRow r={r} />
       <SosBanner r={r} />
+      <TollsBox r={r} driver={false} />
       <PickupNoteBox r={r} />
       <DropoffChangeBox r={r} />
       <TripProfileBox r={r} />

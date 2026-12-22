@@ -136,6 +136,7 @@ class PaymentChoice:
             return self._request_view(r)
         r.update(collection_status="PAID", paid_at=self.clock().isoformat(), version=r["version"] + 1)
         self._settle_tip(r)  # a tip added during the ride is paid with the fare
+        self._settle_extras(r)  # #95: waiting and approved tolls too
         self._event("SIMULATED_IN_APP_PAYMENT", rid, rider)
         return self._request_view(r)
 

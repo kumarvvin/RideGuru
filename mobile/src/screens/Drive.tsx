@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
+import { TollsBox } from "./Extras";
 import { DriverNote, DropoffAsk } from "./PickupNote";
 import { SosBanner } from "./Emergency";
 import React, { useState } from "react";
@@ -345,6 +346,7 @@ export function RidesScreen() {
           <H2>{ends(r)[0]} pickup · {when(r.pickup_at)}</H2>
           <Muted>{routeText(r)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
           <SosBanner r={r} />
+          <TollsBox r={r} driver />
           <DriverNote r={r} />
           <DropoffAsk r={r} />
           {idx === 0 || r.status === "IN_PROGRESS" ? <TripTracker r={r} driver /> : null}

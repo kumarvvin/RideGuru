@@ -1794,7 +1794,19 @@
    "Driver unblocked.": "Conductor desbloqueado.",
    "You won't be matched with these drivers. They aren't told.": "No te emparejaremos con estos conductores. No se les avisa.",
    "You can block the driver of a past ride": "Puedes bloquear al conductor de un viaje pasado",
-   "You blocked this driver. Unblock them in Account first": "Bloqueaste a este conductor. Desbloquéalo primero en Cuenta"
+   "You blocked this driver. Unblock them in Account first": "Bloqueaste a este conductor. Desbloquéalo primero en Cuenta",
+   "Paid a toll on this ride?": "¿Pagaste un peaje en este viaje?",
+   "Tolls paid ($)": "Peajes pagados ($)",
+   "Send to rider": "Enviar al pasajero",
+   "Approve tolls": "Aprobar peajes",
+   "Sent. The rider approves before it's charged.": "Enviado. El pasajero lo aprueba antes de cobrarlo.",
+   "Tolls approved. They're added at cost.": "Peajes aprobados. Se agregan al costo.",
+   "Tolls declined. You won't be charged for them.": "Peajes rechazados. No se te cobrarán.",
+   "Tolls, at cost (to your driver)": "Peajes, al costo (para tu conductor)",
+   "Card cost on waiting and tolls": "Costo de tarjeta por espera y peajes",
+   "Report tolls during the ride": "Reporta los peajes durante el viaje",
+   "No tolls are waiting for your answer": "No hay peajes esperando tu respuesta",
+   "The rider already approved the tolls": "El pasajero ya aprobó los peajes"
   },
   "patterns": [
    [

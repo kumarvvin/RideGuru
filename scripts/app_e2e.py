@@ -1163,6 +1163,48 @@ def block_driver(browser, log):
         log("rider blocked driver A from a past ride: no invitations or flash listings; unblocked in Account")
 
 
+def tolls(browser, log):
+    """#95: the driver reports a toll on the web during the ride; the rider approves on the phone; it's itemised at cost."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        key = "tolls-e2e"
+        pickup = datetime.now(timezone.utc) + timedelta(seconds=70)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": key + "-0001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        invite = next(i for i in demo_get(base, "driver-a", "/invitations") if i["direction"] == "TO_AIRPORT")
+        demo_post(base, "driver-a", f"/invitations/{invite['invitation_id']}/bid", {"request_id": key + "-0002", "driver_fare_cents": 5500})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        demo_post(base, "rider-a", f"/requests/{ride['id']}/accept", {"offer_id": demo_get(base, "rider-a", f"/requests/{ride['id']}/offers")[0]["offer_id"]})
+        version = lambda: next(r for r in demo_get(base, "rider-a", "/requests") if r["id"] == ride["id"])["version"]
+        for n, stage in enumerate(("EN_ROUTE", "ARRIVED")):
+            demo_post(base, "driver-a", f"/requests/{ride['id']}/driver-stage", {"request_id": f"{key}-st{n}", "expected_version": version(), "stage": stage})
+        pin = demo_post(base, "rider-a", f"/requests/{ride['id']}/issue-pin", {"request_id": key + "-pin", "expected_version": version(), "identity_matched": True})["pin"]
+        time.sleep(max(0, (pickup - datetime.now(timezone.utc)).total_seconds() + 2))
+        demo_post(base, "driver-a", f"/requests/{ride['id']}/start", {"request_id": key + "-go", "expected_version": version(), "pin": pin})
+
+        web = Screen(browser, base, "web-driver-tolls")
+        web.as_demo("Driver A")
+        web.tab("Rides")
+        web.page.click(f'[data-tolls="{ride["id"]}"] summary')
+        web.page.fill(f'#tolls-{ride["id"]}', "7.25")
+        web.tap("Send to rider")
+        time.sleep(1.0)
+        check("rider approves" in web.toast(), "driver told: " + web.toast())
+
+        phone = Phone(browser, url, "phone-rider-tolls")
+        phone.be("Rider A")
+        phone.tab("Trips")
+        check("Your driver paid $7.25 in tolls" in phone.text(), "rider asked: " + phone.text()[-300:])
+        phone.tap("Approve tolls")
+        demo_post(base, "driver-a", f"/requests/{ride['id']}/complete", {"request_id": key + "-end", "expected_version": version()})
+        done = demo_get(base, "rider-a", "/requests")[0]
+        check(done["extras"]["tolls"]["status"] == "APPROVED" and done["extras"]["amount_cents"] == 725, f"extras: {done.get('extras')}")
+        rider = Screen(browser, base, "web-rider-tolls")
+        rider.tab("Trips")
+        check("Tolls, at cost (to your driver)" in rider.text(), "itemised on the trip card: " + rider.text()[-400:])
+        check(not web.errors and not phone.errors and not rider.errors, web.errors + phone.errors + rider.errors)
+        log("driver reported $7.25 tolls on the web; rider approved on the phone; itemised at cost")
+
+
 def trip_contact(browser, log):
     """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
     with server(pilot=False) as base, mobile_app(base) as url:
@@ -2389,6 +2431,7 @@ JOURNEYS = {
     "dropoff_change": dropoff_change,
     "sos": sos,
     "block_driver": block_driver,
+    "tolls": tolls,
     "mobile_booking": mobile_booking,
     "mobile_demo_ride": mobile_demo_ride,
     "mobile_demo_safety": mobile_demo_safety,
