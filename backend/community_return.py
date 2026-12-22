@@ -76,7 +76,7 @@ def calc(*,paid,empty,wait,drive,cost_rate,payout,time_rate,out_miles,out_min,ou
     }
 
 def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rate,
-         itinerary,candidates,matrix=None,schedule_policy=None):
+         itinerary,candidates,matrix=None,schedule_policy=None,schedule_policy_factory=None):
     airport=anchor["airport"]
     matrix=matrix or modeled()
     road=matrix.source=="OSRM_LOCAL_MATRIX"
@@ -218,6 +218,16 @@ def plan(*,anchor,now,destination,deadline,max_wait,min_value,cost_rate,time_rat
         from .schedule_optimizer import best_existing_option, plan_multi
         advisory = best_existing_option(options, recommendation)
         if advisory["status"] == "BASELINE_MATCH":
+            # Only server-side code can supply the factory. Resolve with the
+            # planner's own ready time so business rules and model use identical
+            # boundaries. This never accepts a policy from the HTTP body.
+            if schedule_policy is None and schedule_policy_factory is not None:
+                try:
+                    schedule_policy = schedule_policy_factory(ready)
+                except Exception:
+                    # Optional advisory snapshot only. A failure cannot replace
+                    # the previously validated original recommendation.
+                    schedule_policy = None
             if schedule_policy is None:
                 advisory["multi_schedule"] = {"status": "TRUSTED_POLICY_REQUIRED"}
             else:
