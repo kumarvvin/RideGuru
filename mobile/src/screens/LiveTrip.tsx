@@ -12,6 +12,8 @@ import { Banner, Button, C, Card, Chip, Muted, Row, Text, s } from "../ui";
 import { HelpButton } from "./Help";
 import { RiderPay } from "./Pay";
 import { ReceiptButton } from "./SelfServe";
+import { TripMap } from "./Tracking";
+import { JourneyLine, TripProfileBox } from "./Travel";
 
 type Card_ = components["schemas"]["DriverCard"];
 type LiveRide = Ride & { driver_card?: Card_; pickup_eta_min?: number; dropoff_eta_min?: number; completed_at?: string;
@@ -158,7 +160,10 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
       <Row style={{ justifyContent: "space-between" }}><Text style={{ color: C.ink, fontWeight: "800" }}>Trip complete</Text><Chip ok>Completed</Chip></Row>
       <Muted small>{when(r.completed_at ?? r.pickup_at)}</Muted>
       {p ? <Text testID="done-total" style={{ textAlign: "center", fontSize: 40, fontWeight: "800", color: C.white }}>{money(total)} <Text style={{ fontSize: 16, color: C.muted }}>total</Text></Text> : null}
+      <TripMap from={ends(r)[0]} to={ends(r)[1]} marks={{ shape: (r.route_shape as [number, number][] | undefined) ?? null }} />
       <Muted small>{`${routeText(r)} · ${niceName(r.driver)} · ${carWords(r)}`}</Muted>
+      <JourneyLine r={r} />
+      <TripProfileBox r={r} />
       {p ? (
         <View style={{ gap: 6 }}>
           {line(p.collection === "IN_APP" ? "Driver's fare" : "Driver keeps all", p.driver_fare_cents)}
@@ -210,5 +215,49 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
         <HelpButton r={r} compact />
       </Row>
     </Card>
+  );
+}
+
+// Heads-up when the driver is close and when they arrive (web: liveAlerts). Once per ride.
+const alerted = new Set<string>();
+const NEAR_MIN = 2;
+export function useLiveAlerts(r: LiveRide) {
+  const { toast } = useApp();
+  React.useEffect(() => {
+    if (r.status !== "ASSIGNED") return;
+    const fire = (kind: string, text: string) => {
+      if (alerted.has(r.id + kind)) return;
+      alerted.add(r.id + kind);
+      toast(text);
+    };
+    const plate = plateOf(r) ? " · " + plateOf(r) : "";
+    if (r.driver_stage === "EN_ROUTE" && r.pickup_eta_min && r.pickup_eta_min <= NEAR_MIN) fire("near", `Your driver is ${r.pickup_eta_min} min away. Head to the pickup.`);
+    if (r.driver_stage === "ARRIVED") fire("here", "Your driver has arrived. Look for " + carWords(r) + plate + ".");
+  }, [r.id, r.status, r.driver_stage, r.pickup_eta_min]);
+}
+
+/** The driver is at the pickup: which car to look for, and tell them you're coming (web: arrivedBlock). */
+export function ArrivedBox({ r }: { r: LiveRide & { rider_ready?: { state: string } } }) {
+  const { api, toast, refresh } = useApp();
+  if (r.status !== "ASSIGNED" || r.driver_stage !== "ARRIVED") return null;
+  const now = r.rider_ready?.state;
+  const say = (state: "COMING_OUT" | "AT_CAR", label: string) => (
+    <Button kind={now === state ? "primary" : "ghost"} testID={"ready-" + state} label={label} disabled={now === state}
+      onPress={async () => {
+        try {
+          await api.post("/requests/{id}/rider-ready", { state }, { id: r.id, action: "ready:" + r.id + ":" + state });
+          toast(state === "AT_CAR" ? "Your driver knows you're at the car." : "Your driver knows you're coming.");
+        } catch (e) { toast((e as Error).message, true); }
+        refresh();
+      }} />
+  );
+  return (
+    <Banner kind="ok">
+      <View style={{ gap: 8 }}>
+        <Text style={{ color: C.ink, fontWeight: "700" }}>{"Your driver is here. Look for " + carWords(r) + (plateOf(r) ? " · " + plateOf(r) : "") + "."}</Text>
+        {now ? <Muted small>{now === "AT_CAR" ? "You told your driver you're at the car." : "You told your driver you're coming out."}</Muted> : null}
+        <Row style={{ gap: 8, flexWrap: "wrap" }}>{say("COMING_OUT", "I'm coming out")}{say("AT_CAR", "I'm at the car")}</Row>
+      </View>
+    </Banner>
   );
 }

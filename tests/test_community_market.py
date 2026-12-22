@@ -124,7 +124,9 @@ class CommunityMarketTests(unittest.TestCase):
         active=lambda:{i["driver"] for i in self.market._invites.values() if i["active"]}
         first=active();self.assertEqual(len(first),MAX_INVITES);self.assertNotIn(held,first)
         self.now+=timedelta(minutes=11);self.market.dispatch_cycle()
-        second=active();eligible=set(self.market._profiles)-{held}
+        # Every sedan-approved profile except the held one (demo SUV and Premium drivers aren't sedan-eligible).
+        sedans={d for d,p in self.market._profiles.items() if "SEDAN" in p["vehicle"]["approved_classes"]}
+        second=active();eligible=sedans-{held}
         self.assertEqual(len(second),MAX_INVITES);self.assertEqual(first|second,eligible)
         self.assertNotIn(held,second)
 

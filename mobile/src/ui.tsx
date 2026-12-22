@@ -30,8 +30,8 @@ export function H2({ children }: { children: React.ReactNode }) {
   return <Text accessibilityRole="header" style={s.h2}>{children}</Text>;
 }
 
-export function Muted({ children, small }: { children: React.ReactNode; small?: boolean }) {
-  return <Text style={[s.muted, small && { fontSize: 13 }]}>{children}</Text>;
+export function Muted({ children, small, testID }: { children: React.ReactNode; small?: boolean; testID?: string }) {
+  return <Text testID={testID} style={[s.muted, small && { fontSize: 13 }]}>{children}</Text>;
 }
 
 export function Card({ children, style, highlight }: { children: React.ReactNode; style?: ViewStyle; highlight?: boolean }) {

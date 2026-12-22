@@ -220,12 +220,14 @@ def parse_documents(body, car, today):
 # Demo fixture cars: common models so the rider's driver card reads like a real one.
 # Synthetic records only (the VIN is a sample VIN and the plate a TEST plate).
 FIXTURE_MODELS = {"SEDAN": [("Toyota", "Camry"), ("Honda", "Accord"), ("Hyundai", "Sonata")],
-                  "LARGE": [("Toyota", "Highlander"), ("Honda", "Pilot"), ("Kia", "Telluride")]}
+                  "LARGE": [("Toyota", "Highlander"), ("Honda", "Pilot"), ("Kia", "Telluride")],
+                  "PREMIUM": [("Lexus", "ES"), ("Mercedes-Benz", "E-Class"), ("BMW", "5 Series")]}
 FIXTURE_COLORS = ["GRAY", "WHITE", "BLACK", "BLUE", "SILVER"]
 
 
 def _fixture_model(pv, n):
-    choices = FIXTURE_MODELS["LARGE" if pv.get("passenger_seats", 4) >= 6 else "SEDAN"]
+    kind = "PREMIUM" if "PREMIUM" in pv.get("approved_classes", []) else "LARGE" if pv.get("passenger_seats", 4) >= 6 else "SEDAN"
+    choices = FIXTURE_MODELS[kind]
     make, model = choices[n % len(choices)]
     return {"make": make, "model": model}
 
@@ -281,8 +283,8 @@ class DriverVehicles:
         car = {"vin": sample_vin(year, len(self._vehicles) + 1), "plate": "TEST" + f"{len(self._vehicles) + 1:03d}",
                "plate_state": "TX", "county": "HARRIS", **_fixture_model(pv, len(self._vehicles)), "model_year": year,
                "body": "SUV" if pv.get("passenger_seats", 4) >= 6 else "SEDAN", "doors": pv.get("doors", 4),
-               "passenger_seats": pv.get("passenger_seats", 4), "exterior_color": FIXTURE_COLORS[len(self._vehicles) % len(FIXTURE_COLORS)], "interior_color": "BLACK",
-               "interior": "CLOTH", "fuel": "HYBRID", "title": "CLEAN", "commercial_markings": False,
+               "passenger_seats": pv.get("passenger_seats", 4), "exterior_color": "BLACK" if "PREMIUM" in pv.get("approved_classes", []) else FIXTURE_COLORS[len(self._vehicles) % len(FIXTURE_COLORS)], "interior_color": "BLACK",
+               "interior": "LEATHER" if "PREMIUM" in pv.get("approved_classes", []) else "CLOTH", "fuel": "HYBRID", "title": "CLEAN", "commercial_markings": False,
                "wheelchair_ramp": bool(pv.get("test_wheelchair_accessible")), "vin_source": "SAMPLE", "trim": None}
         vid = f"car-{len(self._vehicles) + 1:06d}"
         self._vehicles[vid] = {

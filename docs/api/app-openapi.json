@@ -5307,6 +5307,89 @@
         }
       }
     },
+    "/requests/{id}/rider-ready": {
+      "post": {
+        "operationId": "postRequestsByIdRiderReady",
+        "summary": "Tell your driver you're coming out, or at the car (after they arrive)",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "COMING_OUT",
+                      "AT_CAR"
+                    ]
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "request_id",
+                  "state"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/requests/{id}/safety-report": {
       "post": {
         "operationId": "postRequestsByIdSafetyReport",
@@ -6108,6 +6191,100 @@
         }
       }
     },
+    "/requests/{id}/trip-profile": {
+      "post": {
+        "operationId": "postRequestsByIdTripProfile",
+        "summary": "Tag a ride Personal or Business",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "profile": {
+                    "type": "string",
+                    "enum": [
+                      "PERSONAL",
+                      "BUSINESS"
+                    ]
+                  },
+                  "purpose": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "request_id",
+                  "profile",
+                  "purpose"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/return-anchors": {
       "get": {
         "operationId": "getReturnAnchors",
@@ -6713,6 +6890,268 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/travel-profiles": {
+      "get": {
+        "operationId": "getTravelProfiles",
+        "summary": "Personal and Business profiles, and reward points",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TravelProfiles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/travel-profiles/business": {
+      "post": {
+        "operationId": "postTravelProfilesBusiness",
+        "summary": "Add or change the business profile",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "company": {
+                    "type": "string"
+                  },
+                  "expense_code": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pay_with": {
+                    "type": "string",
+                    "enum": [
+                      "BUSINESS_CARD",
+                      "COMPANY_BILLING"
+                    ]
+                  },
+                  "default": {
+                    "type": "string",
+                    "enum": [
+                      "PERSONAL",
+                      "BUSINESS"
+                    ]
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "request_id",
+                  "company",
+                  "expense_code",
+                  "pay_with",
+                  "default"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TravelProfiles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/travel-profiles/business/remove": {
+      "post": {
+        "operationId": "postTravelProfilesBusinessRemove",
+        "summary": "Remove the business profile",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TravelProfiles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/travel-profiles/statement/{id}": {
+      "get": {
+        "operationId": "getTravelProfilesStatementById",
+        "summary": "Business rides for a period, for an expense report",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month",
+                "quarter",
+                "year",
+                "last-year"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessStatement"
                 }
               }
             }
@@ -8717,6 +9156,273 @@
           "offers_sent"
         ]
       },
+      "TripProfile": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "BUSINESS"
+            ]
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company": {
+            "type": "string"
+          },
+          "expense_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_with": {
+            "type": "string",
+            "enum": [
+              "BUSINESS_CARD",
+              "COMPANY_BILLING"
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "profile"
+        ]
+      },
+      "TravelProfiles": {
+        "type": "object",
+        "properties": {
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "PERSONAL",
+                    "BUSINESS"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "expense_code": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pay_with": {
+                  "type": "string",
+                  "enum": [
+                    "BUSINESS_CARD",
+                    "COMPANY_BILLING"
+                  ]
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "kind",
+                "label"
+              ]
+            }
+          },
+          "default": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "BUSINESS"
+            ]
+          },
+          "rewards": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "integer"
+              },
+              "completed_rides": {
+                "type": "integer"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "points",
+              "completed_rides",
+              "note"
+            ]
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "profiles",
+          "default",
+          "rewards",
+          "policy_version"
+        ]
+      },
+      "BusinessStatement": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "total_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tip_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "rides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "ride_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "invoice_number": {
+                  "type": "string"
+                },
+                "from_area": {
+                  "type": "string"
+                },
+                "to_area": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "total_cents": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tip_cents": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tax_cents": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "purpose": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "company": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "expense_code": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pay_with": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "date",
+                "ride_id",
+                "invoice_number",
+                "from_area",
+                "to_area",
+                "total_cents",
+                "tip_cents",
+                "tax_cents",
+                "purpose",
+                "company",
+                "expense_code",
+                "pay_with"
+              ]
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "period",
+          "from",
+          "to",
+          "total_cents",
+          "tip_cents",
+          "policy_version",
+          "rides"
+        ]
+      },
       "QuoteOption": {
         "type": "object",
         "properties": {
@@ -8751,6 +9457,22 @@
           "book_now_total_cents": {
             "type": "integer",
             "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "drivers_available": {
+            "type": "integer"
+          },
+          "pickup_eta_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": true,
@@ -8867,6 +9589,33 @@
             "enum": [
               "ROAD",
               "STRAIGHT_LINE"
+            ]
+          },
+          "route_shape": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_traffic_min": {
+            "type": "integer"
+          },
+          "traffic": {
+            "type": "string",
+            "enum": [
+              "FREE",
+              "LIGHT",
+              "HEAVY"
             ]
           }
         },
@@ -9572,6 +10321,128 @@
           },
           "tip": {
             "$ref": "#/components/schemas/Tip"
+          },
+          "trip_profile": {
+            "$ref": "#/components/schemas/TripProfile"
+          },
+          "journey": {
+            "type": "object",
+            "properties": {
+              "picked_up_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dropped_off_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ride_minutes": {
+                "type": "integer"
+              },
+              "pickup_on_time": {
+                "type": "boolean"
+              },
+              "invoice_number": {
+                "type": "string"
+              },
+              "booked_minutes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "distance_miles10": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "picked_up_at",
+              "dropped_off_at",
+              "ride_minutes",
+              "pickup_on_time",
+              "invoice_number"
+            ]
+          },
+          "rider_ready": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "COMING_OUT",
+                  "AT_CAR"
+                ]
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "state",
+              "at"
+            ]
+          },
+          "car_point": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "SIMULATED"
+                ]
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lon": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": true,
+                "required": [
+                  "lat",
+                  "lon"
+                ]
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "lat",
+              "lon",
+              "source"
+            ]
+          },
+          "route_shape": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
           },
           "driver_card": {
             "$ref": "#/components/schemas/DriverCard"
