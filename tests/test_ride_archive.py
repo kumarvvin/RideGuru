@@ -48,7 +48,7 @@ class RideArchive(unittest.TestCase):
             status, out = self.store.dispatch("POST", "/itineraries", DEMO_ACTORS["rider-b"], {
                 "request_id": f"archive-test-{n:04d}", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
                 "pickup_at": (self.clock.now + timedelta(hours=ahead)).isoformat(), "return_at": None,
-                "vehicle": "SEDAN", "seats": 1, "bags": 1})
+                "vehicle": "SEDAN", "seats": 1, "bags": 1, "pickup_note": "Test gate code"})  # a note doesn't keep a ride live (#91)
             self.assertEqual(status, 201, out)
             live.append(out["ride_ids"][0])
         ride = next(r for r in self.store.dispatch("GET", "/requests", DEMO_ACTORS["rider-b"], None)[1] if r["id"] == live[0])
