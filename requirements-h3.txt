@@ -1,0 +1,2 @@
+# Optional isolated H3 candidate-index test/runtime pin; no new mandatory dependency.
+h3==4.3.1
