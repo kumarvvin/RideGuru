@@ -6968,6 +6968,342 @@
         }
       }
     },
+    "/saved-places": {
+      "get": {
+        "operationId": "getSavedPlaces",
+        "summary": "Home, Work and other places saved on the account (private to the rider)",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlaces"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postSavedPlaces",
+        "summary": "Save a place (one Home, one Work, up to 20), with an optional note for the driver",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "HOME",
+                      "WORK",
+                      "OTHER"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "point": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number"
+                      },
+                      "lon": {
+                        "type": "number"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": true,
+                    "required": [
+                      "lat",
+                      "lon"
+                    ]
+                  },
+                  "pickup_note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "kind",
+                  "name",
+                  "point"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlace"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/saved-places/{id}/delete": {
+      "post": {
+        "operationId": "postSavedPlacesByIdDelete",
+        "summary": "Delete a saved place",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlaces"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/saved-places/{id}/update": {
+      "post": {
+        "operationId": "postSavedPlacesByIdUpdate",
+        "summary": "Rename a place, change its kind, point or note",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string"
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "HOME",
+                      "WORK",
+                      "OTHER"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "point": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number"
+                      },
+                      "lon": {
+                        "type": "number"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": true,
+                    "required": [
+                      "lat",
+                      "lon"
+                    ]
+                  },
+                  "pickup_note": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlace"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/shared-trips": {
       "get": {
         "operationId": "getSharedTrips",
@@ -8724,6 +9060,95 @@
           "driver_fare_cents",
           "driver_payout_cents",
           "total_cents"
+        ]
+      },
+      "SavedPlace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "HOME",
+              "WORK",
+              "OTHER"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "point": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "lat",
+              "lon",
+              "label"
+            ]
+          },
+          "pickup_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "point",
+          "pickup_note",
+          "version",
+          "updated_at"
+        ]
+      },
+      "SavedPlaces": {
+        "type": "object",
+        "properties": {
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedPlace"
+            }
+          },
+          "max": {
+            "type": "integer"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "places",
+          "max"
         ]
       },
       "Account": {

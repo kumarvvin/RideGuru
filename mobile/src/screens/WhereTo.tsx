@@ -15,7 +15,7 @@ import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { PayChoice, type PayWith } from "./Pay";
 import { ComfortChoice, comfortField, NO_COMFORT } from "./Comfort";
-import { savePlace, savedPlaces, type SavedKind } from "../places";
+import { useSavedPlaces, type SavedKind } from "../places";
 import { DriverChoice, driverFields, type DriverPick } from "./Business";
 import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
@@ -122,8 +122,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [payWith, setPayWith] = useState<PayWith>("EITHER");
   const [comfort, setComfort] = useState(NO_COMFORT);
   const who = (conn.mode === "demo" ? conn.actor : conn.session?.account.username) ?? "guest";
-  const [saved, setSaved] = useState(() => savedPlaces(who));
-  useEffect(() => setSaved(savedPlaces(who)), [who]);
+  const places = useSavedPlaces(api, who);
+  const saved = places.saved;
   const [saving, setSaving] = useState<SavedKind | null>(null);
   const [editPlaces, setEditPlaces] = useState(false);
   const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
@@ -146,7 +146,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     for (const p of [r.dropoff_point, r.pickup_point]) if (p && !recent.some((x) => x.label === p.label)) recent.push(p);
   }
   // Saved places come first in search suggestions too.
-  for (const p of [saved.work, saved.home]) if (p && !recent.some((x) => x.label === p.label)) recent.unshift(p);
+  for (const p of [...places.others, saved.work, saved.home]) if (p && !recent.some((x) => x.label === p.label)) recent.unshift(p);
   const deals = (flash ?? []).filter((l) => new Date(l.until).getTime() > Date.now());
 
   useEffect(() => {
@@ -208,13 +208,13 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           <PlaceSearch label={name + " address"} value={null} recent={recent} autoFocus
             onPick={(p) => {
               if (!p) return;
-              setSaved(savePlace(who, saving, p));
+              const kind = saving;
               setSaving(null);
               setEditPlaces(false);
-              toast(name + " saved on this device.");
+              places.save(kind, p).then(() => toast(name + " saved.")).catch((e: Error) => toast(e.message, true));
             }} />
         </Card>
-        <Muted small>Saved on this device only. You can change or remove it any time.</Muted>
+        <Muted small>Saved on your account, private to you. You can change or remove it any time.</Muted>
       </View>
     );
   }
@@ -271,6 +271,12 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               : place(kind, p ? "Change " + name : "Add " + name, p ? shortLabel(p.label) : "Save an address for one-tap booking",
                 () => setSaving(kind), undefined, "save-" + kind);
           })}
+          {places.others.map((p) => editPlaces ? (
+            <Row key={p.id}>
+              <Muted>{p.name}</Muted>
+              <Button kind="ghost" label="Delete" onPress={() => places.remove(p).catch((e: Error) => toast(e.message, true))} />
+            </Row>
+          ) : place("star", p.name ?? p.label, shortLabel(p.label), () => { setDropoff({ lat: p.lat, lon: p.lon, label: p.label, area: null }); setSearching(!pickup); }, undefined, "place-" + p.id))}
           {AIRPORT_POINTS.map((a) => {
             const deal = deals.find((l) => l.airport === a.area);
             return place("plane", a.label, deal ? null : "Airport pickup or drop-off",
@@ -278,15 +284,22 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               deal ? `↘ Empty car leaving ${deal.airport} for ${deal.zone} · save ${deal.discount_percent}%` : undefined,
               deal ? "flash-airport" : undefined);
           })}
-          {recent.filter((p) => p !== saved.home && p !== saved.work).slice(0, 4).map((p) => place("clock", p.label.split(",")[0], p.label.split(",").slice(1).join(",").trim(),
+          {recent.filter((p) => p !== saved.home && p !== saved.work && !places.others.includes(p)).slice(0, 4).map((p) => place("clock", p.label.split(",")[0], p.label.split(",").slice(1).join(",").trim(),
             () => { setDropoff(p); setSearching(!pickup); }))}
         </Card>
-        {saved.home || saved.work ? (
+        {places.hasDevicePlaces && places.loaded ? (
+          <Card>
+            <Muted>Home or Work is saved only on this device. Move it to your account to use it everywhere?</Muted>
+            <Button label="Move to my account" onPress={() => places.moveFromDevice().then(() => toast("Moved to your account.")).catch((e: Error) => toast(e.message, true))} />
+          </Card>
+        ) : null}
+        {saved.home || saved.work || places.others.length ? (
           <Row>
-            <Muted small>Home and Work stay on this device.</Muted>
+            <Muted small>Saved on your account, private to you.</Muted>
             <Button kind="ghost" label={editPlaces ? "Done" : "Edit"} onPress={() => setEditPlaces(!editPlaces)} />
-            {editPlaces ? <Button kind="ghost" label="Remove both" onPress={() => {
-              savePlace(who, "home", null); setSaved(savePlace(who, "work", null)); setEditPlaces(false); }} /> : null}
+            {editPlaces ? <Button kind="ghost" label="Remove Home and Work" onPress={async () => {
+              try { await places.save("home", null); await places.save("work", null); } catch (e) { toast((e as Error).message, true); }
+              setEditPlaces(false); }} /> : null}
           </Row>
         ) : null}
         {testPlaces}
