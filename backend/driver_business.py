@@ -260,6 +260,8 @@ class DriverBusiness:
             raise Problem(400, "driver_policy must be ONLY or FIRST with a driver_id")
         if (driver + "|" + rider) not in self._customers:
             raise Problem(409, "Add this driver under My drivers first")
+        if self._rider_blocked(rider, driver):
+            raise Problem(409, "You blocked this driver. Unblock them in Account first")
         rules = self._rules(driver)
         pickup = dt(pickup_at)
         if pickup > self.clock() + timedelta(days=rules["booking_days"]):
@@ -513,7 +515,9 @@ class DriverBusiness:
         self._need_business_mode()
         self._expire_proposals()
         who = "driver" if role == "driver" else "rider"
-        rows = [self._proposal_view(p, role == "driver") for p in self._proposals.values() if p[who] == uid]
+        # #94: a rider never sees proposals from a driver they blocked; the driver isn't told.
+        rows = [self._proposal_view(p, role == "driver") for p in self._proposals.values() if p[who] == uid
+                and not (who == "rider" and self._rider_blocked(uid, p["driver"]))]
         return sorted(rows, key=lambda p: p["pickup_at"])
 
     def answer_proposal(self, uid, role, pid, action, body):
@@ -525,7 +529,7 @@ class DriverBusiness:
             return deepcopy(prior[1])
         self._expire_proposals()
         p = self._proposals.get(pid)
-        if not p or p["driver" if role == "driver" else "rider"] != uid:
+        if not p or p["driver" if role == "driver" else "rider"] != uid or (role != "driver" and self._rider_blocked(uid, p["driver"])):
             raise Problem(404, "Ride not found")
         if p["status"] != "PROPOSED":
             raise Problem(409, "This ride is no longer waiting for an answer")

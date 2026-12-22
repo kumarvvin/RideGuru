@@ -97,12 +97,14 @@ class EmptyLegs:
         legs = [l for l in self._empty_legs.values() if l["driver"] == driver]
         return [self._leg_owner_view(l) for l in sorted(legs, key=lambda l: l["created_at"], reverse=True)[:5]]
 
-    def empty_legs(self, airport=None):
+    def empty_legs(self, airport=None, rider=None):
         """What riders see: open listings a booking from the airport could get."""
         out = []
         for l in self._empty_legs.values():
             if l["status"] != "OPEN" or (airport and l["airport"] != airport):
                 continue
+            if rider and self._rider_blocked(rider, l["driver"]):
+                continue  # #94: a rider never sees a blocked driver's listings
             pickup = self._leg_probe_pickup(l)
             if pickup is None:
                 continue  # paused: the driver can't take a ride right now

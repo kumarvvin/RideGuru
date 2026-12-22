@@ -1172,7 +1172,15 @@
     "If you are in danger, call 911 now.": "Si estás en peligro, llama al 911 ahora.",
     "You can save up to 3 emergency contacts": "Puedes guardar hasta 3 contactos de emergencia",
     "That contact is already saved": "Ese contacto ya está guardado",
-    "This alert is already closed": "Esta alerta ya está cerrada"
+    "This alert is already closed": "Esta alerta ya está cerrada",
+    "Block driver": "Bloquear conductor",
+    "Blocked drivers": "Conductores bloqueados",
+    "Unblock": "Desbloquear",
+    "Driver blocked. You won't be matched again.": "Conductor bloqueado. No te volverán a emparejar.",
+    "Driver unblocked.": "Conductor desbloqueado.",
+    "You won't be matched with these drivers. They aren't told.": "No te emparejaremos con estos conductores. No se les avisa.",
+    "You can block the driver of a past ride": "Puedes bloquear al conductor de un viaje pasado",
+    "You blocked this driver. Unblock them in Account first": "Bloqueaste a este conductor. Desbloquéalo primero en Cuenta"
   },
   "patterns": [
     [

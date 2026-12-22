@@ -1135,6 +1135,34 @@ def sos(browser, log):
         log("contact saved; SOS sent with Call 911 kept; staff saw the alert; I'm safe closed it")
 
 
+def block_driver(browser, log):
+    """#94: the rider blocks the driver from a past ride on the web: no invitations or flash listings from them; unblock restores."""
+    with server(pilot=False) as base:
+        anchor = airport_dropoff(base, "driver-a", "block-e2e")
+        demo_post(base, "driver-a", "/empty-legs", {"request_id": "blk-leg-01", "anchor_id": anchor, "zone": "Katy",
+                  "discount_percent": 30, "wait_min": 30, "at_airport": True})
+        check(len(demo_get(base, "rider-a", "/empty-legs")) == 1, "flash listing visible before the block")
+        web = Screen(browser, base, "web-rider-block")
+        web.tab("Trips")
+        web.page.locator("[data-block-driver]").first.click()
+        time.sleep(1.0)
+        check("Driver blocked" in web.toast(), "blocked: " + web.toast())
+        check(demo_get(base, "rider-a", "/empty-legs") == [] and len(demo_get(base, "rider-b", "/empty-legs")) == 1, "listing hidden for rider A only")
+        pickup = datetime.now(timezone.utc) + timedelta(hours=3)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "blk-0010", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        check(not any(i["direction"] == "TO_AIRPORT" and i["zone"] == "Katy" for i in demo_get(base, "driver-a", "/invitations")), "blocked driver not invited")
+        check(any(i["zone"] == "Katy" for i in demo_get(base, "driver-b", "/invitations")), "other drivers still invited")
+        web.tab("Account")
+        time.sleep(1.0)
+        check(web.page.locator("[data-blocked-row]").count() == 1, "listed in Account")
+        web.tap("Unblock")
+        time.sleep(1.0)
+        check(len(demo_get(base, "rider-a", "/empty-legs")) == 1, "unblocked: listing back")
+        check(not web.errors, web.errors)
+        log("rider blocked driver A from a past ride: no invitations or flash listings; unblocked in Account")
+
+
 def trip_contact(browser, log):
     """Masked contact: rider (web) and driver (phone) message each other; numbers are hidden; a test call gives a proxy number."""
     with server(pilot=False) as base, mobile_app(base) as url:
@@ -2360,6 +2388,7 @@ JOURNEYS = {
     "pickup_note": pickup_note,
     "dropoff_change": dropoff_change,
     "sos": sos,
+    "block_driver": block_driver,
     "mobile_booking": mobile_booking,
     "mobile_demo_ride": mobile_demo_ride,
     "mobile_demo_safety": mobile_demo_safety,

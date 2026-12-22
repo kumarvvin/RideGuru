@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's live trip (web: liveHero, stepper, driverRow, doneCard in web/app.html):
 // "Driver arriving in N min", progress, driver and car with plate, and the trip-complete card.
+import { BlockDriverButton } from "./Blocks";
 import React, { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import type { Ride } from "../api/client";
@@ -216,6 +217,7 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
         <ReceiptButton r={r} />
         <HelpButton r={r} compact />
       </Row>
+      <BlockDriverButton r={r} />
     </Card>
   );
 }
