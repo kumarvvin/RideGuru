@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The rider's rides: offers to choose from, the live ride with its PIN, and past rides.
 import React, { useState } from "react";
+import { TripProfileBox } from "./Travel";
 import { Pressable, View } from "react-native";
 import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
@@ -19,7 +20,7 @@ import { MyDriversCard, ProposalCards } from "./Business";
 import { RiderFlight } from "./Flight";
 import { comfortChips, type Comfort } from "./Comfort";
 import { CarReport } from "./Cars";
-import { DoneCard, DriverRow, LiveHero, LiveSteps } from "./LiveTrip";
+import { DoneCard, DriverRow, LiveHero, LiveSteps, ArrivedBox, useLiveAlerts } from "./LiveTrip";
 
 const OPEN = ["REQUESTED", "RECOVERY_PENDING"];
 type Seg = "ACTIVE" | "UPCOMING" | "PAST";
@@ -147,6 +148,7 @@ function PinBlock({ r, pins, setPin }: { r: Ride; pins: Record<string, string>; 
 
 function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, string>; setPin: (id: string, pin: string) => void; plan?: FlightPlan }) {
   const pricing = r.locked_pricing;
+  useLiveAlerts(r);
   return (
     <Card highlight>
       <LiveHero r={r} />
@@ -154,10 +156,12 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <Muted>{routeText(r)} · pickup {when(r.pickup_at)}{pricing?.total_cents ? " · " + money(pricing.total_cents) : ""}</Muted>
       <LiveSteps r={r} />
       <DriverRow r={r} />
+      <TripProfileBox r={r} />
       {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
       <Needs r={r} />
       <FlightBox r={r} plan={plan} />
       {(r as Ride & { safety_review_required?: boolean }).safety_review_required ? null : <ContactBox r={r} />}
+      <ArrivedBox r={r} />
       {r.status === "ASSIGNED" ? <PinBlock r={r} pins={pins} setPin={setPin} /> : <Banner kind="ok">Trip in progress. Enjoy the ride.</Banner>}
       <RiderPay r={r} />
       <RiderTip r={r} />

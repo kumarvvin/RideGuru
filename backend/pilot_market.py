@@ -331,6 +331,7 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     # Book now assigns the first accepting driver without the rider's checkout step,
     # so it stays in the quick demo until payment holds exist (payments lane).
     BOOK_NOW_ALLOWED = False
+    SIMULATE_CAR = False   # real shared points only (trip_live)
     BUSINESS = False  # driver businesses are quick-demo only for now
     FLIGHT_TRACKING = False  # signed-in mode links flights through flight plans
     VERIFICATION = False  # signed-in drivers go through onboarding review until identity work lands

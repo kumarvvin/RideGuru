@@ -13,7 +13,7 @@ import { Banner, Button, C, Muted, Row, Text } from "../ui";
 import { HelpButton } from "./Help";
 
 type LocationView = components["schemas"]["LocationView"];
-type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null };
+type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null; shape?: LatLon[] | null };
 
 const H = 190;
 
@@ -27,6 +27,17 @@ function glowAt(t: number): string {
   return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
 }
 
+/** Points every `gap` pixels along a drawn polyline. */
+function dotsAlong(line: [number, number][], gap: number): [number, number][] {
+  const out: [number, number][] = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const [p, q] = [line[i - 1], line[i]];
+    const k = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / gap));
+    for (let j = 1; j <= k; j++) out.push([p[0] + ((q[0] - p[0]) * j) / k, p[1] + ((q[1] - p[1]) * j) / k]);
+  }
+  return out;
+}
+
 export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd; to: MapEnd; marks?: Marks }) {
   const [W, setW] = useState(340);
   const onLayout = (e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width) || 340);
@@ -38,7 +49,8 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
   const from = nameOf(fromEnd), to = nameOf(toEnd);
   if (!A || !B) return null;
   const pad = 30;
-  const pts = [A, B, marks.car, marks.person].filter(Boolean) as LatLon[];
+  const shape = marks.shape && marks.shape.length >= 2 ? marks.shape : null;
+  const pts = [A, B, marks.car, marks.person, ...(shape ?? [])].filter(Boolean) as LatLon[];
   let z = exact ? 15 : 13;
   let box = [0, 0, 0, 0];
   for (; z > 7; z--) {
@@ -64,7 +76,8 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
   const a = xy(A), b = xy(B);
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.15;
   const steps = Math.max(12, Math.round(length / 4));
-  const dots = Array.from({ length: steps + 1 }, (_, i) => xy(routeAt(A, B, i / steps)));
+  // The road route when the server has one, else a gentle curve between the ends.
+  const dots = shape ? dotsAlong(shape.map(xy), 4) : Array.from({ length: steps + 1 }, (_, i) => xy(routeAt(A, B, i / steps)));
   const approach: [number, number][] = [];
   if (marks.car && marks.carTo) {
     const p = xy(marks.car), q = xy(marks.carTo);
@@ -206,7 +219,19 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
   const peer = data?.peer_location && data.fresh_for_ms > 0 ? ([data.peer_location.lat, data.peer_location.lon] as LatLon) : null;
   const car = driver ? share?.pos ?? null : peer;
   const marks: Marks = { car, person: driver ? peer : null, carTo: car && r.status !== "IN_PROGRESS" && r.driver_stage !== "ARRIVED" ? A : null };
-  if (!tracking) return <TripMap from={from} to={to} />;
+  if (!tracking) {
+    // Demo server: a simulated car moves toward the pickup, then along the route.
+    const sim = conn.mode !== "pilot" && r.car_point && !extra.safety_review_required ? ([r.car_point.lat, r.car_point.lon] as LatLon) : null;
+    const goTo = sim && r.status !== "IN_PROGRESS" && r.driver_stage === "EN_ROUTE" ? A : null;
+    return (
+      <View style={{ gap: 4 }}>
+        {sim && goTo && r.car_point?.from
+          ? <TripMap from={{ lat: r.car_point.from.lat, lon: r.car_point.from.lon, label: "Driver set off" }} to={{ lat: goTo[0], lon: goTo[1], label: "Pickup" }} marks={{ car: sim, carTo: goTo }} />
+          : <TripMap from={from} to={to} marks={{ car: sim, carTo: goTo, shape: (r.route_shape as LatLon[] | undefined) ?? null }} />}
+        {sim ? <Muted small testID="car-sim">Test car on a simulated route</Muted> : null}
+      </View>
+    );
+  }
   const run = (fn: () => Promise<unknown>, done: string) => async () => {
     try { await fn(); toast(done); } catch (e) { toast((e as Error).message, true); } finally { refresh(); }
   };

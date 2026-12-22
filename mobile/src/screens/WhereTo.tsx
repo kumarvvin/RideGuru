@@ -4,6 +4,7 @@
 // -> search (pickup and drop-off with suggestions) -> choose a ride (map, cars, one
 // button). Mirrors renderWhereTo in web/app.html; prices come from POST /quotes.
 import React, { useEffect, useRef, useState } from "react";
+import { businessOf, useTravel } from "./Travel";
 import { Pressable, TextInput, View } from "react-native";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
@@ -102,7 +103,16 @@ function PlaceSearch({ label, value, onPick, recent, autoFocus }:
   );
 }
 
+function availWords(o: { drivers_available?: number; pickup_eta_min?: number | null }) {
+  if (!o.drivers_available) return "No drivers free · get offers";
+  return count(o.drivers_available, "driver") + " nearby" + (o.pickup_eta_min ? " · pickup in " + o.pickup_eta_min + " min" : "");
+}
+
 export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
+  const { data: travel } = useTravel();
+  const biz = businessOf(travel);
+  const [profileChoice, setProfile] = useState<"PERSONAL" | "BUSINESS" | null>(null);
+  const work = !!biz && (profileChoice ?? travel?.default) === "BUSINESS";
   const { api, conn, toast, refresh, setTab } = useApp();
   const pilot = conn.mode === "pilot";
   const [pickup, setPickup] = useState<Point | null>(null);
@@ -328,6 +338,12 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     try {
       const booked = await api.post<{ ride_ids: string[] }>("/itineraries", { request_id: api.keyFor(action), ...command });
       api.forget(action);
+      if (work) {
+        for (const rid of booked.ride_ids) {
+          await api.post("/requests/{id}/trip-profile", { profile: "BUSINESS", purpose: null }, { id: rid, action: `tag:${rid}:BUSINESS::book` })
+            .catch((e: Error) => toast("Booked, but not marked as a work ride: " + e.message, true));
+        }
+      }
       if (how === "OFFERS" && share > 0 && !pilot) {
         for (const rid of booked.ride_ids) {
           await api.post("/requests/{id}/share-ride", { max_stops: share, if_no_match: fallback }, { id: rid, action: `share-ride:${rid}:${share}` });
@@ -358,7 +374,9 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       </View>
       <View style={{ gap: 2 }}>
         <Text style={{ fontSize: 18, fontWeight: "800", color: C.ink }}>{shortLabel(pickup.label) + " → " + shortLabel(dropoff.label)}</Text>
-        {quote ? <Muted small>{miles(quote.distance_miles10) + " · " + quote.duration_min + " min"}</Muted> : null}
+        {quote ? <Muted small>{miles(quote.distance_miles10) + " · " + (quote.duration_traffic_min && quote.duration_traffic_min > quote.duration_min
+          ? quote.duration_min + "–" + quote.duration_traffic_min + " min" : quote.duration_min + " min")}</Muted> : null}
+        {quote?.traffic && quote.traffic !== "FREE" ? <Muted small testID="traffic">{(quote.traffic === "HEAVY" ? "Rush hour: " : "Some traffic: ") + "typical for this time. The price doesn't change."}</Muted> : null}
       </View>
       {quoteError ? <Banner kind="warn">{quoteError}</Banner> : null}
       {!quote && !quoteError ? <Muted>Finding prices…</Muted> : null}
@@ -375,8 +393,9 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               <Icon name="car" size={26} color={on ? "#7dd3fc" : C.ink2} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontWeight: "700", color: C.ink }}>{`${VEHICLE_NAMES[o.vehicle]} · ${count(o.seats, "seat")}`}</Text>
-              <Muted small>{"Arrive about " + clock(new Date(at.getTime() + (quote?.duration_min ?? 0) * 60000).toISOString())}</Muted>
+              <Text style={{ fontWeight: "700", color: C.ink }}>{`${VEHICLE_NAMES[o.vehicle]} · ${count(o.seats, "seat")} · ${count(o.bags, "bag")}`}</Text>
+              {o.drivers_available !== undefined ? <Muted small testID={"avail-" + o.vehicle}>{availWords(o)}</Muted> : null}
+              <Muted small>{"Arrive about " + clock(new Date(at.getTime() + (quote?.duration_traffic_min ?? quote?.duration_min ?? 0) * 60000).toISOString())}</Muted>
             </View>
             <View style={{ alignItems: "flex-end", gap: 2 }}>
               <Text testID="book-now-price" style={{ fontWeight: "800", fontSize: 18, color: C.ink }}>{money(o.book_now_total_cents ?? o.suggested_total_cents)}</Text>
@@ -403,12 +422,15 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           </Row>
           <StickyBar trip={quote ? `About ${(quote.distance_miles10 / 10).toFixed(1)} mi · ${quote.duration_min} min drive` : null}>
           <Row style={{ flexWrap: "nowrap" }}>
-            <View style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: "#2a3650", backgroundColor: C.surface, justifyContent: "center" }}>
+            <Pressable testID="profile-chip" accessibilityRole="switch" accessibilityState={{ checked: work, disabled: !biz }} disabled={!biz}
+              accessibilityLabel={work ? "Business ride" : "Personal ride"} onPress={() => setProfile(work ? "PERSONAL" : "BUSINESS")}
+              style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: work ? C.glowB : "#2a3650",
+                backgroundColor: work ? "rgba(167,139,250,0.14)" : C.surface, justifyContent: "center", maxWidth: 160 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Icon name="user" size={16} color={C.ink} />
-                <Text style={{ fontWeight: "700", color: C.ink }}>Personal</Text>
+                <Icon name={work ? "briefcase" : "user"} size={16} color={C.ink} />
+                <Text numberOfLines={1} style={{ fontWeight: "700", color: C.ink, flexShrink: 1 }}>{work ? "Business · " + biz!.company : "Personal"}</Text>
               </View>
-            </View>
+            </Pressable>
             <View style={{ flex: 1 }}>
               <Button kind="accent" testID="where-book" label={how === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents!) : "Get offers"} onPress={book} />
             </View>

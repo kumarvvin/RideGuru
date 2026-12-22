@@ -260,6 +260,7 @@ function NextStep({ r }: { r: Ride }) {
   const due = new Date(r.pickup_at).getTime() <= Date.now();
   return (
     <View style={{ gap: 8 }}>
+      {r.rider_ready ? <Banner kind="ok">{r.rider_ready.state === "AT_CAR" ? "Your rider says they're at the car." : "Your rider is coming out."}</Banner> : null}
       <Muted>Ask the rider for the 6-digit PIN on their phone.</Muted>
       {due ? null : <Banner>You're early. You can start the trip at {clock(r.pickup_at)}.</Banner>}
       <TextInput accessibilityLabel="Rider's PIN" testID={"pin-" + r.id} value={pin} onChangeText={(t) => setPin(t.replace(/\D/g, "").slice(0, 6))}

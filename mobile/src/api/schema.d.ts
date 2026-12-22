@@ -1084,6 +1084,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/rider-ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell your driver you're coming out, or at the car (after they arrive) */
+        post: operations["postRequestsByIdRiderReady"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/safety-report": {
         parameters: {
             query?: never;
@@ -1238,6 +1255,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/{id}/trip-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tag a ride Personal or Business */
+        post: operations["postRequestsByIdTripProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/return-anchors": {
         parameters: {
             query?: never;
@@ -1384,6 +1418,74 @@ export interface paths {
         };
         /** The driver's subscription: per-trip fee capped daily, first 30 days free */
         get: operations["getSubscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travel-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal and Business profiles, and reward points */
+        get: operations["getTravelProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travel-profiles/business": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add or change the business profile */
+        post: operations["postTravelProfilesBusiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travel-profiles/business/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove the business profile */
+        post: operations["postTravelProfilesBusinessRemove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/travel-profiles/statement/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Business rides for a period, for an expense report */
+        get: operations["getTravelProfilesStatementById"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1835,6 +1937,72 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        TripProfile: {
+            /** @enum {string} */
+            profile: "PERSONAL" | "BUSINESS";
+            purpose?: string | null;
+            company?: string;
+            expense_code?: string | null;
+            /** @enum {string} */
+            pay_with?: "BUSINESS_CARD" | "COMPANY_BILLING";
+        } & {
+            [key: string]: unknown;
+        };
+        TravelProfiles: {
+            profiles: ({
+                /** @enum {string} */
+                kind: "PERSONAL" | "BUSINESS";
+                label: string;
+                company?: string;
+                expense_code?: string | null;
+                /** @enum {string} */
+                pay_with?: "BUSINESS_CARD" | "COMPANY_BILLING";
+            } & {
+                [key: string]: unknown;
+            })[];
+            /** @enum {string} */
+            default: "PERSONAL" | "BUSINESS";
+            rewards: {
+                points: number;
+                completed_rides: number;
+                note: string;
+            } & {
+                [key: string]: unknown;
+            };
+            policy_version: string;
+        } & {
+            [key: string]: unknown;
+        };
+        BusinessStatement: {
+            period: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            total_cents: number;
+            tip_cents: number;
+            policy_version: string;
+            rides: ({
+                /** Format: date */
+                date: string;
+                /** Format: uuid */
+                ride_id: string;
+                invoice_number: string;
+                from_area: string;
+                to_area: string | null;
+                total_cents: number;
+                tip_cents: number;
+                tax_cents: number;
+                purpose: string | null;
+                company: string | null;
+                expense_code: string | null;
+                pay_with: string | null;
+            } & {
+                [key: string]: unknown;
+            })[];
+        } & {
+            [key: string]: unknown;
+        };
         QuoteOption: {
             /** @enum {string} */
             vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
@@ -1844,6 +2012,9 @@ export interface components {
             suggested_total_cents: number;
             max_total_cents: number;
             book_now_total_cents?: number;
+            name?: string;
+            drivers_available?: number;
+            pickup_eta_min?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -1872,6 +2043,10 @@ export interface components {
             notice?: string;
             /** @enum {string} */
             distance_source?: "ROAD" | "STRAIGHT_LINE";
+            route_shape?: number[][] | null;
+            duration_traffic_min?: number;
+            /** @enum {string} */
+            traffic?: "FREE" | "LIGHT" | "HEAVY";
         } & {
             [key: string]: unknown;
         };
@@ -2074,6 +2249,43 @@ export interface components {
             /** Format: date-time */
             paid_at?: string;
             tip?: components["schemas"]["Tip"];
+            trip_profile?: components["schemas"]["TripProfile"];
+            journey?: {
+                /** Format: date-time */
+                picked_up_at: string;
+                /** Format: date-time */
+                dropped_off_at: string;
+                ride_minutes: number;
+                pickup_on_time: boolean;
+                invoice_number: string;
+                booked_minutes?: number | null;
+                distance_miles10?: number | null;
+            } & {
+                [key: string]: unknown;
+            };
+            rider_ready?: {
+                /** @enum {string} */
+                state: "COMING_OUT" | "AT_CAR";
+                /** Format: date-time */
+                at: string;
+            } & {
+                [key: string]: unknown;
+            };
+            car_point?: {
+                lat: number;
+                lon: number;
+                /** @enum {string} */
+                source: "SIMULATED";
+                from?: {
+                    lat: number;
+                    lon: number;
+                } & {
+                    [key: string]: unknown;
+                };
+            } & {
+                [key: string]: unknown;
+            };
+            route_shape?: number[][];
             driver_card?: components["schemas"]["DriverCard"];
             pickup_eta_min?: number;
             dropoff_eta_min?: number;
@@ -5440,6 +5652,48 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdRiderReady: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    state: "COMING_OUT" | "AT_CAR";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     postRequestsByIdSafetyReport: {
         parameters: {
             query?: never;
@@ -5840,6 +6094,49 @@ export interface operations {
             };
         };
     };
+    postRequestsByIdTripProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    /** @enum {string} */
+                    profile: "PERSONAL" | "BUSINESS";
+                    purpose: string | null;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getReturnAnchors: {
         parameters: {
             query?: never;
@@ -6175,6 +6472,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Subscription"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTravelProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TravelProfiles"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postTravelProfilesBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    company: string;
+                    expense_code: string | null;
+                    /** @enum {string} */
+                    pay_with: "BUSINESS_CARD" | "COMPANY_BILLING";
+                    /** @enum {string} */
+                    default: "PERSONAL" | "BUSINESS";
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TravelProfiles"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postTravelProfilesBusinessRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TravelProfiles"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTravelProfilesStatementById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: "week" | "month" | "quarter" | "year" | "last-year";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessStatement"];
                 };
             };
             /** @description Error */

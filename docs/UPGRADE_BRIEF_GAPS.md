@@ -85,3 +85,15 @@ Each phase is its own draft PR, stacked on the night look (#98):
 - **B:** Rider additions.
 - **C:** Driver money and planning.
 - **D:** Cross-lane items, flagged for Codex (#54).
+
+## Rider journey checklist (owner's five areas, December 2026)
+
+The owner's checklist marked these areas Partial or Missing. This is what each now does, and what still needs an outside service the owner would set up.
+
+| Area | Now | Still needs |
+|---|---|---|
+| Maps and booking | Exact addresses and approximate house numbers (`geocoding.py`); road distance and time from OSRM when it's set up; the road line drawn on the booking, live and trip-complete maps (`road_routing.shape`); typical Houston rush-hour traffic in the "about N min" (`traffic.py`), never in the price | Live traffic needs a paid traffic provider and a key. Street map tiles stay opt-in (privacy). |
+| Vehicle selection | Standard, Comfort, XL, SUV and Premium, each with seats, bags, the fare, how many approved drivers are free, and the pickup time for "now" rides. A class with no free driver offers Get offers only (`quotes.py`). Demo Drivers C (SUV) and D (Premium) make every class bookable. | Real availability comes from real online drivers. |
+| Personal and Business | Business profile (company, expense code, business card or company billing, default), a Personal/Business switch in the booking bar, "Mark as a work ride" on any ride for 30 days, business ride details on the invoice, a business statement CSV for expense reports, and reward points as a preview (`travel_profiles.py`) | Company billing and separate cards need real company accounts and payment methods (Codex's lane, #54). Points have nothing to redeem yet. |
+| Live journey | "Driver arriving in N min", the en-route stepper, the driver and car with plate, a moving car on the map (live GPS in signed-in mode, simulated in the demo), alerts at 2 minutes away and on arrival (in the app, plus browser notifications when allowed), and "I'm coming out" / "I'm at the car" for the driver (`trip_live.py`) | Push notifications to a locked phone need a push service (Expo or Firebase) and keys. |
+| Trip completion | Actual pickup and drop-off times, minutes in the car, miles, on-time pickup, an invoice number, the itemized fare, payment status, a private star rating, "what went well", quick tips, and a printable invoice | Emailed invoices need an email service. |

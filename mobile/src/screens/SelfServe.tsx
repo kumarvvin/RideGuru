@@ -121,9 +121,13 @@ export function ReceiptButton({ r }: { r: R }) {
   return (
     <>
       <Button kind="ghost" label="Receipt" onPress={() => setOpen(true)} />
-      <Sheet title="Receipt" visible={open} onClose={() => setOpen(false)}>
+      <Sheet title={r.journey ? "Invoice" : "Receipt"} visible={open} onClose={() => setOpen(false)}>
         <View testID="receipt" style={{ gap: 4 }}>
+          {r.journey ? <Text testID="invoice-number" style={{ fontWeight: "800", color: C.ink }}>{"Invoice " + r.journey.invoice_number}</Text> : null}
           <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(r)}</Text>
+          {r.journey ? <Muted small>{`Picked up ${when(r.journey.picked_up_at)} · ${r.journey.ride_minutes} min in the car`}</Muted> : null}
+          {r.trip_profile?.profile === "BUSINESS" ? <Muted small testID="receipt-business">{"Business ride · " + r.trip_profile.company +
+            (r.trip_profile.expense_code ? " · code " + r.trip_profile.expense_code : "") + (r.trip_profile.purpose ? " · " + r.trip_profile.purpose : "")}</Muted> : null}
           <Muted small>{"Pickup " + when(r.pickup_at) + (r.completed_at ? " · completed " + when(r.completed_at) : "")}</Muted>
           <Muted small>{"Driver: " + niceName(r.driver) + (r.distance_miles10 ? " · " + (r.distance_miles10 / 10).toFixed(1) + " mi" : "")}</Muted>
           {receiptLines(p).map(([label, cents]) => line(label, cents))}

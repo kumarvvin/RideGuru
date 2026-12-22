@@ -125,11 +125,23 @@ COMPONENTS = {
                            "status": enum("OPEN", "TAKEN", "ENDED", "EXPIRED"), "offers_sent": INT},
                           {"paused": BOOL, "earliest_pickup_at": TIME, "taken_ride_id": UUID, "driver_fare_cents": CENTS,
                            "policy_version": S}),
+    "TripProfile": obj({"profile": enum("PERSONAL", "BUSINESS")}, {"purpose": nullable(S), "company": S, "expense_code": nullable(S),
+                        "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING")}),
+    "TravelProfiles": obj({"profiles": array(obj({"kind": enum("PERSONAL", "BUSINESS"), "label": S},
+                                                 {"company": S, "expense_code": nullable(S), "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING")})),
+                           "default": enum("PERSONAL", "BUSINESS"),
+                           "rewards": obj({"points": INT, "completed_rides": INT, "note": S}), "policy_version": S}),
+    "BusinessStatement": obj({"period": S, "from": DATE, "to": DATE, "total_cents": CENTS, "tip_cents": CENTS, "policy_version": S,
+                              "rides": array(obj({"date": DATE, "ride_id": UUID, "invoice_number": S, "from_area": S, "to_area": nullable(S),
+                                                  "total_cents": CENTS, "tip_cents": CENTS, "tax_cents": CENTS, "purpose": nullable(S),
+                                                  "company": nullable(S), "expense_code": nullable(S), "pay_with": nullable(S)}))}),
     "QuoteOption": obj({"vehicle": VEHICLE, "seats": INT, "bags": INT, "suggested_fare_cents": CENTS,
-                        "suggested_total_cents": CENTS, "max_total_cents": CENTS}, {"book_now_total_cents": CENTS}),
+                        "suggested_total_cents": CENTS, "max_total_cents": CENTS},
+                       {"book_now_total_cents": CENTS, "name": S, "drivers_available": INT, "pickup_eta_min": nullable(INT)}),
     "Quote": obj({"pickup": POINT, "dropoff": POINT, "from_area": S, "to_area": S, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
                   "distance_miles10": INT, "duration_min": INT, "book_now_available": BOOL, "options": array(ref("QuoteOption"))},
-                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE")}),
+                 {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE"),
+                  "route_shape": nullable(array(array(NUM))), "duration_traffic_min": INT, "traffic": enum("FREE", "LIGHT", "HEAVY")}),
     # Search results from our own server (backend/geocoding.py), in Photon's GeoJSON shape.
     "GeoResults": obj({"type": enum("FeatureCollection"), "features": array(obj(
         {"type": enum("Feature"),
@@ -164,7 +176,8 @@ COMPONENTS = {
          "pay_with": PAY_WITH, "collection_status": enum("COLLECTED", "REQUESTED", "PAID"),
          "collected_method": DIRECT_METHOD, "collected_moment": enum("PICKUP", "DROPOFF"), "collected_at": TIME,
          "payment_requested_at": TIME, "paid_at": TIME, "tip": ref("Tip"),
-         "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "started_at": TIME}),
+         "trip_profile": ref("TripProfile"), "journey": obj({"picked_up_at": TIME, "dropped_off_at": TIME, "ride_minutes": INT, "pickup_on_time": BOOL, "invoice_number": S},
+                       {"booked_minutes": nullable(INT), "distance_miles10": nullable(INT)}), "rider_ready": obj({"state": enum("COMING_OUT", "AT_CAR"), "at": TIME}), "car_point": obj({"lat": NUM, "lon": NUM, "source": enum("SIMULATED")}, {"from": obj({"lat": NUM, "lon": NUM})}), "route_shape": array(array(NUM)), "driver_card": ref("DriverCard"), "pickup_eta_min": INT, "dropoff_eta_min": INT, "eta_source": enum("LIVE", "SCHEDULE"), "started_at": TIME}),
     # The rider's view of their driver (backend/trip_live.py): synthetic garage car, trips, rating after 3 ratings.
     "DriverCard": obj({"trips_completed": INT, "rating": nullable(NUM), "ratings_count": INT},
                       {"vehicle": obj({"make": S, "model": S, "model_year": INT, "color": S, "plate": S, "body": S})}),
@@ -311,6 +324,16 @@ OPS = [
      obj({"request_id": KEY, "pickup_at": S}, extra=False), RIDE),
     ("POST", "/requests/{id}/search-again", R, BOTH, "Ask drivers again now when no one has offered yet",
      obj({"request_id": KEY, "expected_version": VERSION}), ANY),
+    ("GET", "/travel-profiles", R, BOTH, "Personal and Business profiles, and reward points", None, ref("TravelProfiles")),
+    ("POST", "/travel-profiles/business", R, BOTH, "Add or change the business profile",
+     obj({"request_id": KEY, "company": S, "expense_code": nullable(S), "pay_with": enum("BUSINESS_CARD", "COMPANY_BILLING"),
+          "default": enum("PERSONAL", "BUSINESS")}), ref("TravelProfiles")),
+    ("POST", "/travel-profiles/business/remove", R, BOTH, "Remove the business profile", obj({"request_id": KEY}), ref("TravelProfiles")),
+    ("GET", "/travel-profiles/statement/{id}", R, BOTH, "Business rides for a period, for an expense report", None, ref("BusinessStatement")),
+    ("POST", "/requests/{id}/trip-profile", R, BOTH, "Tag a ride Personal or Business",
+     obj({"request_id": KEY, "profile": enum("PERSONAL", "BUSINESS"), "purpose": nullable(S)}), ANY),
+    ("POST", "/requests/{id}/rider-ready", R, BOTH, "Tell your driver you're coming out, or at the car (after they arrive)",
+     obj({"request_id": KEY, "state": enum("COMING_OUT", "AT_CAR")}), ANY),
     ("POST", "/requests/{id}/cancel", R, BOTH, "Cancel a ride", obj({"request_id": KEY, "expected_version": VERSION}), RIDE),
     ("POST", "/requests/{id}/tip", R, BOTH, "Tip your driver: change or remove it (0) during the ride, or add one within 24 hours after. The driver gets all of it",
      obj({"request_id": KEY, "expected_version": VERSION, "amount_cents": {"type": "integer", "minimum": 0, "maximum": 20000}}, extra=False), ref("TipReceipt")),
@@ -507,7 +530,7 @@ CREATED = {("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "
 PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify")}
 
 # Path ids that aren't UUIDs.
-PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS)}
+PATH_ID = {("GET", "/driver/statement/{id}"): enum(*STATEMENT_PERIODS), ("GET", "/travel-profiles/statement/{id}"): enum(*STATEMENT_PERIODS)}
 
 # Query parameters (in: query) by operation.
 QUERY = {

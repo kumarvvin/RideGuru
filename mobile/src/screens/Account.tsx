@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Choose the server and who you are: demo identities or a signed-in test account.
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import { Platform, View } from "react-native";
 import { Api, DEMO_IDENTITIES, type Connection, type Mode, type Session } from "../api/client";
 import type { components } from "../api/schema";
@@ -9,6 +9,8 @@ type PhoneChallenge = components["schemas"]["PhoneChallenge"];
 import { Banner, Button, Card, Choices, Field, H1, H2, Muted, Segmented } from "../ui";
 import { setStreetMap, streetMapOn } from "../geo";
 import { getLang, setLang, type Lang } from "../i18n";
+import { AppCtx } from "../app-context";
+import { TravelCard } from "./Travel";
 
 export function defaultBaseUrl() {
   // On the web the app is served by the RideGuru server itself; on a phone, type the computer's address.
@@ -27,6 +29,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
   const [challenge, setChallenge] = useState<PhoneChallenge | null>(null);
   const [phoneRole, setPhoneRole] = useState<"rider" | "driver">("rider");
   const [street, setStreet] = useState(streetMapOn());
+  const signedIn = !!useContext(AppCtx);
 
   const setMode = (mode: Mode) => onChange({ ...conn, mode, baseUrl, session: null });
 
@@ -83,6 +86,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
         <Segmented label="Mode" value={conn.mode} onChange={setMode}
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
       </Card>
+      {signedIn ? <TravelCard /> : null}
       <Card>
         <H2>Language</H2>
         <Segmented label="Language" value={getLang()} onChange={(v: Lang) => { setLang(v); onChange({ ...conn }); }}

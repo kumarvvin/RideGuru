@@ -92,7 +92,7 @@ type Statement = components["schemas"]["DriverStatement"];
 type Period = Statement["period"];
 const PERIODS: [Period, string][] = [["week", "7 days"], ["month", "30 days"], ["quarter", "90 days"], ["year", "This year"], ["last-year", "Last year"]];
 
-const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
+export const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
 const dollars = (cents: number) => (cents / 100).toFixed(2);
 /** The tax export: the same columns as the web app's download. */
 export function statementCsv(st: Statement, perMile: number): string {

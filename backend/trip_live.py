@@ -7,6 +7,9 @@
 - Arrival estimates: minutes until the driver reaches the pickup (en route) and until
   drop-off (in the car). Estimates from the booked times and the trip's own duration,
   labelled as estimates; live GPS refines the map in pilot mode.
+- The car on the map: the pilot shows the driver's shared live point. The demo server has no
+  phones, so it moves a simulated car (marked SIMULATED) toward the pickup and then along
+  the route, matching the arrival estimate.
 - Ratings in demo mode: the same POST /requests/{id}/feedback and GET /feedback as the
   pilot server, stored on the ride. Private: the driver sees an average, never one rating.
 """
@@ -22,6 +25,8 @@ FEEDBACK_TAGS = {
     "driver": ("READY_AT_PICKUP", "COURTEOUS", "CLEAR_COMMUNICATION"),
 }
 DEFAULT_APPROACH_MIN = 8
+RIDER_READY_STATES = ("COMING_OUT", "AT_CAR")
+ON_TIME_MIN = 5     # picked up within five minutes of the booked time
 MPH = 28            # the same planning speed and road factor as the map's estimate (web: estimateTo)
 ROAD_FACTOR = 1.3
 
@@ -29,6 +34,32 @@ ROAD_FACTOR = 1.3
 def miles_between(p, q):
     x = sin(radians(q[0] - p[0]) / 2) ** 2 + cos(radians(p[0])) * cos(radians(q[0])) * sin(radians(q[1] - p[1]) / 2) ** 2
     return 3958.8 * 2 * asin(sqrt(x))
+
+
+def along(line, f):
+    """The point a fraction f (0..1) of the way along a polyline of [lat, lon]."""
+    legs = [miles_between(p, q) for p, q in zip(line, line[1:])]
+    goal, total = f * sum(legs), 0.0
+    for (p, q), d in zip(zip(line, line[1:]), legs):
+        if d and total + d >= goal:
+            t = (goal - total) / d
+            return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+        total += d
+    return list(line[-1])
+
+
+def approach_start(pickup, dropoff, minutes):
+    """Where a simulated driver starts: about `minutes` of driving away, off to one side of the trip."""
+    miles = minutes * MPH / 60 / ROAD_FACTOR
+    dlat, dlon = dropoff[0] - pickup[0], dropoff[1] - pickup[1]
+    size = sqrt(dlat ** 2 + dlon ** 2) or 1
+    # 69 miles to a degree of latitude; turn the trip's direction a quarter turn.
+    return [pickup[0] - dlon / size * miles / 69, pickup[1] + dlat / size * miles / 69 / cos(radians(pickup[0]))]
+
+
+def invoice_number(ride):
+    """A stable, readable invoice number: RG-<completion date>-<start of the ride id>."""
+    return "RG-" + dt(ride["completed_at"]).strftime("%Y%m%d") + "-" + ride["id"][:8].upper()
 
 
 def live_minutes(car, target):
@@ -76,6 +107,34 @@ def dropoff_eta(ride, now):
 class TripLive:
     """Mixed into the market."""
 
+    SIMULATE_CAR = True   # demo server only; the pilot shows real shared points
+
+    def _route_line(self, ride, pickup, dropoff):
+        from .road_routing import shape
+        line = shape({"lat": pickup[0], "lon": pickup[1]}, {"lat": dropoff[0], "lon": dropoff[1]})
+        return line if line and len(line) >= 2 else [pickup, dropoff]
+
+    def simulated_car(self, ride, journey_view, now):
+        """[lat, lon] of the demo car, or None when there's nothing to show."""
+        stage = journey_view.get("driver_stage")
+        pickup, dropoff = ends_of(ride)
+        if not pickup or not dropoff:
+            return None
+        if ride["status"] == "ASSIGNED" and stage == "ARRIVED":
+            return pickup
+        if ride["status"] == "ASSIGNED" and stage == "EN_ROUTE" and journey_view.get("driver_stage_at"):
+            started = dt(journey_view["driver_stage_at"])
+            leg = (dt(ride["pickup_at"]) - started).total_seconds() / 60
+            leg = min(max(leg, 3), 25) if leg > 0 else DEFAULT_APPROACH_MIN
+            f = min(max((now - started).total_seconds() / 60 / leg, 0), 0.97)
+            start = approach_start(pickup, dropoff, leg)
+            return [start[0] + (pickup[0] - start[0]) * f, start[1] + (pickup[1] - start[1]) * f, start]
+        if ride["status"] == "IN_PROGRESS" and ride.get("started_at"):
+            total = max(ride.get("duration_min") or 1, 1)
+            f = min(max((now - dt(ride["started_at"])).total_seconds() / 60 / total, 0), 0.98)
+            return along(self._route_line(ride, pickup, dropoff), f)
+        return None
+
     def _rider_ratings(self, driver):
         """Riders' ratings of one driver, from both stores (demo: on the ride; pilot: _feedback)."""
         out = [r["rider_feedback"]["rating"] for r in self._requests.values()
@@ -116,7 +175,57 @@ class TripLive:
             out["eta_source"] = "LIVE"
         elif out:
             out["eta_source"] = "SCHEDULE"
+        if not car and self.SIMULATE_CAR:
+            point = self.simulated_car(ride, journey_view, now)
+            if point:
+                out["car_point"] = {"lat": round(point[0], 5), "lon": round(point[1], 5), "source": "SIMULATED"}
+                if len(point) == 3:   # on the way: where the simulated drive began, so the map can hold its zoom
+                    out["car_point"]["from"] = {"lat": round(point[2][0], 5), "lon": round(point[2][1], 5)}
+        summary = self.journey_summary(ride)
+        if summary:
+            out["journey"] = summary
+        if ride["status"] == "ASSIGNED" and ride.get("rider_ready"):
+            out["rider_ready"] = dict(ride["rider_ready"])
+        if ride["status"] in ("ASSIGNED", "IN_PROGRESS"):
+            pickup, dropoff = ends_of(ride)
+            if pickup and dropoff:
+                from .road_routing import shape
+                line = shape({"lat": pickup[0], "lon": pickup[1]}, {"lat": dropoff[0], "lon": dropoff[1]})
+                if line:
+                    out["route_shape"] = line
         return out
+
+    def rider_ready(self, uid, rid, body):
+        """The rider confirms they've seen the driver's arrival and are coming out (or are at the car).
+        Tells the driver; it doesn't start the ride: the driver still needs the rider's PIN."""
+        from .community_market import fields
+        fields(body, ("request_id", "state"))
+        r = self._requests.get(rid)
+        if not r or r["passenger"] != uid:
+            raise Problem(404, "Ride not found")
+        if body["state"] not in RIDER_READY_STATES:
+            raise Problem(400, "state must be COMING_OUT or AT_CAR")
+        view = self._request_view(r)
+        if r["status"] != "ASSIGNED" or view.get("driver_stage") != "ARRIVED":
+            raise Problem(409, "Your driver hasn't arrived yet")
+
+        def operation():
+            r["rider_ready"] = {"state": body["state"], "at": self.clock().isoformat()}
+            self._event("RIDER_READY", rid, uid)
+            return 200, {"ride_id": rid, **r["rider_ready"]}
+        return self._once(uid, rid, "rider-ready", body, operation)
+
+    def journey_summary(self, ride):
+        """What actually happened, for the trip-complete card and the invoice."""
+        if ride["status"] != "COMPLETED" or not ride.get("started_at") or not ride.get("completed_at"):
+            return None
+        start, end = dt(ride["started_at"]), dt(ride["completed_at"])
+        late = (start - dt(ride["pickup_at"])).total_seconds() / 60
+        return {"picked_up_at": ride["started_at"], "dropped_off_at": ride["completed_at"],
+                "ride_minutes": max(1, round((end - start).total_seconds() / 60)),
+                "booked_minutes": ride.get("duration_min"), "distance_miles10": ride.get("distance_miles10"),
+                "pickup_on_time": late <= ON_TIME_MIN,
+                "invoice_number": invoice_number(ride)}
 
     # Demo-mode ratings (pilot_support.SupportDesk serves these paths on the pilot server).
     def demo_feedback_list(self, uid, role):
