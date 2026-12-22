@@ -723,6 +723,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/guest-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rides arranged for someone else (sent) and for you (received) */
+        get: operations["getGuestBookings"];
+        put?: never;
+        /** Arrange a ride for another adult with their own rider account. Nothing is requested from drivers until they accept */
+        post: operations["postGuestBookings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest-bookings/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The traveler accepts (the ride becomes theirs) or declines */
+        post: operations["postGuestBookingsByIdAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest-bookings/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The booker withdraws it before it's accepted */
+        post: operations["postGuestBookingsByIdRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest-bookings/{id}/sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The traveler starts or stops sharing trip updates with the booker */
+        post: operations["postGuestBookingsByIdSharing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invitations": {
         parameters: {
             query?: never;
@@ -2286,6 +2355,65 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        GuestBooking: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            you_are: "BOOKER" | "TRAVELER";
+            /** @enum {string} */
+            status: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED" | "EXPIRED";
+            version: number;
+            booker_name: string;
+            traveler_name: string;
+            /** Format: date-time */
+            pickup_at: string;
+            return_at: string | null;
+            /** @enum {string} */
+            vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
+            seats: number;
+            bags: number;
+            pickup_label: string | null;
+            dropoff_label: string | null;
+            price_shown: {
+                /** @enum {string} */
+                vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
+                name: string;
+                suggested_total_cents: number;
+                max_total_cents: number;
+                round_trip: boolean;
+            } & {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+            decided_at: string | null;
+            share_updates: boolean;
+            ride_ids: string[];
+            rides: ({
+                status: string;
+                total_cents: number | null;
+                /** Format: uuid */
+                ride_id?: string;
+                /** Format: date-time */
+                pickup_at?: string;
+                driver_first_name?: string;
+                car?: string | null;
+            } & {
+                [key: string]: unknown;
+            })[];
+            pickup_note?: string | null;
+            synthetic?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        GuestBookings: {
+            sent: components["schemas"]["GuestBooking"][];
+            received: components["schemas"]["GuestBooking"][];
+        } & {
+            [key: string]: unknown;
+        };
         SavedPlaces: {
             places: components["schemas"]["SavedPlace"][];
             max: number;
@@ -2918,6 +3046,9 @@ export interface components {
             seats: number;
             bags: number;
             zone: string;
+            booked_by_name?: string;
+            /** Format: uuid */
+            guest_booking?: string;
             comfort?: components["schemas"]["Comfort"];
             flight?: components["schemas"]["Flight"];
             /** Format: date-time */
@@ -5379,6 +5510,223 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GeoResults"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getGuestBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBookings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postGuestBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    traveler: string;
+                    itinerary: {
+                        /** Format: date-time */
+                        pickup_at: string;
+                        return_at: string | null;
+                        /** @enum {string} */
+                        vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
+                        seats: number;
+                        bags: number;
+                        origin: {
+                            lat: number;
+                            lon: number;
+                            label?: string;
+                        };
+                        destination: {
+                            lat: number;
+                            lon: number;
+                            label?: string;
+                        };
+                        experience?: components["schemas"]["Experience"];
+                        /** @enum {string} */
+                        price_mode?: "OFFERS" | "BOOK_NOW";
+                        comfort?: components["schemas"]["Comfort"];
+                        pickup_note?: string | null;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBooking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postGuestBookingsByIdAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                    accept: boolean;
+                    share_updates?: boolean;
+                    /** @enum {string} */
+                    pay_with?: "IN_APP" | "DIRECT" | "EITHER";
+                    trip_profile?: {
+                        /** @enum {string} */
+                        profile: "PERSONAL" | "BUSINESS";
+                        purpose: string | null;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBooking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postGuestBookingsByIdRevoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBooking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    postGuestBookingsByIdSharing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409). */
+                    request_id: string;
+                    expected_version: number;
+                    share_updates: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBooking"];
                 };
             };
             /** @description Error */

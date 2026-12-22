@@ -6,6 +6,7 @@ import React, { useState } from "react";
 import { TripProfileBox } from "./Travel";
 import { DropoffChangeBox, PickupNoteBox } from "./PickupNote";
 import { SosBanner } from "./Emergency";
+import { BookedBy, GuestCards } from "./Guest";
 import { Pressable, View } from "react-native";
 import { Icon } from "../icons";
 import type { Offer, Ride } from "../api/client";
@@ -57,6 +58,7 @@ function OffersCard({ r, plan }: { r: Ride; plan?: FlightPlan }) {
     <Card>
       <H2>Choose your driver</H2>
       <Muted small>{routeText(r)} · {when(r.pickup_at)} · {count(r.seats, "rider")} · {count(r.bags, "bag")}</Muted>
+      <BookedBy r={r} />
       <Needs r={r} />
       {r.status === "RECOVERY_PENDING" ? <Banner kind="warn">Your driver had to cancel. We're finding a replacement at the same price.</Banner> : null}
       <FlightBox r={r} plan={plan} />
@@ -163,6 +165,7 @@ function LiveCard({ r, pins, setPin, plan }: { r: Ride; pins: Record<string, str
       <SosBanner r={r} />
       <TollsBox r={r} driver={false} />
       <PickupNoteBox r={r} />
+      <BookedBy r={r} />
       <DropoffChangeBox r={r} />
       <TripProfileBox r={r} />
       {r.sharing?.status === "ASSIGNED" ? <SharingBlock r={r} /> : null}
@@ -215,6 +218,7 @@ export function TripsScreen() {
     <View style={{ gap: 16 }}>
       <H1>Trips</H1>
       {pilot ? null : <ProposalCards />}
+      <GuestCards />
       {error ? <Banner kind="warn">{error}</Banner> : null}
       {data && !rides.length ? <Empty>No trips yet. Book a ride to get offers from nearby drivers.</Empty> : null}
       {rides.length ? <Segmented label="Trips" value={shown} onChange={setChosen}

@@ -20,6 +20,7 @@ import { DriverChoice, driverFields, type DriverPick } from "./Business";
 import { FlightBox, flightField, newFlight, type FlightPick } from "./Flight";
 import type { FlashListing } from "./Flash";
 import { TimePicker } from "./Book";
+import { WhoRides, proposeFor } from "./Guest";
 
 export type Point = { lat: number; lon: number; label: string; area?: string | null; approximate?: boolean };
 type Quote = components["schemas"]["Quote"];
@@ -124,6 +125,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const who = (conn.mode === "demo" ? conn.actor : conn.session?.account.username) ?? "guest";
   const places = useSavedPlaces(api, who);
   const [note, setNote] = useState("");
+  const [forWhom, setForWhom] = useState<"ME" | "OTHER">("ME");
+  const [traveler, setTraveler] = useState("");
   const [notePickup, setNotePickup] = useState<string | null>(null);
   const savedAt = (p: { lat: number; lon: number }) =>
     [saved.home, saved.work, ...places.others].find((x) => x && x.lat === p.lat && x.lon === p.lon);
@@ -357,6 +360,14 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       ...(work ? { trip_profile: { profile: "BUSINESS" as const, purpose: null } } : {}),
       ...(note.trim() ? { pickup_note: note.trim() } : {}),
     };
+    if (forWhom === "OTHER") {
+      try {
+        const sent = await proposeFor(api, traveler, command);
+        toast("Sent to " + sent.traveler_name + ". Nothing is booked until they accept.");
+        setPickup(null); setDropoff(null); setSearching(false); setTab("trips");
+      } catch (e) { toast((e as Error).message, true); } finally { refresh(); }
+      return;
+    }
     const action = "where:" + JSON.stringify({ ...command, pickup_at: command.pickup_at.slice(0, 16) });
     try {
       const booked = await api.post<{ ride_ids: string[] }>("/itineraries", { request_id: api.keyFor(action), ...command });
@@ -455,6 +466,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
               </View>
             </Pressable>
             <View style={{ flex: 1 }}>
+              <WhoRides forWhom={forWhom} setForWhom={setForWhom} traveler={traveler} setTraveler={setTraveler} />
               <Field label="Note for the driver (optional)" value={note} onChangeText={setNote} maxLength={200}
                 placeholder="Gate code, which door, where to wait" testID="where-note" />
               <Button kind="accent" testID="where-book" label={how === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents!) : "Get offers"} onPress={book} />

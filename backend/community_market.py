@@ -221,13 +221,14 @@ from .quotes import Quotes  # noqa: E402
 from .payment_choice import PaymentChoice  # noqa: E402
 from .tips import Tips  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
+from .guest_bookings import GuestBookings  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, GuestBookings, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -239,6 +240,7 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
         self._empty_legs={}
         self._pay_settings={}
         self._staff={}
+        self._guest_bookings={}
         self._businesses={}
         self._customers={}
         self._proposals={}
@@ -461,7 +463,7 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
                                     "active":True}
 
     def _request_view(self, ride, share_readiness=True):
-        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id","flight","trip_vehicle")})
+        result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id","flight","trip_vehicle","booked_by")})
         if ride.get("flight"):
             result["flight"]=self._flight_view(ride)
         if ride["status"] in OPEN:
@@ -1440,13 +1442,21 @@ class CommunityMarket(DriverToday, StaffConsole, DriverBusiness, DriverVehicles,
                 return 200,self.quote(uid,body)
             if path=="/itineraries" and role=="passenger" and method=="POST":
                 return itineraries.submit(self,uid,body)
+            # #133: book for another consenting adult.
+            if path=="/guest-bookings" and role=="passenger":
+                if method=="GET":return 200,self.guest_bookings(uid)
+                if method=="POST":return self.propose_guest_booking(uid,body)
+            m=re.fullmatch(r"/guest-bookings/([a-f0-9-]{36})/(answer|revoke|sharing)",path)
+            if m and role=="passenger" and method=="POST":
+                gid,action=m.groups()
+                return 200,{"answer":self.answer_guest_booking,"revoke":self.revoke_guest_booking,"sharing":self.guest_sharing}[action](uid,gid,body)
             if path=="/requests" and role=="passenger":
                 if method=="POST": return 201,self.create(uid,body)
                 if method=="GET":
                     past=self._archived().rides(passenger=uid)
                     mine=past+[r for r in self._requests.values() if r["passenger"]==uid]
                     with self._with_history(past):
-                        return 200,[itineraries.private_view(self,self._requests.get(r["id"],r)) for r in mine]
+                        return 200,[self._booked_by(r,itineraries.private_view(self,self._requests.get(r["id"],r))) for r in mine]
             if path=="/return-anchors" and role=="driver" and method=="GET":
                 return 200,self.return_anchors(uid)
             if path=="/return-plan" and role=="driver" and method=="POST":
