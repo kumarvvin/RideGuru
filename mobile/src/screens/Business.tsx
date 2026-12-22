@@ -171,7 +171,9 @@ function ItemCard({ x }: { x: Item }) {
 function AddRide({ customers }: { customers: Customer[] }) {
   const { api } = useApp();
   const act = useAct();
-  const [rider, setRider] = useState(customers[0]?.rider_id ?? "");
+  const [picked, setRider] = useState("");
+  // The list can arrive after the form first shows: fall back to the first customer, never "" (#116).
+  const rider = customers.some((c) => c.rider_id === picked) ? picked : customers[0]?.rider_id ?? "";
   const [from, setFrom] = useState("IAH");
   const [to, setTo] = useState("Katy");
   const tomorrow = new Date(Date.now() + 86400000);

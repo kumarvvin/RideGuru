@@ -91,6 +91,11 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("--init-reviewer",metavar="SYNTHETIC_USERNAME")
     args=parser.parse_args()
+    if os.getenv("RIDEGURU_PILOT_BUSINESS")=="1":
+        # Synthetic pilot only (#116): driver businesses with random codes, consent and checkout.
+        from backend.pilot_market import PilotMarket
+        PilotMarket.BUSINESS=True
+        print("Driver businesses are on for this synthetic pilot.")
     market=SQLiteMarket(os.getenv("AERO_PILOT_DB",str(ROOT/".rideguru"/"pilot.sqlite3")),mode="pilot",
                         allow_device_gps=os.getenv("AERO_PILOT_DEVICE_GPS","0")=="1")
     if args.init_reviewer:

@@ -11,6 +11,7 @@ import re
 from copy import deepcopy
 from datetime import datetime, time, timedelta
 from hashlib import sha256
+import secrets
 from zoneinfo import ZoneInfo
 
 from .app import Problem, dt, integer
@@ -34,6 +35,9 @@ CUSTOMER_LIMIT = 2000
 PROPOSAL_DAYS = 7
 PROPOSAL_WAIT = timedelta(hours=2)
 LIVE = ("ASSIGNED", "IN_PROGRESS")
+PAGE_MAX = 50
+JOIN_TRIES_PER_HOUR = 10
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O or 1/I
 
 
 def _clock(value, name):
@@ -43,12 +47,25 @@ def _clock(value, name):
 
 
 def code_for(driver):
-    """Stable, short invite code; synthetic, not a secret."""
+    """Stable, short invite code; synthetic, not a secret (quick demo)."""
     return "RG-" + sha256(("rideguru-business:" + driver).encode()).hexdigest()[:6].upper()
+
+
+def random_code():
+    """A business invite code that can't be worked out from the driver's ID (signed-in pilot, #116)."""
+    return "RG-" + "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
 
 
 class DriverBusiness:
     BUSINESS = True
+    # Signed-in pilot (#116): codes are random and can be replaced, joining needs the rider's
+    # explicit consent, and an owner-proposed ride goes through the rider's normal checkout.
+    RANDOM_CODES = False
+    CONSENT_REQUIRED = False
+    CHECKOUT_PROPOSALS = False
+
+    def _invite_code(self, driver):
+        return self._businesses.get(driver, {}).get("invite_code") or code_for(driver)
 
     def _need_business_mode(self):
         if not getattr(self, "BUSINESS", True):
@@ -62,6 +79,10 @@ class DriverBusiness:
                 return 200, self.business(uid, body if method == "POST" else None)
             if path == "/business/customers" and method == "GET":
                 return 200, self.customers(uid)
+            if path == "/business/customers/search" and method == "POST":
+                return 200, self.search_customers(uid, body)
+            if path == "/business/invite-code/rotate" and method == "POST":
+                return 200, self.rotate_code(uid, body)
             m = re.fullmatch(r"/business/customers/([a-z0-9][a-z0-9_-]{1,63})/note", path)
             if m and method == "POST":
                 return 200, self.customer_note(uid, m.group(1), body)
@@ -83,7 +104,7 @@ class DriverBusiness:
             if path == "/my-drivers" and method == "GET":
                 return 200, self.my_drivers(uid)
             if path == "/my-drivers" and method == "POST":
-                return 200, self.join_driver(uid, body)
+                return self.join_driver(uid, body)
             m = re.fullmatch(r"/my-drivers/([a-z0-9][a-z0-9_-]{1,63})/leave", path)
             if m and method == "POST":
                 return 200, self.leave_driver(uid, m.group(1), body)
@@ -102,7 +123,8 @@ class DriverBusiness:
         current = {**DEFAULTS, **self._businesses.get(driver, {})}
         if body is None:
             customers = [c for c in self._customers.values() if c["driver"] == driver]
-            return {**deepcopy(current), "driver_id": driver, "invite_code": code_for(driver),
+            current.pop("invite_code", None)
+            return {**deepcopy(current), "driver_id": driver, "invite_code": self._invite_code(driver),
                     "enabled": driver in self._businesses, "customers": len(customers)}
         fields(body, ("request_id", "name", "booking_days", "notice_minutes", "buffer_minutes",
                       "max_rides_per_day", "marketplace", "workdays", "start", "end", "expected_version"))
@@ -130,6 +152,8 @@ class DriverBusiness:
         if row["start"] >= row["end"]:
             raise Problem(400, "Working hours must end after they start")
         row["version"] = current["version"] + 1
+        if self.RANDOM_CODES:
+            row["invite_code"] = current.get("invite_code") or random_code()
         self._businesses[driver] = row
         self._expire_market()
         self._event("BUSINESS_UPDATED", driver, driver)
@@ -184,6 +208,8 @@ class DriverBusiness:
         probe = {**ride, "id": ride.get("id") or "proposal-probe", "status": "REQUESTED",
                  "preferred_driver_id": driver, "preferred_policy": "PREFERRED_ONLY"}
         rules = self._rules(driver)
+        if hasattr(self, "_preference_consent") and not self._preference_consent(driver):
+            return "Turn on 'Riders can request me' first"   # signed-in pilot: the driver's own opt-in
         if self._blocked(driver, probe):
             return "That time is blocked on your calendar"
         if len(self._rides_on_day(driver, ride_start(probe), probe["id"])) >= rules["max_rides_per_day"]:
@@ -260,6 +286,64 @@ class DriverBusiness:
         rows = [self._customer_view(c, True) for c in self._customers.values() if c["driver"] == driver]
         return sorted(rows, key=lambda c: c["rider_id"])
 
+    def search_customers(self, driver, body):
+        """One page of the owner's own customers (#116): filtered on rider ID, the owner's note and
+        tags, at most PAGE_MAX a page. Ride counts are worked out in one pass for that page only."""
+        self._need_business_mode()
+        fields(body, ("query", "after", "limit"))
+        query, after = body["query"], body["after"]
+        if not isinstance(query, str) or len(query) > 40:
+            raise Problem(400, "Search is at most 40 characters")
+        if after is not None and (not isinstance(after, str) or len(after) > 64):
+            raise Problem(400, "Invalid page cursor")
+        limit = integer(body["limit"], 1, PAGE_MAX, "limit")
+        q = query.strip().lower()
+        mine = sorted((c for c in self._customers.values() if c["driver"] == driver), key=lambda c: c["rider"])
+        total = len(mine)
+        if q:
+            mine = [c for c in mine if q in c["rider"].lower() or q in c.get("note", "").lower()
+                    or any(q in t.lower() for t in c.get("tags", []))]
+        matched = len(mine)
+        if after is not None:
+            mine = [c for c in mine if c["rider"] > after]
+        page = mine[:limit]
+        riders = {c["rider"] for c in page}
+        stats = {r: {"rides": 0, "upcoming": 0, "last": None} for r in riders}
+        archived = self._archived().rides(driver=driver) if riders else []
+        for r in archived + [r for r in self._requests.values() if r.get("driver") == driver]:
+            s = stats.get(r["passenger"])
+            if s is None:
+                continue
+            if r["status"] == "COMPLETED":
+                s["rides"] += 1
+                s["last"] = max(filter(None, (s["last"], r.get("completed_at"))), default=None)
+            elif r["status"] in LIVE:
+                s["upcoming"] += 1
+        rows = [{"rider_id": c["rider"], "joined_at": c["joined_at"], "rides": stats[c["rider"]]["rides"],
+                 "upcoming": stats[c["rider"]]["upcoming"], "last_ride_at": stats[c["rider"]]["last"],
+                 "version": c["version"], "note": c.get("note", ""), "tags": list(c.get("tags", []))} for c in page]
+        return {"customers": rows, "total": total, "matched": matched,
+                "next_after": page[-1]["rider"] if len(mine) > limit else None}
+
+    def rotate_code(self, driver, body):
+        """A new invite code; the old one stops working. Customers who already joined stay."""
+        self._need_business_mode()
+        fields(body, ("request_id",))
+        key = (driver, "rotate-code", request_id(body["request_id"]))
+        prior = self._action_keys.get(key)
+        if prior:
+            return deepcopy(prior[1])
+        if not self.RANDOM_CODES:
+            raise Problem(409, "Quick demo codes don't change")
+        if driver not in self._businesses:
+            raise Problem(409, "Turn on My business first")
+        self._admit_action(driver, "rotate-code")
+        self._businesses[driver]["invite_code"] = random_code()
+        self._event("BUSINESS_CODE_ROTATED", driver, driver)
+        result = {"invite_code": self._businesses[driver]["invite_code"]}
+        self._action_keys[key] = (deepcopy(body), deepcopy(result))
+        return result
+
     def customer_note(self, driver, rider, body):
         self._need_business_mode()
         fields(body, ("request_id", "note", "tags", "expected_version"))
@@ -297,25 +381,34 @@ class DriverBusiness:
 
     def join_driver(self, rider, body):
         self._need_business_mode()
-        fields(body, ("request_id", "code"))
-        code = body["code"].strip().upper() if isinstance(body["code"], str) else None
-        owner = next((d for d in self._businesses if code_for(d) == code), None)
-        if not owner:
-            raise Problem(404, "No business uses that code. Check it with your driver.")
+        fields(body, ("request_id", "code", "consent") if "consent" in body or self.CONSENT_REQUIRED else ("request_id", "code"))
         key = (rider, "join-driver", request_id(body["request_id"]))
         prior = self._action_keys.get(key)
         if prior:
-            return deepcopy(prior[1])
+            return 200, deepcopy(prior[1])
+        if self.CONSENT_REQUIRED and body.get("consent") is not True:
+            raise Problem(400, "Agree that this driver's business sees your rides with them and can propose rides")
+        hour_ago = (self.clock() - timedelta(hours=1)).isoformat()
+        if sum(1 for k in self._action_keys if k[0] == rider and k[1] == "join-miss" and k[2] >= hour_ago) >= JOIN_TRIES_PER_HOUR:
+            raise Problem(429, "Too many codes tried. Try again in an hour.")
+        code = body["code"].strip().upper() if isinstance(body["code"], str) else None
+        owner = next((d for d in self._businesses if self._invite_code(d) == code), None)
+        if not owner:
+            # Returned, not raised, so the attempt is kept and counted towards the hourly limit.
+            self._event("JOIN_CODE_REJECTED", rider, rider)
+            self._action_keys[(rider, "join-miss", self.clock().isoformat(), key[2])] = ({}, {})   # kept across restarts
+            return 404, {"error": "No business uses that code. Check it with your driver."}
         ident = owner + "|" + rider
         if ident not in self._customers:
             if sum(1 for c in self._customers.values() if c["driver"] == owner) >= CUSTOMER_LIMIT:
                 raise Problem(409, "This business has reached its customer limit")
             self._customers[ident] = {"driver": owner, "rider": rider, "joined_at": self.clock().isoformat(),
-                                      "note": "", "tags": [], "version": 1}
+                                      "note": "", "tags": [], "version": 1,
+                                      **({"consent_at": self.clock().isoformat()} if body.get("consent") is True else {})}
             self._event("CUSTOMER_JOINED", owner, rider)
         result = self.my_drivers(rider)
         self._action_keys[key] = (deepcopy(body), deepcopy(result))
-        return result
+        return 200, result
 
     def leave_driver(self, rider, driver, body):
         self._need_business_mode()
@@ -323,6 +416,11 @@ class DriverBusiness:
         request_id(body["request_id"])
         if self._customers.pop(driver + "|" + rider, None):
             self._event("CUSTOMER_LEFT", driver, rider)
+            # Leaving withdraws consent: rides the owner proposed and the rider hasn't answered go too.
+            for p in self._proposals.values():
+                if p["driver"] == driver and p["rider"] == rider and p["status"] == "PROPOSED":
+                    p.update(status="WITHDRAWN", version=p["version"] + 1)
+                    self._event("RIDE_PROPOSAL_WITHDRAWN", p["id"], rider)
         return self.my_drivers(rider)
 
     # ---------- the owner books a ride for a customer ----------
@@ -344,6 +442,21 @@ class DriverBusiness:
         for p in self._proposals.values():
             if p["status"] == "PROPOSED" and (dt(p["expires_at"]) <= now or dt(p["pickup_at"]) <= now):
                 p.update(status="EXPIRED", version=p["version"] + 1)
+            elif p["status"] == "AWAITING_PAYMENT":
+                self._settle_checkout_proposal(p)
+
+    def _settle_checkout_proposal(self, p):
+        """Signed-in pilot: CONFIRMED once the rider has paid and every ride is the owner's; UNAVAILABLE
+        if the rider cancels or the owner's offer lapses first. Never shown as booked before that."""
+        rides = [self._requests.get(rid) for rid in p["ride_ids"]]
+        if all(r and r.get("driver") == p["driver"] and r["status"] not in ("REQUESTED", "CANCELLED", "EXPIRED") for r in rides):
+            p.update(status="CONFIRMED", version=p["version"] + 1)
+            return
+        now = self.clock()
+        offered = lambda r: any(o["request"] == r["id"] and o["driver"] == p["driver"] and o["status"] == "OFFERED"
+                                and o["expires_at"] > now for o in self._offers.values())
+        if any(not r or r["status"] in ("CANCELLED", "EXPIRED") or (r["status"] == "REQUESTED" and not offered(r)) for r in rides):
+            self._undo_proposal_rides(p, [r for r in rides if r], "The ride wasn't paid for in time")
 
     def propose_ride(self, driver, body):
         self._need_business_mode()
@@ -442,26 +555,36 @@ class DriverBusiness:
                 return
         command = {"request_id": "prop-" + p["id"][:30], "origin_id": p["origin_id"], "destination_id": p["destination_id"],
                    "pickup_at": p["pickup_at"], "return_at": None, "vehicle": p["vehicle"], "seats": p["seats"],
-                   "bags": p["bags"], "price_mode": "BOOK_NOW", "driver_id": p["driver"], "driver_policy": "ONLY"}
+                   "bags": p["bags"], "price_mode": "OFFERS" if self.CHECKOUT_PROPOSALS else "BOOK_NOW",
+                   "driver_id": p["driver"], "driver_policy": "ONLY"}
         _, made = itineraries.submit(self, p["rider"], command)
         for rid in made["ride_ids"]:
             r = self._requests[rid]
-            r["book_now_fare_cents"] = p["fare_cents"]
+            if not self.CHECKOUT_PROPOSALS:   # a book-now fare would accept the bid without checkout
+                r["book_now_fare_cents"] = p["fare_cents"]
             invite = next((i for i in self._invites.values() if i["request"] == rid and i["driver"] == p["driver"] and i["active"]), None)
             if invite:
                 self.bid(p["driver"], invite["id"], {"request_id": "prop-bid-" + rid[:20], "driver_fare_cents": p["fare_cents"]})
         rides = [self._requests[rid] for rid in made["ride_ids"]]
-        if all(r["status"] == "ASSIGNED" and r.get("driver") == p["driver"] for r in rides):
+        if self.CHECKOUT_PROPOSALS:
+            # The owner's offer is waiting; the rider pays in their normal checkout (#116).
+            if all(r["status"] == "REQUESTED" and any(o["request"] == r["id"] and o["driver"] == p["driver"]
+                   and o["status"] == "OFFERED" for o in self._offers.values()) for r in rides):
+                p.update(status="AWAITING_PAYMENT", ride_ids=list(made["ride_ids"]), version=p["version"] + 1)
+                return
+        elif all(r["status"] == "ASSIGNED" and r.get("driver") == p["driver"] for r in rides):
             p.update(status="CONFIRMED", ride_ids=list(made["ride_ids"]), version=p["version"] + 1)
             return
+        self._undo_proposal_rides(p, rides, "You aren't free for that trip any more")
+
+    def _undo_proposal_rides(self, p, rides, reason):
         for r in rides:   # undo: no orphan open request, and no other driver is sent the owner's customer
-            if r["status"] != "CANCELLED":
+            if r["status"] not in ("CANCELLED", "EXPIRED", "COMPLETED"):
                 r.update(status="CANCELLED", cancelled_at=self.clock().isoformat(), cancel_reason="OWNER_UNAVAILABLE",
                          driver=None, version=r["version"] + 1)
                 self._close_market(r["id"])
                 self._event("PROPOSAL_BOOKING_UNDONE", r["id"], p["driver"])
-        p.update(status="UNAVAILABLE", unavailable_reason="You aren't free for that trip any more",
-                 ride_ids=[], version=p["version"] + 1)
+        p.update(status="UNAVAILABLE", unavailable_reason=reason, ride_ids=[], version=p["version"] + 1)
 
     # ---------- calendar ----------
     def block_time(self, driver, body):

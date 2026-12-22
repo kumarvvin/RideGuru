@@ -332,7 +332,12 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     # so it stays in the quick demo until payment holds exist (payments lane).
     BOOK_NOW_ALLOWED = False
     SIMULATE_CAR = False   # real shared points only (trip_live)
-    BUSINESS = False  # driver businesses are quick-demo only for now
+    # Driver businesses (#116): off unless the synthetic pilot is started with RIDEGURU_PILOT_BUSINESS=1.
+    # When on, codes are random, joining needs consent and owner-proposed rides go through checkout.
+    BUSINESS = False
+    RANDOM_CODES = True
+    CONSENT_REQUIRED = True
+    CHECKOUT_PROPOSALS = True
     FLIGHT_TRACKING = False  # signed-in mode links flights through flight plans
     VERIFICATION = False  # signed-in drivers go through onboarding review until identity work lands
     PAYMENT_CHOICE = False  # signed-in checkout stays as is until real payments support the choice

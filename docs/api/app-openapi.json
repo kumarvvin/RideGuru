@@ -926,6 +926,85 @@
         }
       }
     },
+    "/business/customers/search": {
+      "post": {
+        "operationId": "postBusinessCustomersSearch",
+        "summary": "One page of your customers, searched by rider, note or tag (read only)",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "query",
+                  "after",
+                  "limit"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/business/customers/{id}/note": {
       "post": {
         "operationId": "postBusinessCustomersByIdNote",
@@ -999,6 +1078,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/business/invite-code/rotate": {
+      "post": {
+        "operationId": "postBusinessInviteCodeRotate",
+        "summary": "Replace your invite code; the old one stops working (signed-in pilot)",
+        "x-roles": [
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invite_code": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "invite_code"
+                  ]
                 }
               }
             }
@@ -2556,7 +2708,7 @@
       },
       "post": {
         "operationId": "postMyDrivers",
-        "summary": "Add a driver with their code",
+        "summary": "Add a driver with their code; signed-in pilot needs consent: true",
         "x-roles": [
           "rider"
         ],
@@ -2586,6 +2738,9 @@
                   },
                   "code": {
                     "type": "string"
+                  },
+                  "consent": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false,
@@ -11487,6 +11642,40 @@
           "rides"
         ]
       },
+      "CustomerPage": {
+        "type": "object",
+        "properties": {
+          "customers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Customer"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "customers",
+          "total",
+          "matched",
+          "next_after"
+        ]
+      },
       "RideProposal": {
         "type": "object",
         "properties": {
@@ -11498,6 +11687,7 @@
             "type": "string",
             "enum": [
               "PROPOSED",
+              "AWAITING_PAYMENT",
               "CONFIRMED",
               "DECLINED",
               "WITHDRAWN",
