@@ -16,7 +16,7 @@ import { TripMap } from "./Tracking";
 import { JourneyLine, TripProfileBox } from "./Travel";
 
 type Card_ = components["schemas"]["DriverCard"];
-type LiveRide = Ride & { driver_card?: Card_; pickup_eta_min?: number; dropoff_eta_min?: number; completed_at?: string;
+type LiveRide = Ride & { driver_card?: Card_; pickup_eta_min?: number; dropoff_eta_min?: number; pickup_eta_status?: "DELAYED"; completed_at?: string;
   pickup_identity?: { vehicle_class: string; sample_plate?: string } };
 
 const COLOR_NAMES: Record<string, string> = { GRAY: "Gray", WHITE: "White", BLACK: "Black", BLUE: "Blue", SILVER: "Silver", RED: "Red",
@@ -53,6 +53,7 @@ export function LiveHero({ r }: { r: LiveRide }) {
   const name = niceName(r.driver);
   const title = r.status === "IN_PROGRESS" ? (r.dropoff_eta_min ? `${tr("Arriving at ")}${ends(r)[1]}${tr(" in ")}${r.dropoff_eta_min} min` : tr("On your way to ") + ends(r)[1])
     : r.driver_stage === "ARRIVED" ? name + tr(" has arrived")
+    : r.driver_stage === "EN_ROUTE" && r.pickup_eta_status === "DELAYED" ? name + tr(" is running late. No arrival time yet")
     : r.driver_stage === "EN_ROUTE" ? (r.pickup_eta_min ? `${tr("Driver arriving in ")}${r.pickup_eta_min} min` : name + tr(" is on the way"))
     : tr("Ride confirmed · pickup ") + clock(r.pickup_at);
   return (
@@ -171,7 +172,7 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
           {line("Platform fee", p.operating_fee_cents)}
           {line("Trip insurance", p.insurance_cents)}
           {line("Airport fee", p.external_fee_cents)}
-          {line("Card processing", (p.estimated_processing_cents ?? 0) + ((p as { app_fee_cents?: number }).app_fee_cents ?? 0))}
+          {line("Card processing", p.estimated_processing_cents ?? 0)}
           {line("Tip (all to your driver)", tipped)}
           <Row style={{ justifyContent: "space-between", borderTopWidth: 1, borderColor: C.line, paddingTop: 8 }}>
             <Text style={{ color: C.ink, fontWeight: "800" }}>Total</Text><Text style={{ color: C.ink, fontWeight: "800" }}>{money(total)}</Text>
@@ -219,7 +220,7 @@ export function DoneCard({ r, rated, onDone }: { r: LiveRide; rated: boolean; on
   );
 }
 
-// Heads-up when the driver is close and when they arrive (web: liveAlerts). Once per ride.
+// Heads-up when the driver is close and when they arrive (web: liveAlerts). Once per driver on a ride.
 const alerted = new Set<string>();
 const NEAR_MIN = 2;
 export function useLiveAlerts(r: LiveRide) {
@@ -227,14 +228,15 @@ export function useLiveAlerts(r: LiveRide) {
   React.useEffect(() => {
     if (r.status !== "ASSIGNED") return;
     const fire = (kind: string, text: string) => {
-      if (alerted.has(r.id + kind)) return;
-      alerted.add(r.id + kind);
+      const key = r.id + ":" + (r.driver || "") + ":" + kind;
+      if (alerted.has(key)) return;
+      alerted.add(key);
       toast(text);
     };
     const plate = plateOf(r) ? " · " + plateOf(r) : "";
     if (r.driver_stage === "EN_ROUTE" && r.pickup_eta_min && r.pickup_eta_min <= NEAR_MIN) fire("near", `Your driver is ${r.pickup_eta_min} min away. Head to the pickup.`);
     if (r.driver_stage === "ARRIVED") fire("here", "Your driver has arrived. Look for " + carWords(r) + plate + ".");
-  }, [r.id, r.status, r.driver_stage, r.pickup_eta_min]);
+  }, [r.id, r.driver, r.status, r.driver_stage, r.pickup_eta_min]);
 }
 
 /** The driver is at the pickup: which car to look for, and tell them you're coming (web: arrivedBlock). */

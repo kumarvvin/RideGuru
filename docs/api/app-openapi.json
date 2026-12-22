@@ -9312,6 +9312,14 @@
           "policy_version": {
             "type": "string"
           },
+          "paid_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outstanding_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
           "rides": {
             "type": "array",
             "items": {
@@ -9363,6 +9371,14 @@
                     }
                   ]
                 },
+                "payment_status": {
+                  "type": "string",
+                  "enum": [
+                    "PAID",
+                    "PENDING",
+                    "REFUNDED"
+                  ]
+                },
                 "company": {
                   "anyOf": [
                     {
@@ -9405,6 +9421,7 @@
                 "tip_cents",
                 "tax_cents",
                 "purpose",
+                "payment_status",
                 "company",
                 "expense_code",
                 "pay_with"
@@ -9420,6 +9437,8 @@
           "total_cents",
           "tip_cents",
           "policy_version",
+          "paid_cents",
+          "outstanding_cents",
           "rides"
         ]
       },
@@ -10460,6 +10479,12 @@
               "SCHEDULE"
             ]
           },
+          "pickup_eta_status": {
+            "type": "string",
+            "enum": [
+              "DELAYED"
+            ]
+          },
           "started_at": {
             "type": "string",
             "format": "date-time"
@@ -10996,6 +11021,10 @@
           },
           "miles10": {
             "type": "integer"
+          },
+          "receivable_cents": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": true,
@@ -11005,7 +11034,8 @@
           "fares_cents",
           "tips_cents",
           "fees_cents",
-          "miles10"
+          "miles10",
+          "receivable_cents"
         ]
       },
       "StatementRow": {
@@ -11034,6 +11064,14 @@
             "enum": [
               "IN_APP",
               "DIRECT"
+            ]
+          },
+          "payment_status": {
+            "type": "string",
+            "enum": [
+              "PAID",
+              "PENDING",
+              "REFUNDED"
             ]
           },
           "fare_cents": {
@@ -11071,6 +11109,7 @@
           "from_area",
           "to_area",
           "collection",
+          "payment_status",
           "fare_cents",
           "tip_cents",
           "card_fee_cents",
@@ -11133,6 +11172,16 @@
           "net_before_car_costs_cents": {
             "type": "integer"
           },
+          "paid_trips": {
+            "type": "integer"
+          },
+          "pending_trips": {
+            "type": "integer"
+          },
+          "receivable_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
           "direct_rides": {
             "type": "integer"
           },
@@ -11177,6 +11226,9 @@
           "card_fees_cents",
           "dues_cents",
           "net_before_car_costs_cents",
+          "paid_trips",
+          "pending_trips",
+          "receivable_cents",
           "direct_rides",
           "direct_pay_saved_cents",
           "owed_to_coop_cents",

@@ -19,20 +19,22 @@ from .community_experience import CAPACITY
 POLICY = "rideguru-quotes-v2"
 CLASS_NAMES = {"SEDAN": "Standard", "COMFORT": "Comfort", "XL": "XL", "SUV": "SUV", "PREMIUM": "Premium"}
 NOW_PICKUP_MIN = 10   # a "ride now" pickup is booked about ten minutes out (web: pickupAt)
-BUSY_WINDOW = timedelta(minutes=90)
 
 
 class Quotes:
     QUOTE_VEHICLES = ("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
     BOOK_NOW_ALLOWED = True
 
-    def _class_available(self, vehicle, trip, when, minutes):
-        """Approved drivers whose active car fits this class for this trip and who aren't busy then."""
-        probe = {"vehicle": vehicle, "seats": 1, "bags": 1, "pickup_at": when.isoformat(), "duration_min": minutes,
+    def _class_available(self, vehicle, trip, when, minutes, miles10):
+        """Drivers who would be invited to this trip right now: the same check dispatch uses
+        (_available: verified, online through the trip, payment and business rules, eligibility,
+        holds and real schedule conflicts with travel buffers). Read only: nothing is reserved."""
+        probe = {"id": "quote-probe", "status": "REQUESTED", "vehicle": vehicle, "seats": 1, "bags": 1,
+                 "pickup_at": when.isoformat(), "duration_min": minutes, "distance_miles10": miles10,
                  "airport": trip["airport"], "direction": trip["direction"], "zone": trip["zone"]}
-        busy = {r.get("driver") for r in self._requests.values() if r.get("driver") and (r["status"] == "IN_PROGRESS" or (
-            r["status"] == "ASSIGNED" and abs(dt(r["pickup_at"]) - when) < BUSY_WINDOW))}
-        return sum(1 for d in self._profiles if d not in busy and self._eligible(d, probe))
+        if trip.get("destination_zone"):
+            probe["destination_zone"] = trip["destination_zone"]
+        return sum(1 for d in sorted(self._profiles) if self._available(d, probe))
 
     def quote(self, rider, body):
         fields(body, ("pickup", "dropoff", "pickup_at"))
@@ -48,10 +50,11 @@ class Quotes:
                      "pickup_at": when.isoformat(), "stops": [], "rate_card_version": card["version"]}
             fare = fair_fares.suggested_fare(probe)
             seats, bags = len(CAPACITY[vehicle]), max(CAPACITY[vehicle])
-            available = self._class_available(vehicle, trip, when, minutes)
+            available = self._class_available(vehicle, trip, when, minutes, miles10)
             option = {"vehicle": vehicle, "name": CLASS_NAMES[vehicle], "seats": seats, "bags": bags,
                       "drivers_available": available,
-                      "pickup_eta_min": (NOW_PICKUP_MIN if now_ride else None) if available else None,
+                      # No live driver positions in a quote: the pickup time is the booked one, never a guessed ETA.
+                      "pickup_eta_min": None,
                       "suggested_fare_cents": fare,
                       "suggested_total_cents": breakdown(fare, trip["airport"], collection=self._display_collection())["total_cents"],
                       "max_total_cents": breakdown(fair_fares.max_fare(fare), trip["airport"], collection=self._display_collection())["total_cents"]}

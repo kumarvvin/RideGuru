@@ -19,7 +19,9 @@ class Estimates(unittest.TestCase):
         view = {"driver_stage": "EN_ROUTE", "driver_stage_at": T0.isoformat()}
         self.assertEqual(pickup_eta(self.ride(), view, T0), 10)
         self.assertEqual(pickup_eta(self.ride(), view, T0 + timedelta(minutes=4)), 6)
-        self.assertEqual(pickup_eta(self.ride(), view, T0 + timedelta(minutes=30)), 1)  # never "0" or negative
+        self.assertEqual(pickup_eta(self.ride(), view, T0 + timedelta(minutes=12)), 1)  # never "0" or negative
+        # #109: long overdue with no live point, there is no estimate ("running late"), not "1 min" for ever
+        self.assertIsNone(pickup_eta(self.ride(), view, T0 + timedelta(minutes=30)))
 
     def test_no_pickup_eta_before_en_route_or_after_arrival(self):
         self.assertIsNone(pickup_eta(self.ride(), {"driver_stage": "ASSIGNED"}, T0))
