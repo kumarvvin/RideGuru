@@ -37,6 +37,7 @@ REASONS = {
     "RECEIPT_REVIEW": "A person checks the permit renewal receipt.",
     "EXPIRED_LICENSE": "The driver's license has expired.",
     "EXPIRED_WORK_PERMIT": "The work permit has expired.",
+    "INDEPENDENT_REVIEW": "A reviewer checks every driver before their first ride.",
 }
 REMINDER_DAYS = (60, 30, 7)
 NOTICE_BUSINESS_DAYS = 5
@@ -56,6 +57,11 @@ def business_days_between(a, b):
 
 class DriverVerification:
     VERIFICATION = True
+    # Signed-in pilot (#127): a person approves every driver (no automatic approval), drivers
+    # onboarded before checks existed are not waved through, and approval never invents a profile.
+    AUTO_APPROVE = True
+    LEGACY_PASS = True
+    PROFILE_FROM_VERIFICATION = True
     MEMBERSHIP_FIXTURES = ("driver-a", "driver-b")
 
     # ---------- state ----------
@@ -83,7 +89,7 @@ class DriverVerification:
         if v is None:
             # Drivers approved before verification existed (demo fixtures) keep driving
             # until they have a record; new drivers have no profile and must verify.
-            return driver in self._profiles
+            return self.LEGACY_PASS and driver in self._profiles
         return v["status"] == "ACTIVE"
 
     def _doc(self, kind, scenario, expires_on):
@@ -219,6 +225,8 @@ class DriverVerification:
         if "EAD_RENEWAL_RECEIPT" in v["documents"]:
             reasons.append("RECEIPT_REVIEW")
         reasons = [r for r in dict.fromkeys(reasons) if r]
+        if not self.AUTO_APPROVE:
+            reasons.append("INDEPENDENT_REVIEW")
         if reasons:
             v.update(status="NEEDS_REVIEW", reasons=reasons)
             self._event("VERIFICATION_REVIEW_NEEDED", driver, "AUTOMATIC")
@@ -229,7 +237,7 @@ class DriverVerification:
         v = self._verifications[driver]
         v.update(status="ACTIVE", reasons=[], notice=None, dispute=None, decided_by=by, decided_at=self.clock().isoformat(),
                  reminders=[], version=v["version"] + 1)
-        if driver not in self._profiles:
+        if driver not in self._profiles and self.PROFILE_FROM_VERIFICATION:
             # Quick demo: a verified new driver gets the synthetic test car and approvals.
             self._profiles[driver] = synthetic_profile(self.clock())
         self._event("VERIFICATION_APPROVED", driver, by)
@@ -306,6 +314,8 @@ class DriverVerification:
         reason = body["reason"]
         if not isinstance(reason, str) or not 8 <= len(reason.strip()) <= 250:
             raise Problem(400, "Give a reason of 8 to 250 characters")
+        if uid == driver:
+            raise Problem(403, "Nobody can decide their own driver checks")
         v = self._verifications.get(driver)
         if not v or v["status"] not in ("NEEDS_REVIEW", "PAUSED"):
             raise Problem(409, "This driver isn't waiting for a decision")

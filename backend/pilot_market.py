@@ -339,7 +339,12 @@ class PilotMarket(PhoneSignIn, ReturnWatch, FlightContinuity, SupportDesk, Safet
     CONSENT_REQUIRED = True
     CHECKOUT_PROPOSALS = True
     FLIGHT_TRACKING = False  # signed-in mode links flights through flight plans
-    VERIFICATION = False  # signed-in drivers go through onboarding review until identity work lands
+    # Driver checks (#127): off unless the synthetic pilot starts with RIDEGURU_PILOT_VERIFICATION=1.
+    # When on, every driver needs a reviewer's approval of their (sample) documents as well as onboarding.
+    VERIFICATION = False
+    AUTO_APPROVE = False
+    LEGACY_PASS = False
+    PROFILE_FROM_VERIFICATION = False
     PAYMENT_CHOICE = False  # signed-in checkout stays as is until real payments support the choice
     QUOTE_VEHICLES = ("SEDAN", "COMFORT", "XL", "SUV", "PREMIUM")
 

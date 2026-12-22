@@ -1729,7 +1729,8 @@
    "Schedule clash: check timings": "Choque de horario: revisa los tiempos",
    " waiting for payment": " esperando pago",
    "Choose the car you're driving": "Elige el auto que manejas",
-   "Your driver checks aren't current": "Tus verificaciones de conductor no están al día"
+   "Your driver checks aren't current": "Tus verificaciones de conductor no están al día",
+   "A reviewer checks every driver before their first ride.": "Un revisor comprueba a cada conductor antes de su primer viaje."
   },
   "patterns": [
    [
