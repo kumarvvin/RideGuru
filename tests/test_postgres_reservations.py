@@ -14,6 +14,8 @@ import unittest
 from uuid import uuid4
 
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
+from backend.postgres_trip_completion import (PostgresTripCompletion, TestCaptureEvidence,
+                                              TestCaptureEvidenceStore)
 from backend.postgres_trip_start import (PostgresTripStart, TestAuthorizationEvidence,
                                          TestPaymentEvidenceStore)
 from backend.postgres_pilot_accounts import PostgresPilotAccounts, _SessionReservations
@@ -117,7 +119,7 @@ class PostgresReservationTests(unittest.TestCase):
     def test_migration_repeat_checksum_drift(self):
         self.db.migrate()
         with self.db.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],4)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],5)
         with tempfile.TemporaryDirectory() as d:
             for migration in MIGRATIONS.glob("*.sql"):
                 shutil.copy(migration, Path(d)/migration.name)
@@ -143,7 +145,7 @@ class PostgresReservationTests(unittest.TestCase):
         old.migrate()
         self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
         with old.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 4)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 5)
 
     def authenticated(self):
         facade = PostgresPilotAccounts(self.connect, self.schema)
@@ -788,6 +790,210 @@ class PostgresReservationTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT count(*) FROM pickup_pin").fetchone()[0],0)
             self.assertEqual(c.execute("SELECT count(*) FROM test_payment_authorization").fetchone()[0],0)
         self.assertEqual(api.cancel_assignment(rider,uid(),ride,4)["status"],"CANCELED")
+
+
+    def completion_fixture(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture()
+        finish=PostgresTripCompletion(self.connect,self.schema,pickup_key=secret)
+        self.assert_error("STALE_RIDE",lambda:finish.complete_ride(driver,uid(),ride,4))
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        TestPaymentEvidenceStore(self.connect,self.schema).record(ride,evidence)
+        self.wait_pickup(start)
+        api.start_ride(driver,uid(),ride,4,pin)
+        return finish,secret,rider,other,driver,d2,ride,vehicle,end,evidence
+
+    def capture_evidence(self,evidence):
+        with self.db.transaction() as c:
+            now=c.execute("SELECT clock_timestamp()").fetchone()[0]
+        return TestCaptureEvidence(evidence.reservation_id,evidence.provider_reference,uid(),evidence.fare_cents,"USD",now)
+
+    def test_completion_and_capture_journal_authority(self):
+        api,secret,rider,other,driver,d2,ride,vehicle,end,evidence=self.completion_fixture()
+        pay=TestCaptureEvidenceStore(self.connect,self.schema)
+        self.assert_error("COMPLETION_REQUIRED",lambda:pay.record(ride,self.capture_evidence(evidence)))
+        self.assert_error("FORBIDDEN",lambda:api.complete_ride(rider,uid(),ride,5))
+        self.assert_error("NOT_FOUND",lambda:api.complete_ride(d2,uid(),ride,5))
+        self.assert_error("STALE_RIDE",lambda:api.complete_ride(driver,uid(),ride,4))
+        self.assert_error("NOT_FOUND",lambda:api.completion_status(rider,ride))
+        # Even a partial direct insertion cannot commit a completion while
+        # its ride and active reservation remain open.
+        import psycopg
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            with self.db.transaction() as c:
+                c.execute("INSERT INTO trip_completion(reservation_id) VALUES (%s)",(evidence.reservation_id,))
+        key=uid()
+        done=api.complete_ride(driver,key,ride,5)
+        self.assertEqual(done["status"],"COMPLETED_TEST")
+        self.assertEqual(done["payment_status"],"CAPTURE_REQUIRED")
+        self.assertEqual(done["fare_cents"],evidence.fare_cents)
+        worker=PostgresTripCompletion(self.connect,self.schema,pickup_key=secret)
+        self.assertEqual(worker.complete_ride(driver,key,ride,5),done)
+        self.assert_error("NOT_FOUND",lambda:worker.complete_ride(driver,uid(),ride,6))
+        self.assert_error("NOT_FOUND",lambda:worker.completion_status(other,ride))
+        self.assert_error("NOT_FOUND",lambda:worker.completion_status(d2,ride))
+        self.assertEqual(worker.completion_status(rider,ride),worker.completion_status(driver,ride))
+        self.assertEqual(worker.completion_status(rider,ride)["payment_status"],"CAPTURE_REQUIRED")
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM capture_journal_entry").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT status FROM reservation").fetchone()[0],"COMPLETED_TEST")
+        capture=self.capture_evidence(evidence)
+        # Journal alone cannot commit without captured state, even if FK and
+        # amount match. It also cannot be claimed by flipping status alone.
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            with self.db.transaction() as c:
+                c.execute("""INSERT INTO capture_journal(reservation_id,authorization_reference,capture_reference,
+                            amount_cents,currency,captured_at) VALUES (%s,%s,%s,%s,'USD',%s)""",
+                          (capture.reservation_id,capture.authorization_reference,capture.capture_reference,
+                           capture.amount_cents,capture.captured_at))
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            with self.db.transaction() as c:
+                c.execute("UPDATE test_payment_authorization SET status='CAPTURED_TEST'")
+        for wrong in (replace(capture,amount_cents=capture.amount_cents+1),
+                      replace(capture,authorization_reference=uid()),replace(capture,reservation_id=uid()),
+                      replace(capture,currency="EUR")):
+            self.assert_error("CAPTURE_MISMATCH",lambda:pay.record(ride,wrong))
+        for when in (capture.captured_at-timedelta(hours=1),evidence.valid_until,
+                     capture.captured_at+timedelta(hours=1)):
+            self.assert_error("CAPTURE_TIME_INVALID",lambda:pay.record(ride,replace(capture,captured_at=when)))
+        self.assert_error("INVALID_CAPTURE_EVIDENCE",lambda:pay.record(ride,{"captured":True}))
+        first,second=self.parallel(lambda:pay.record(ride,capture),
+                                   lambda:TestCaptureEvidenceStore(self.connect,self.schema).record(ride,capture))
+        self.assertEqual(first,second)
+        self.assertEqual(first["payment_status"],"CAPTURED_TEST")
+        self.assert_error("CAPTURE_EVIDENCE_CONFLICT",lambda:pay.record(ride,replace(capture,capture_reference=uid())))
+        self.assertEqual(worker.completion_status(rider,ride)["payment_status"],"CAPTURED_TEST")
+        self.assertNotIn("capture_reference",worker.completion_status(rider,ride))
+        # Historical completion receipt remains the original obligation, current
+        # read is the authoritative later payment state.
+        self.assertEqual(worker.complete_ride(driver,key,ride,5),done)
+        with self.db.transaction() as c:
+            entries=c.execute("SELECT account,side,cents FROM capture_journal_entry ORDER BY side").fetchall()
+            self.assertEqual(entries,[("UNALLOCATED_RIDE_FUNDS","CREDIT",evidence.fare_cents),
+                                      ("PROCESSOR_RECEIVABLE","DEBIT",evidence.fare_cents)])
+            self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM audit_event WHERE kind='CAPTURE_RECORDED_TEST'").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM audit_event WHERE kind='COMPLETED_TEST'").fetchone()[0],1)
+        import psycopg
+        for sql in ("DELETE FROM capture_journal","DELETE FROM trip_completion","UPDATE trip_start SET fare_cents=1",
+                    "UPDATE test_payment_authorization SET status='CAPTURE_REQUIRED'"):
+            with self.assertRaises(psycopg.errors.CheckViolation):
+                with self.db.transaction() as c:
+                    c.execute(sql)
+        api.logout(driver)
+        self.assert_error("UNAUTHENTICATED",lambda:worker.complete_ride(driver,key,ride,5))
+
+    def test_expired_authorization_does_not_block_completion(self):
+        api,secret,rider,other,driver,d2,ride,vehicle,end,evidence=self.completion_fixture()
+        with self.db.transaction() as c:
+            c.execute("UPDATE test_payment_authorization SET valid_until=recorded_at+interval '1 microsecond'")
+            c.execute("UPDATE driver SET eligible=false WHERE id=%s",(self.driver,))
+            c.execute("UPDATE synthetic_vehicle SET ready=false WHERE id=%s",(vehicle,))
+        done=api.complete_ride(driver,uid(),ride,5)
+        self.assertEqual(done["payment_status"],"CAPTURE_EXCEPTION")
+        self.assertEqual(done["status"],"COMPLETED_TEST")
+        self.assert_error("CAPTURE_NOT_ALLOWED",lambda:TestCaptureEvidenceStore(self.connect,self.schema).record(ride,self.capture_evidence(evidence)))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],0)
+
+    def test_completion_capture_rollback_and_concurrent_commands(self):
+        api,secret,rider,other,driver,d2,ride,vehicle,end,evidence=self.completion_fixture()
+        worker=PostgresTripCompletion(self.connect,self.schema,pickup_key=secret)
+        key=uid()
+        before=self.counts()
+        with self.db.transaction() as c:
+            c.execute("""CREATE FUNCTION deny_completion_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
+                       BEGIN RAISE EXCEPTION 'test rollback'; END; $$""")
+            c.execute("CREATE TRIGGER deny_outbox BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION deny_completion_outbox()")
+        import psycopg
+        with self.assertRaises(psycopg.errors.RaiseException):
+            api.complete_ride(driver,key,ride,5)
+        self.assertEqual(before,self.counts())
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT status FROM test_payment_authorization").fetchone()[0],"AUTHORIZED_TEST")
+            self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone()[0],0)
+            c.execute("DROP TRIGGER deny_outbox ON outbox")
+        a,b=self.parallel(lambda:api.complete_ride(driver,key,ride,5),lambda:worker.complete_ride(driver,uid(),ride,5))
+        self.assertEqual(sum(isinstance(x,dict) for x in (a,b)),1)
+        self.assertIn("NOT_FOUND",(a,b))
+        self.assert_error("NOT_FOUND",lambda:api.cancel_assignment(rider,uid(),ride,6))
+        capture=self.capture_evidence(evidence)
+        pay=TestCaptureEvidenceStore(self.connect,self.schema)
+        before=self.counts()
+        with self.db.transaction() as c:
+            c.execute("CREATE TRIGGER deny_outbox BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION deny_completion_outbox()")
+        with self.assertRaises(psycopg.errors.RaiseException):
+            pay.record(ride,capture)
+        self.assertEqual(before,self.counts())
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT status FROM test_payment_authorization").fetchone()[0],"CAPTURE_REQUIRED")
+            c.execute("DROP TRIGGER deny_outbox ON outbox")
+        self.assertEqual(pay.record(ride,capture)["payment_status"],"CAPTURED_TEST")
+
+    def test_completed_driver_can_start_next_trip_and_capture_ref_cannot_be_reused(self):
+        api,secret,rider,other,driver,d2,ride,vehicle,end,evidence=self.completion_fixture()
+        api.complete_ride(driver,uid(),ride,5)
+        pay=TestCaptureEvidenceStore(self.connect,self.schema)
+        captured=self.capture_evidence(evidence)
+        pay.record(ride,captured)
+        start=datetime.now(timezone.utc)+timedelta(seconds=3)
+        next_end=start+timedelta(minutes=10)
+        next_ride,offer=self.ride_offer(rider=self.other,start=start,end=next_end)
+        held=api.reserve(other,uid(),next_ride,1,offer)
+        api.assign(driver,uid(),next_ride,2,vehicle)
+        api.arrive(driver,uid(),next_ride,3)
+        pin=api.issue_pickup_pin(other,uid(),next_ride,4)["pin"]
+        next_evidence=TestAuthorizationEvidence(held["reservation_id"],uid(),held["fare_cents"],"USD",next_end+timedelta(minutes=5))
+        TestPaymentEvidenceStore(self.connect,self.schema).record(next_ride,next_evidence)
+        self.wait_pickup(start)
+        self.assertEqual(api.start_ride(driver,uid(),next_ride,4,pin)["status"],"IN_PROGRESS_TEST")
+        api.complete_ride(driver,uid(),next_ride,5)
+        new_capture=self.capture_evidence(next_evidence)
+        self.assert_error("CAPTURE_EVIDENCE_CONFLICT",lambda:pay.record(next_ride,replace(new_capture,capture_reference=captured.capture_reference)))
+        pay.record(next_ride,new_capture)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],2)
+
+    def test_upgrade_004_started_trip_backfill_and_complete(self):
+        api,secret,rider,other,driver,d2,ride,vehicle,end,evidence=self.completion_fixture()
+        schema="rg_test_"+uuid4().hex
+        old=PostgresReservations(self.connect,schema)
+        def cleanup():
+            with old.transaction(setup=True) as c:
+                c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        self.addCleanup(cleanup)
+        with tempfile.TemporaryDirectory() as folder:
+            for migration in sorted(MIGRATIONS.glob("*.sql"))[:4]:
+                shutil.copy(migration,Path(folder)/migration.name)
+            old.migrate(Path(folder))
+        # Snapshot actual started records from the current isolated test schema
+        # into the old 004 inventory; no post-004 tables copied. Both schemas
+        # are generated by this test. No real data or clock bypass.
+        tables=("rider","driver","ride","invitation","offer","reservation","pilot_principal","pilot_session",
+                "synthetic_vehicle","synthetic_assignment_snapshot","test_payment_authorization","pickup_pin",
+                "trip_start","audit_event","outbox","command_receipt")
+        with old.transaction(setup=True) as c:
+            for table in tables:
+                c.execute(f'INSERT INTO "{schema}"."{table}" SELECT * FROM "{self.schema}"."{table}"')
+        old.migrate()
+        with old.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],5)
+            self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone()[0],0)
+        upgraded=PostgresTripCompletion(self.connect,schema,pickup_key=secret)
+        self.assertEqual(upgraded.complete_ride(driver,uid(),ride,5)["payment_status"],"CAPTURE_REQUIRED")
+        with old.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
 
 
 if __name__=="__main__":
