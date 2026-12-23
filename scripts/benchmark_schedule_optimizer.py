@@ -39,13 +39,14 @@ def oracle(tasks,cap):
     best=None
     for count in range(min(len(tasks),cap)+1):
         for path in itertools.combinations(tasks,count):
-            loc=A; end=0; empty=0; paid=0; pay=0
+            loc=A; end=0; earliest_end=0; empty=0; paid=0; pay=0
             for t in path:
                 miles,travel=(0,0) if loc==t.origin else (220,35)
-                if end+travel>t.earliest or t.latest-end-travel>WAIT:
+                if end+travel>t.earliest or t.latest-earliest_end-travel>WAIT:
                     break
                 empty+=miles; paid+=t.paid_miles10; pay+=t.payout_cents
                 end=t.latest+t.duration+TURN
+                earliest_end=t.earliest+t.duration+TURN
                 loc=t.destination
             else:
                 if loc!=A:
