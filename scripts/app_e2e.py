@@ -2492,6 +2492,121 @@ def saved_places(browser, log):
         log("Home and Work saved on the account and shared between web and phone")
 
 
+
+def underway_map_budget(browser, log):
+    """Real signed-in web page, synthetic view/point stub: no map render underway, safety and publish budget remain."""
+    with server(pilot=True) as base:
+        app = Screen(browser, base, "underway-map")
+        result = app.page.evaluate("""async () => {
+          const original = { sketch, api, session: state.session, now: Date.now };
+          let maps = 0, writes = 0, t = Date.now();
+          const r = {id:"fixture-underway",status:"IN_PROGRESS",direction:"TO_AIRPORT",
+                     zone:"Katy",airport:"IAH",version:5,duration_min:30,started_at:new Date(t).toISOString()};
+          const peer = {lat:29.78,lon:-95.82,accuracy_m:10,source:"SIMULATOR"};
+          const point = {peer_location:peer,fresh_for_ms:28000,sharing_remaining_ms:0,peer_age_seconds:1};
+          const result = {};
+          let panel;
+          try {
+            state.session = {account:{id:"fixture-user",role:"passenger"}};
+            sketch = (...args) => { maps++; return original.sketch(...args); };
+            api = async (path, body) => { if (body) {writes++;return {};}; return point; };
+            Date.now = () => t;
+            panel = tripTracking(r); document.body.append(panel);
+            await panel.refreshPoint();
+            result.paused = panel.querySelector("[data-map-paused]") !== null && maps === 0;
+            result.fresh = panel.textContent.includes("Sample point") && !panel.querySelector("[data-eta]");
+            t += 5*60000;
+            await panel.refreshPoint();
+            result.safety = panel.querySelector("[data-ridecheck]")?.textContent.includes("Get help");
+            panel.clearPoint();
+            result.hidden = panel.textContent.includes("Location hidden") && !panel.textContent.includes("Sample point") && maps === 0;
+            panel.remove();
+            panel = tripTracking({...r,safety_review_required:true}); document.body.append(panel);
+            result.blocked = maps === 0 && panel.matches("[data-map-paused]"); panel.remove();
+            panel = tripTracking({...r,status:"ASSIGNED",driver_stage:"EN_ROUTE"}); document.body.append(panel);
+            await panel.refreshPoint();
+            result.pickup = maps > 0 && panel.querySelector("[data-eta]") !== null; panel.remove();
+            state.session = {account:{id:"fixture-driver",role:"driver"}};
+            const share = {ride:r,session:state.session,mode:"SIMULATOR",since:t};
+            liveShares.set(r.id,share);
+            await pushShares(); await pushShares();
+            result.first = writes === 1;
+            share.lastAttemptAt = performance.now() - UNDERWAY_SHARE_MS;
+            await pushShares();
+            result.next = writes === 2;
+            share.ride = {...r,safety_review_required:true};
+            await pushShares();
+            result.revoked = !liveShares.has(r.id) && writes === 2;
+            result.prestart = shareDue({ride:{status:"ASSIGNED"},lastAttemptAt:1},2);
+            const link = mapsLinks(r)?.querySelector("a");
+            result.navigation = !!link && new URL(link.href).searchParams.get("destination").includes("IAH");
+            return result;
+          } finally {
+            panel?.remove(); liveShares.delete(r.id); rideStill.delete(r.id);
+            sketch=original.sketch;api=original.api;state.session=original.session;Date.now=original.now;
+          }
+        }""")
+        check(all(result.values()) and len(result)==11, f"underway map/freshness/publish/navigation budget: {result}")
+        check(not app.errors, app.errors)
+        log("Map rendering stops underway and on blocked fallback; fresh text, RideCheck, navigation choice and throttled location writes remain")
+
+
+
+def mobile_underway_map_budget(browser, log):
+    """Mobile web build: signed-in assigned fixture, synthetic underway view and actual location cadence."""
+    with server(pilot=True) as base, mobile_app(base) as url:
+        reviewer = api(base, "/auth/login", {"username": REVIEWER[0], "password": REVIEWER[1]})["token"]
+        phone = Phone(browser, url, "underway-phone")
+        web = Screen(browser, base, "underway-rider")
+        phone_sign_up(phone, "budget-phone-driver", driver=True)
+        phone.tab("Today"); phone.tap("Submit test documents")
+        online_driver(base, phone_token(phone), reviewer, "budget-phone")
+        web.sign_up("budget-web-rider")
+        rider_token = web.page.evaluate("JSON.parse(sessionStorage.getItem('rg.session')).token")
+        rid = assigned_ride(base, rider_token, phone_token(phone), "budget-phone", "v1-katy-0", "v1-iah-0")
+        # UI-only phase fixture: the actual backend PIN/payment transition is
+        # covered by test_underway_map_budget_preserves_safety_and_payment.
+        # Do not fake a successful start command or bypass time checks.
+        status = {"value":"ASSIGNED"}
+        def assignment_view(route):
+            response = route.fetch()
+            rows = response.json()
+            for row in rows:
+                if row["id"] == rid and status["value"] == "IN_PROGRESS":
+                    row.update(status="IN_PROGRESS", started_at=datetime.now(timezone.utc).isoformat())
+            route.fulfill(response=response, json=rows)
+        phone.page.route("**/assignments", assignment_view)
+        phone.page.bring_to_front()
+        phone.tab("Rides")
+        phone.page.get_by_test_id("route-source").first.wait_for()
+        check(phone.page.get_by_test_id("map-paused").count()==0,"assigned map preserved")
+        status["value"]="IN_PROGRESS"
+        phone.page.get_by_test_id("map-paused").wait_for(timeout=12000)
+        check(phone.page.get_by_test_id("route-source").count()==0,"underway map is not mounted")
+        check(phone.page.get_by_test_id("navigate-"+rid).count()==1,"existing navigation control preserved")
+        writes=[]
+        phone.page.on("request", lambda req: writes.append(time.monotonic()) if
+                      req.method=="POST" and req.url.endswith(f"/requests/{rid}/location") else None)
+        phone.tap("Share live location (test route)")
+        deadline=time.monotonic()+5
+        while not writes and time.monotonic()<deadline:
+            phone.page.wait_for_timeout(200)
+        check(len(writes)==1,f"one consented initial publish: {writes}")
+        phone.page.wait_for_timeout(6000)
+        check(len(writes)==1,"no 3-second underway publishing")
+        deadline=time.monotonic()+12
+        while len(writes)<2 and time.monotonic()<deadline:
+            phone.page.wait_for_timeout(250)
+        check(len(writes)==2 and writes[1]-writes[0]>=11.5,
+              f"underway cadence is bounded at 12s: writes={writes}, hidden={phone.page.evaluate('document.hidden')}, screen={phone.text()[:400]}")
+        phone.tap("Stop sharing live location")
+        count=len(writes)
+        phone.page.wait_for_timeout(3500)
+        check(len(writes)==count,"withdrawal stops publishing")
+        check(not phone.errors,phone.errors)
+        log("Mobile build preserves pre-pickup map, pauses it underway, keeps navigation and publishes consented location at bounded cadence")
+
+
 def ridecheck(browser, log):
     """RideCheck (web logic in the real page): a car that stays put mid-trip prompts the rider; moving, "I'm OK" or the drop-off clear it."""
     with server(pilot=False) as base:
@@ -3114,6 +3229,8 @@ JOURNEYS = {
     "trip_segments": trip_segments,
     "saved_places": saved_places,
     "ridecheck": ridecheck,
+    "underway_map_budget": underway_map_budget,
+    "mobile_underway_map_budget": mobile_underway_map_budget,
     "public_rates": public_rates,
     "withdraw_offer": withdraw_offer,
     "shared_rides": shared_rides,

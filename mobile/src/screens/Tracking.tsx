@@ -2,8 +2,8 @@
 // Trip map and live location (signed-in mode). Drivers can share a live position
 // while the app is open; riders see the car and a rough arrival estimate, and can
 // share one pickup point. Test mode uses a simulator that follows the trip.
-import React, { useState } from "react";
-import { Image, View, type LayoutChangeEvent } from "react-native";
+import React, { useEffect, useState } from "react";
+import { AppState, Image, View, type LayoutChangeEvent } from "react-native";
 import type { Api, Ride } from "../api/client";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
@@ -121,7 +121,11 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
 
 // ---------- Live sharing engine (driver) ----------
 
-type Share = { since: number; ride: Ride; api: Api; pos?: LatLon; busy?: boolean; error?: string | null };
+type Share = { since: number; ride: Ride; api: Api; pos?: LatLon; busy?: boolean; error?: string | null; lastAttemptAt?: number };
+const UNDERWAY_SHARE_MS = 12000;
+export function shareDue(s: Pick<Share, "ride" | "lastAttemptAt">, now: number) {
+  return s.ride.status !== "IN_PROGRESS" || s.lastAttemptAt == null || now - s.lastAttemptAt >= UNDERWAY_SHARE_MS;
+}
 const shares = new Map<string, Share>();
 let pump: ReturnType<typeof setInterval> | null = null;
 
@@ -145,9 +149,14 @@ function simulated(s: Share): LatLon {
 }
 
 async function pushShares() {
+  if (AppState.currentState === "background" || AppState.currentState === "inactive" || globalThis.document?.hidden) return;
   for (const [id, s] of shares) {
     if (s.busy) continue;
-    if (!["ASSIGNED", "IN_PROGRESS"].includes(s.ride.status)) { shares.delete(id); continue; }
+    if (!["ASSIGNED", "IN_PROGRESS"].includes(s.ride.status) || s.ride.pickup_change_pending ||
+        (s.ride as Ride & { safety_review_required?: boolean }).safety_review_required) { shares.delete(id); continue; }
+    const attemptAt = performance.now();
+    if (!shareDue(s, attemptAt)) continue;
+    s.lastAttemptAt = attemptAt;
     const p = simulated(s);
     s.busy = true;
     try {
@@ -156,7 +165,7 @@ async function pushShares() {
       s.error = null;
     } catch (e) {
       s.error = (e as Error).message;
-      if (/confirmed assignment|Opt in|safety review/.test(s.error)) shares.delete(id);
+      if (/confirmed assignment|Opt in|safety review|session ended/i.test(s.error)) shares.delete(id);
     } finally {
       s.busy = false;
     }
@@ -216,15 +225,33 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
   const { api, conn, toast, refresh } = useApp();
   const [from, to] = ends(r);
   const extra = r as Ride & { safety_review_required?: boolean };
+  const underway = conn.mode === "pilot" && r.status === "IN_PROGRESS";
   const tracking = conn.mode === "pilot" && ["ASSIGNED", "IN_PROGRESS"].includes(r.status) && !r.pickup_change_pending && !extra.safety_review_required;
-  const { data, error } = useLoad(() => (tracking ? api.get<LocationView>("/requests/{id}/location", r.id) : Promise.resolve(null)), [tracking, r.id]);
-  const share = driver ? shares.get(r.id) : undefined;
-  if (share) { share.ride = r; share.api = api; }
+  const { data: received, error } = useLoad(async () => {
+    if (!tracking) return null;
+    const requestedAt = Date.now();
+    const value = await api.get<LocationView>("/requests/{id}/location", r.id);
+    return { value, requestedAt, rideId: r.id, api };
+  }, [tracking, r.id, api]);
+  const data = tracking && !error && received?.rideId === r.id && received.api === api ? received.value : null;
+  const elapsed = received ? Math.max(0, Date.now() - received.requestedAt) : Infinity;
+  const [, expiryTick] = useState(0);
+  useEffect(() => {
+    if (!data || !received) return;
+    const remaining = data.fresh_for_ms - (Date.now() - received.requestedAt);
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => expiryTick(n => n + 1), remaining);
+    return () => clearTimeout(timer);
+  }, [data, received]);
+  let share = driver ? shares.get(r.id) : undefined;
+  if (share && (!tracking || share.api !== api)) { shares.delete(r.id); share = undefined; }
+  if (share) share.ride = r;
   const A = POINTS[from], B = POINTS[to];
-  const peer = data?.peer_location && data.fresh_for_ms > 0 ? ([data.peer_location.lat, data.peer_location.lon] as LatLon) : null;
+  const peer = data?.peer_location && data.fresh_for_ms > elapsed ? ([data.peer_location.lat, data.peer_location.lon] as LatLon) : null;
   const car = driver ? share?.pos ?? null : peer;
   const marks: Marks = { car, person: driver ? peer : null, carTo: car && r.status !== "IN_PROGRESS" && r.driver_stage !== "ARRIVED" ? A : null };
   if (!tracking) {
+    if (underway) { still.delete(r.id); return <Muted small testID="map-paused">Live map paused during trip</Muted>; }
     // Demo server: a simulated car moves toward the pickup, then along the route.
     const sim = conn.mode !== "pilot" && r.car_point && !extra.safety_review_required ? ([r.car_point.lat, r.car_point.lon] as LatLon) : null;
     const goTo = sim && r.status !== "IN_PROGRESS" && r.driver_stage === "EN_ROUTE" ? A : null;
@@ -242,21 +269,24 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
   };
   let status: string;
   let check: ReturnType<typeof stillFor> = null;
-  if (!driver && peer && A && B) {
-    const est = estimateTo(peer, r.status === "IN_PROGRESS" ? B : A);
-    check = stillFor(r, peer, est.miles < 0.3, rideCheckMs());
-    status = est.miles < 0.3 ? (r.status === "IN_PROGRESS" ? "Almost at " + to : "Your driver is at the pickup")
-      : `About ${est.minutes} min to ${r.status === "IN_PROGRESS" ? to : "your pickup"} · ${est.miles.toFixed(1)} mi`;
+  if (!driver && peer && A && B && !underway) {
+    const est = estimateTo(peer, A);
+    status = est.miles < 0.3 ? "Your driver is at the pickup"
+      : `About ${est.minutes} min to your pickup · ${est.miles.toFixed(1)} mi`;
     status += ` · updated ${data?.peer_age_seconds ?? 0}s ago${data?.peer_location?.source === "SIMULATOR" ? " · test route" : ""}`;
   } else if (peer) {
-    status = `Rider shared a point ${data?.peer_age_seconds ?? 0}s ago`;
+    const target = r.dropoff_point ? [r.dropoff_point.lat, r.dropoff_point.lon] as LatLon : B;
+    if (!driver && underway) check = stillFor(r, peer, !!target && estimateTo(peer, target).miles < 0.3, rideCheckMs());
+    status = (driver ? "Rider" : "Driver") + (data?.peer_location?.source === "SIMULATOR" ? " · Sample point" : " · Device point") +
+      ` · ${Math.floor((data?.peer_age_seconds ?? 0) + elapsed / 1000)}s ago`;
   } else {
+    if (!driver && underway) still.delete(r.id);
     status = (driver ? "Rider" : "Driver") + (data?.peer_status === "NOT_SHARED" ? " isn't sharing location" : " · no recent location");
   }
   return (
     <View style={{ gap: 8 }}>
       {check ? <RideCheck r={r} minutes={check.minutes} dismiss={check.dismiss} /> : null}
-      <TripMap from={from} to={to} marks={marks} />
+      {underway ? <Muted small testID="map-paused">Live map paused during trip</Muted> : <TripMap from={from} to={to} marks={marks} />}
       <Text testID="trip-eta" style={{ fontWeight: "700", color: peer ? C.ok : C.ink }}>{status}</Text>
       {error ? <Muted small>Location unavailable · {error}</Muted> : null}
       {driver ? (
@@ -270,7 +300,7 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
         )
       ) : data?.sharing ? (
         <Button kind="ghost" label="Stop sharing" onPress={run(() => api.post("/requests/{id}/location-consent", { share: false }, { id: r.id }), "Sharing stopped")} />
-      ) : A ? (
+      ) : A && !underway ? (
         <Button kind="ghost" label="Share sample pickup point" onPress={run(() => api.post("/requests/{id}/location-snapshot", {
           expected_version: r.version, share: true, lat: A[0], lon: A[1], accuracy_m: 25, observed_at: new Date().toISOString(), source: "SIMULATOR",
         }, { id: r.id }), "Point shared for up to 30 seconds")} />

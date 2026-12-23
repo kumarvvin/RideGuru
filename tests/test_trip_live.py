@@ -45,6 +45,15 @@ class LiveTrip(PaymentChoice):
         self.complete(rid, rider=rider)
         return rid
 
+    def test_demo_keeps_underway_map_and_simulated_car(self):
+        rid=self.book(); self.assign(rid); self.start(rid)
+        line=[[29.78,-95.82],[29.99,-95.34]]
+        with mock.patch("backend.road_routing.shape",return_value=line) as shape:
+            r=self.ride(rid)
+            self.assertEqual(r["route_shape"],line)
+            self.assertEqual(r["car_point"]["source"],"SIMULATED")
+            self.assertGreater(shape.call_count,0)
+
     def test_rider_sees_driver_and_car(self):
         rid = self.book()
         self.assign(rid)

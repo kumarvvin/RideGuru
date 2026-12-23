@@ -229,7 +229,11 @@ class TripLive:
             out["journey"] = summary
         if ride["status"] == "ASSIGNED" and ride.get("rider_ready") and ride["rider_ready"].get("driver", ride.get("driver")) == ride.get("driver"):
             out["rider_ready"] = {k: v for k, v in ride["rider_ready"].items() if k != "driver"}
-        if ride["status"] in ("ASSIGNED", "IN_PROGRESS"):
+        # In the signed-in pilot the underway UI retains status and safety
+        # tracking, not a second route display. The quick demo still animates.
+        from .navigation_policy import map_budget
+        if map_budget(ride["status"]).route_refresh or (
+                self.SIMULATE_CAR and ride["status"] == "IN_PROGRESS"):
             pickup, dropoff = ends_of(ride)
             if pickup and dropoff:
                 from .road_routing import shape
