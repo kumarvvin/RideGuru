@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { STAGING } from "../staging";
 // Driver screens: going online and offering (Today), running a trip (Rides), and Earnings.
 import { TollsBox } from "./Extras";
 import { DriverNote, DropoffAsk } from "./PickupNote";
@@ -285,6 +286,7 @@ function NavigateWith({ r }: { r: Ride }) {
   const apps = navApps(device);
   const name = apps.find((a) => a.id === app)?.name ?? "Google Maps";
   const choose = (v: NavApp) => { saveNav(driver, v); setApp(v); };
+  if (STAGING) return null;
   return (
     <View style={{ gap: 8 }}>
       <Button kind="ghost" testID={"navigate-" + r.id} label={"Navigate with " + name}

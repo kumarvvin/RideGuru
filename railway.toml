@@ -1,0 +1,12 @@
+# Existing Config as Code services only; see docs/PROTECTED_STAGING.md.
+# No environment credentials or network authorization here.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "python staging.py"
+healthcheckPath = "/health"
+healthcheckTimeout = 60
+restartPolicyType = "NEVER"
+numReplicas = 1
