@@ -84,6 +84,8 @@ ADMIN_ROUTES = (
     ("GET", "/admin/me", None), ("GET", "/admin/overview", None), ("GET", "/admin/team", None),
     ("GET", "/admin/permissions", None), ("GET", "/admin/staff", None),
     ("GET", "/admin/rides", "rides.read"), ("GET", "/admin/people", "people.read"),
+    ("GET", "/admin/rides/search", "rides.read"), ("GET", "/admin/people/search", "people.read"),
+    ("GET", "/admin/dashboard", "rides.read"),
     ("POST", "/admin/staff/{id}", "staff.manage"), ("GET", "/admin/team/candidates", "staff.manage"),
     ("POST", "/admin/team/invites", "staff.manage"), ("POST", "/admin/team/requests/{id}/review", "staff.manage"),
     ("POST", "/admin/team/requests/{id}/revoke", "staff.manage"), ("POST", "/admin/team/{id}/status", "staff.manage"),
@@ -164,10 +166,12 @@ class StaffConsole:
         # Signed-in mode: reviewer accounts. The quick demo has only the demo team.
         return [i for i, a in getattr(self, "_accounts", {}).items() if a.get("role") == "reviewer"]
 
-    def _audit(self, uid, action, target=None, before=None, after=None, reason=None):
+    def _audit(self, uid, action, target=None, before=None, after=None, reason=None, request_id=None):
         entry = {"id": new_id(), "actor": uid, "actor_role": self.staff_role(uid), "action": action,
                  "target": target, "before": before, "after": after, "reason": reason,
                  "at": self.clock().isoformat(), "synthetic": True}
+        if request_id:
+            entry["request_id"] = request_id
         self._staff_audit[entry["id"]] = entry
         if len(self._staff_audit) > AUDIT_LIMIT:
             for old in sorted(self._staff_audit.values(), key=lambda e: e["at"])[:len(self._staff_audit) - AUDIT_LIMIT]:
@@ -195,7 +199,12 @@ class StaffConsole:
         if method == "POST" and status < 400:
             target = next(iter(re.findall(UUID, path)), None)
             why = (body or {}).get("reason") or (body or {}).get("decision")
-            self._audit(uid, label(path), target, reason=why if isinstance(why, str) else None)
+            key = (body or {}).get("request_id")
+            # A repeated request (same request_id) returns the first result: it is not a second action.
+            if not (isinstance(key, str) and any(e.get("request_id") == key and e["actor"] == uid and e["action"] == label(path)
+                                                 and e["target"] == target for e in self._staff_audit.values())):
+                self._audit(uid, label(path), target, reason=why if isinstance(why, str) else None,
+                            request_id=key if isinstance(key, str) else None)
         return status, result
 
     def _invitation_route(self, uid, method, path, body):
@@ -256,6 +265,16 @@ class StaffConsole:
             return 200, self.admin_me(uid)
         if path == "/admin/overview" and method == "GET":
             return 200, self.admin_overview(uid)
+        if path == "/admin/rides/search" and method == "GET":
+            self._need(uid, "rides.read")
+            return 200, self.admin_ride_search(query)
+        if path == "/admin/people/search" and method == "GET":
+            self._need(uid, "people.read")
+            return 200, self.admin_people_search(uid, query)
+        if path == "/admin/dashboard" and method == "GET":
+            if not ({"rides.read", "ops.read"} & self.staff_caps(uid)):
+                raise Problem(403, "Your team role can't do this. Ask a co-op admin.")
+            return 200, self.admin_dashboard(query)
         if path == "/admin/rides" and method == "GET":
             self._need(uid, "rides.read")
             return 200, self.admin_rides()
@@ -366,6 +385,7 @@ class StaffConsole:
             return [self._ride_row(self._requests.get(r["id"], r)) for r in rows]
 
     def admin_ride(self, uid, rid):
+        # An archived ride opened by its id is brought back into the working set by the store first.
         r = self._requests.get(rid)
         if not r:
             raise Problem(404, "Ride not found")
@@ -376,7 +396,8 @@ class StaffConsole:
         subjects = {rid} | {c["id"] for c in cases} | {o["id"] for o in self._offers.values() if o.get("request") == rid}
         timeline = self._audit_for(subjects)
         out = {"ride": view, "row": self._ride_row(r), "timeline": deepcopy(timeline[-100:]),
-               "offers": sum(1 for o in self._offers.values() if o.get("request") == rid)}
+               "offers": sum(1 for o in self._offers.values() if o.get("request") == rid),
+               **self._workbench_detail(uid, r, timeline)}
         if "cases.read" in caps:
             out["cases"] = [self._case_view(c) for c in cases]
         if "payments.read" not in caps:

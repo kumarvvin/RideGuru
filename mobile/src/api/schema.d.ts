@@ -3046,6 +3046,7 @@ export interface components {
             seats: number;
             bags: number;
             zone: string;
+            booking_ref?: string;
             booked_by_name?: string;
             /** Format: uuid */
             guest_booking?: string;

@@ -37,7 +37,7 @@ aside nav button[aria-current="page"]::before { content: ""; position: absolute;
 aside nav .count { background: var(--accent); color: #111827; border-radius: 999px; padding: 0 8px; font-size: 12px; }
 aside .who { margin-top: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 13px; }
 aside .who select { width: 100%; margin-top: 8px; padding: 8px; border-radius: 8px; border: 1px solid #2a3650; background: var(--surface-2); color: var(--ink); }
-main { padding: 24px 28px 60px; max-width: 1180px; }
+main { padding: 24px 28px 60px; max-width: 1180px; min-width: 0; }
 h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.4px; }
 h2 { font-size: 18px; margin: 0 0 10px; }
 .muted { color: var(--muted); }
@@ -82,6 +82,10 @@ input[type=search], input[type=text], input[type=password], select.in { border: 
 .empty { padding: 22px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed #33405a; border-radius: var(--radius); }
 .caps { display: flex; flex-wrap: wrap; gap: 4px; }
 .signin { max-width: 380px; margin: 12vh auto; }
+button.tile { color: inherit; width: 100%; }
+button.tile:hover { border-color: #4f5d86; }
+input[type=date].in { color-scheme: dark; }
+@media (max-width: 1100px) { table { display: block; overflow-x: auto; } }
 @media (max-width: 760px) { .shell { grid-template-columns: 1fr; } aside { flex-direction: row; flex-wrap: wrap; } aside .who { margin: 0; width: 100%; } main { padding: 16px; } }
 </style>
 </head>
@@ -97,6 +101,9 @@ input[type=search], input[type=text], input[type=password], select.in { border: 
 <div id="signin"></div>
 <section class="drawer" id="drawer" hidden aria-label="Ride details"></section>
 <div class="toast" id="toast" role="status" hidden></div>
+<script type="application/json" id="admin-es-data">
+{"text":{"Overview":"Resumen","Rides":"Viajes","Safety":"Seguridad","Dispatch":"Despacho","Driver checks":"Revisión de conductores","Cars":"Autos","Riders and drivers":"Pasajeros y conductores","Money":"Dinero","Team and roles":"Equipo y roles","Audit log":"Registro de auditoría","Sections":"Secciones","Language":"Idioma","Demo team member":"Miembro del equipo de prueba","Sign out":"Cerrar sesión","No team role":"Sin rol en el equipo","Operations lead":"Responsable de operaciones","Co-op admin":"Administración de la cooperativa","Support agent":"Agente de soporte","Safety reviewer":"Revisión de seguridad","Membership":"Membresía","Dispatch and operations":"Despacho y operaciones","Treasurer":"Tesorería","Auditor":"Auditoría","New staff account (not on the team)":"Cuenta nueva (aún no está en el equipo)","Loading…":"Cargando…","Close":"Cerrar","Previous":"Anterior","Next":"Siguiente","Search":"Buscar","Clear":"Borrar","Any":"Cualquiera","Show":"Mostrar","Unknown":"Desconocido","Please sign in again.":"Vuelve a iniciar sesión.","Dashboard":"Panel","Time window":"Periodo","Today":"Hoy","Last 24 hours":"Últimas 24 horas","Last 7 days":"Últimos 7 días","Rides by pickup time, Houston time":"Viajes por hora de recogida, hora de Houston","Ride history couldn't be read: totals marked Unknown are not zero.":"No se pudo leer el historial de viajes: los totales marcados como Desconocido no son cero.","Waiting for a driver":"Esperando conductor","Finding a new driver":"Buscando otro conductor","Late to start":"Inicio atrasado","Driver booked":"Conductor asignado","On the way":"En camino","Completed":"Completado","Cancelled or no driver":"Cancelado o sin conductor","Completion rate":"Tasa de finalización","Drivers right now":"Conductores ahora","Available and eligible":"Disponibles y habilitados","Said they're available":"Dijeron que están disponibles","On a trip":"En un viaje","Held: can't drive":"Retenidos: no pueden conducir","Availability ran out":"Su disponibilidad venció","Offline":"Desconectado","Open safety reports":"Reportes de seguridad abiertos","Booked or on the way":"Asignado o en camino","Drivers online":"Conductores conectados","Why held":"Por qué está retenido","No driver profile":"Sin perfil de conductor","Checks not approved":"Revisión no aprobada","Needs attention":"Requiere atención","Nothing needs attention right now.":"Nada requiere atención ahora.","What":"Qué","Ride":"Viaje","Status":"Estado","Since":"Desde","Safety report":"Reporte de seguridad","Driver cancelled":"El conductor canceló","No driver yet":"Aún sin conductor","Not paid in the app":"No pagado en la app","Cancelled":"Cancelado","No driver":"Sin conductor","Late":"Atrasado","Recovery":"Recuperación","Unassigned":"Sin asignar","No candidates":"Sin candidatos","Safety review":"Revisión de seguridad","RB- reference, ride ID, rider or driver":"Referencia RB-, ID del viaje, pasajero o conductor","Search rides by reference, ride ID, rider or driver":"Buscar viajes por referencia, ID del viaje, pasajero o conductor","Needs attention:":"Requiere atención:","Class":"Clase","Airport":"Aeropuerto","Pickup from":"Recogida desde","Pickup to":"Recogida hasta","Standard":"Estándar","Comfort":"Confort","Premium":"Premium","Total unknown":"Total desconocido","history unavailable":"historial no disponible","Download this page (CSV)":"Descargar esta página (CSV)","Ride history couldn't be read. Live rides are shown; the total is unknown, not zero.":"No se pudo leer el historial de viajes. Se muestran los viajes activos; el total es desconocido, no cero.","Ref":"Ref.","Route":"Ruta","Pickup":"Recogida","Rider · driver":"Pasajero · conductor","Payment":"Pago","History":"Historial","no driver yet":"aún sin conductor","No rides match these filters.":"Ningún viaje coincide con estos filtros.","In app":"En la app","Direct":"Directo","Rider:":"Pasajero:","Driver:":"Conductor:","none yet":"ninguno aún","offer":"oferta","offers":"ofertas","Car for this trip:":"Auto de este viaje:","Timeline":"Historial del viaje","No events yet.":"Aún no hay eventos.","Safety reports":"Reportes de seguridad","Ask more drivers again":"Volver a pedir más conductores","Asked more drivers":"Se pidió a más conductores","Retry limit reached; support review required":"Se alcanzó el límite de reintentos; se requiere revisión de soporte","Replacement search already active":"La búsqueda de reemplazo ya está activa","An assigned or active trip stays with its driver. If they can't make it, their release starts recovery.":"Un viaje asignado o en curso se queda con su conductor. Si no puede, al liberarlo comienza la recuperación.","Ride changed; refresh and retry":"El viaje cambió; actualiza e inténtalo de nuevo","Driver's fare":"Tarifa del conductor","Rider total":"Total del pasajero","Driver gets":"El conductor recibe","Driver owes the co-op":"El conductor le debe a la cooperativa","Paid":"Pagado","In the app":"En la app","Directly to the driver":"Directamente al conductor","Riders":"Pasajeros","Drivers":"Conductores","ID or username":"ID o usuario","Search by ID or username":"Buscar por ID o usuario","State":"Estado","No trips yet":"Aún sin viajes","Has ridden":"Ya viajó","Ride in progress":"Viaje en curso","Account deleted":"Cuenta eliminada","Available":"Disponible","Held":"Retenido","Waiting for review":"Esperando revisión","Paused":"En pausa","Checking":"En revisión","Not started":"Sin empezar","Not approved":"No aprobado","Approved":"Aprobado","Rider":"Pasajero","Driver":"Conductor","Now":"Ahora","Checks":"Revisión","Trips":"Viajes","Last pickup":"Última recogida","No riders match.":"Ningún pasajero coincide.","No drivers match.":"Ningún conductor coincide.","Ride history couldn't be read: trip counts may be low.":"No se pudo leer el historial de viajes: los conteos pueden ser menores."},"patterns":[["^Ride (RB-[0-9A-F]{8})$","Viaje {1}"],["^Open ride (RB-[0-9A-F]{8})$","Abrir viaje {1}"],["^Updated (.+)$","Actualizado {1}"],["^(\\d+) rides?$","{1} viajes"],["^(\\d+) live$","{1} activos"],["^(\\d+) in history$","{1} en el historial"],["^(\\d+) shown$","{1} mostrados"],["^(\\d+)–(\\d+) of (\\d+)$","{1}–{2} de {3}"],["^(\\d+) active$","{1} activos"],["^Next retry after (.+)$","Próximo reintento después de {1}"],["^Pickup (.+)$","Recogida {1}"],["^plate (.+)$","placa {1}"],["^after (.+)$","después de {1}"],["^(.+) \\(test\\)$","{1} (prueba)"]]}
+</script>
 <script>
 "use strict";
 const PILOT = document.body.dataset.pilot === "true";
@@ -112,24 +119,52 @@ const STATUS = {
 const KIND = { SAFETY_CASE: "Safety report", RECOVERY: "Driver cancelled", NO_DRIVER: "No driver yet", UNPAID: "Not paid in the app" };
 const view = document.getElementById("view");
 const drawer = document.getElementById("drawer");
-const state = { actor: read("rg.staff") || "staff-support", token: null, me: null, section: "overview", filter: "ALL", q: "" };
+const state = { actor: read("rg.staff") || "staff-support", token: null, me: null, section: "overview", filter: "ALL", q: "",
+  rides: { q: "", status: "", vehicle: "", airport: "", flag: "", from: "", to: "", offset: 0 }, window: "today",
+  people: { kind: "rider", q: "", state: "", offset: 0 } };
 try { state.token = sessionStorage.getItem("rg.staff.token"); } catch (e) { /* private mode */ }
 
 function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function write(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
+
+// Spanish (#134): the same approach as the rider app. web/i18n/admin-es.json is embedded below by
+// scripts/embed_i18n.py; text and labels are translated as elements are built. Server data passes through.
+const ES = JSON.parse(document.getElementById("admin-es-data").textContent);
+const ES_PATTERNS = ES.patterns.map(([re, out]) => [new RegExp(re), out]);
+let LANG = read("rg.lang") === "es" || (!read("rg.lang") && /^es\b/i.test(navigator.language || "")) ? "es" : "en";
+document.documentElement.lang = LANG;
+function trCore(t, depth) {
+  if (Object.hasOwn(ES.text, t)) return ES.text[t];
+  if (depth > 3) return t;
+  for (const [re, out] of ES_PATTERNS) {
+    const m = t.match(re);
+    if (m) return out.replace(/\{(\d)\}/g, (_, i) => trCore(m[i] || "", depth + 1));
+  }
+  if (t.includes(" · ")) return t.split(" · ").map(x => trCore(x, depth + 1)).join(" · ");
+  const label = t.match(/^([^:]{1,40}): (.+)$/);
+  if (label) return trCore(label[1], depth + 1) + ": " + trCore(label[2], depth + 1);
+  return t;
+}
+function tr(text) {
+  if (LANG === "en" || typeof text !== "string" || !text.trim()) return text;
+  const core = text.trim();
+  return text.replace(core, trCore(core, 0));
+}
+const TRANSLATED = new Set(["aria-label", "placeholder", "title"]);
 function h(tag, attrs, ...kids) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k === "class") node.className = v;
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else node.setAttribute(k, v === true ? "" : v);
+    else node.setAttribute(k, v === true ? "" : TRANSLATED.has(k) ? tr(String(v)) : v);
   }
-  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) node.append(kid instanceof Node ? kid : String(kid));
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) node.append(kid instanceof Node ? kid : tr(String(kid)));
   return node;
 }
+function setLanguage(lang) { LANG = lang; write("rg.lang", lang); document.documentElement.lang = lang; render(); }
 const money = c => c === null || c === undefined ? "—" : "$" + (c / 100).toFixed(2);
-const when = iso => iso ? new Date(iso).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+const when = iso => iso ? new Date(iso).toLocaleString(LANG === "es" ? "es-US" : "en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
 const short = id => id ? String(id).slice(0, 8) : "—";
 const CAPS = {
   "rides.read": "See rides", "people.read": "See riders and drivers", "cases.read": "Read safety reports", "cases.decide": "Close safety reports",
@@ -149,7 +184,7 @@ function route(r) {
 }
 function toast(text) {
   const t = document.getElementById("toast");
-  t.textContent = text; t.hidden = false;
+  t.textContent = tr(text); t.hidden = false;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
@@ -224,22 +259,26 @@ function renderWho() {
     h("div", {}, h("b", {}, me ? me.title : "No team role"), h("div", { class: "small", style: "opacity:.8" }, me ? name(me.id) : "")),
     PILOT ? h("button", { type: "button", class: "btn ghost", style: "margin-top:8px;width:100%", onclick: signOut }, "Sign out")
       : h("select", { "aria-label": "Demo team member", id: "staff-pick", onchange: e => { state.actor = e.target.value; write("rg.staff", state.actor); closeDrawer(); render(); } },
-        TEAM.map(([id, label]) => h("option", { value: id, selected: id === state.actor ? "" : null }, label))));
+        TEAM.map(([id, label]) => h("option", { value: id, selected: id === state.actor ? "" : null }, label))),
+    h("select", { "aria-label": "Language", id: "lang-pick", style: "margin-top:8px", onchange: e => setLanguage(e.target.value) },
+      h("option", { value: "en", selected: LANG === "en" ? "" : null }, "English"), h("option", { value: "es", selected: LANG === "es" ? "" : null }, "Español")));
 }
 
-function renderOverview(o) {
+async function renderOverview(o) {
   if (!o) return [h("h1", {}, "Overview")];
   const n = s => o.rides_by_status[s] || 0;
+  const board = can("rides.read") || can("ops.read") ? await dashboard() : null;
   const parts = [
     h("h1", {}, "Overview"),
     h("p", { class: "muted" }, state.me.about),
-    h("div", { class: "tiles" },
+    board || h("div", { class: "tiles" },
       tile("Waiting for a driver", n("REQUESTED"), n("REQUESTED") > 0),
       tile("Finding a new driver", n("RECOVERY_PENDING"), n("RECOVERY_PENDING") > 0),
       tile("Booked or on the way", n("ASSIGNED") + n("IN_PROGRESS")),
       tile("Completed", n("COMPLETED")),
       tile("Drivers online", o.drivers_online),
       tile("Open safety reports", o.open_cases, o.open_cases > 0)),
+    board ? h("div", { class: "tiles", style: "margin-top:12px" }, tile("Open safety reports", o.open_cases, o.open_cases > 0)) : null,
   ];
   if (o.money) parts.push(h("h2", { style: "margin-top:20px" }, "Money"), moneyTiles(o.money));
   parts.push(h("h2", { style: "margin-top:20px" }, "Needs attention"));
@@ -251,7 +290,45 @@ function renderOverview(o) {
     : h("div", { class: "empty" }, "Nothing needs attention right now."));
   return parts;
 }
-function tile(label, value, hot) { return h("div", { class: "tile" + (hot ? " hot" : "") }, h("span", {}, label), h("b", {}, value)); }
+function tile(label, value, hot, flag) {
+  const body = [h("span", {}, label), h("b", {}, value)];
+  if (!flag || !can("rides.read")) return h("div", { class: "tile" + (hot ? " hot" : "") }, ...body);
+  // A count that names a queue opens the rides list filtered to it.
+  return h("button", { type: "button", class: "tile" + (hot ? " hot" : ""), "data-tile-flag": flag, style: "text-align:left",
+    onclick: () => { state.rides = { ...state.rides, flag, status: "", offset: 0 }; state.section = "rides"; render(); } }, ...body);
+}
+// ---------- Dashboard (#134): counts for a stated window and time zone ----------
+const WINDOWS = [["today", "Today"], ["last_24h", "Last 24 hours"], ["last_7d", "Last 7 days"]];
+const ISSUE = { NO_PROFILE: "No driver profile", NOT_VERIFIED: "Checks not approved" };
+const count = v => v === null || v === undefined ? "Unknown" : v;
+async function dashboard() {
+  let d;
+  try { d = await api("/admin/dashboard" + qs({ window: state.window, tz: "America/Chicago" })); }
+  catch (e) { return h("div", { class: "banner warn", "data-dashboard-error": "1" }, "Counts couldn't load: " + e.message); }
+  const r = d.rides, dr = d.drivers;
+  const reasons = Object.entries(dr.unavailable_reasons);
+  return h("section", { class: "stack", "data-dashboard": d.window.name, "aria-label": "Dashboard" },
+    h("div", { class: "row" },
+      h("div", { class: "filters", role: "group", "aria-label": "Time window" }, WINDOWS.map(([v, t]) =>
+        h("button", { type: "button", "aria-pressed": String(state.window === v), "data-window": v, onclick: () => { state.window = v; render(); } }, t))),
+      h("span", { class: "small muted", "data-as-of": d.as_of }, "Rides by pickup time, Houston time · Updated " + when(d.as_of))),
+    d.complete ? null : h("div", { class: "banner warn", "data-incomplete": "1" }, "Ride history couldn't be read: totals marked Unknown are not zero."),
+    h("div", { class: "tiles", "data-ride-tiles": "1" },
+      tile("Waiting for a driver", r.awaiting_driver, r.awaiting_driver > 0, "unassigned"),
+      tile("Finding a new driver", r.recovery, r.recovery > 0, "recovery"),
+      tile("Late to start", r.late, r.late > 0, "late"),
+      tile("Driver booked", r.assigned),
+      tile("On the way", r.in_progress),
+      tile("Completed", count(r.completed)),
+      tile("Cancelled or no driver", r.cancelled === null ? "Unknown" : r.cancelled + r.expired),
+      tile("Completion rate", r.completion_percent === null ? "—" : r.completion_percent + "%")),
+    h("h2", { style: "margin-top:8px" }, "Drivers right now"),
+    h("div", { class: "tiles", "data-driver-tiles": dr.total },
+      tile("Available and eligible", dr.eligible_available), tile("Said they're available", dr.declared_available),
+      tile("On a trip", dr.busy), tile("Held: can't drive", dr.held, dr.held > 0), tile("Availability ran out", dr.expired), tile("Offline", dr.offline)),
+    reasons.length ? h("p", { class: "small muted", "data-reasons": "1" }, "Why held: " + reasons.map(([k, v]) => (ISSUE[k] || k.replace(/_/g, " ").toLowerCase()) + ": " + v).join(" · ")) : null);
+}
+
 function moneyTiles(m) {
   return h("div", { class: "tiles", "data-money": "1" },
     tile("Paid in the app", money(m.in_app_paid_cents)),
@@ -262,30 +339,65 @@ function moneyTiles(m) {
     tile("Drivers owe the co-op", money(m.owed_to_coop_cents)));
 }
 
+const FLAG = { late: ["Late", "bad"], recovery: ["Recovery", "bad"], unassigned: ["Unassigned", "warn"], no_driver: ["No candidates", "bad"], safety: ["Safety review", "bad"] };
+function pick(id, label, value, options, onchange) {
+  return h("label", { class: "small muted stack", style: "gap:4px" }, label,
+    h("select", { class: "in", id, onchange }, h("option", { value: "" }, "Any"),
+      options.map(([v, t]) => h("option", { value: v, selected: v === value ? "" : null }, t))));
+}
 async function renderRides() {
-  const rows = await api("/admin/rides");
-  const groups = { ALL: () => true, WAITING: r => ["REQUESTED", "RECOVERY_PENDING"].includes(r.status),
-    LIVE: r => ["ASSIGNED", "IN_PROGRESS"].includes(r.status), DONE: r => r.status === "COMPLETED", ENDED: r => ["CANCELLED", "EXPIRED"].includes(r.status) };
-  const q = state.q.trim().toLowerCase();
-  const shown = rows.filter(groups[state.filter]).filter(r => !q || [r.id, r.rider, r.driver, route(r)].some(v => v && String(v).toLowerCase().includes(q)));
-  const search = h("input", { type: "search", placeholder: "Ride ID, rider, driver or area", "aria-label": "Search rides", value: state.q, id: "ride-search" });
-  search.addEventListener("input", () => { state.q = search.value; clearTimeout(renderRides.t); renderRides.t = setTimeout(render, 250); });
+  const f = state.rides;
+  let page;
+  try { page = await api("/admin/rides/search" + qs({ ...f, tz: "America/Chicago", limit: 25 })); }
+  catch (e) { return [h("h1", {}, "Rides"), searchForm(f), h("div", { class: "banner warn", "data-rides-error": "1" }, e.message)]; }
   return [
     h("h1", {}, "Rides"),
-    h("div", { class: "row", style: "margin-bottom:12px" },
-      h("div", { class: "filters", role: "group", "aria-label": "Show" },
-        [["ALL", "All"], ["WAITING", "Waiting"], ["LIVE", "Live"], ["DONE", "Completed"], ["ENDED", "Cancelled"]].map(([v, t]) =>
-          h("button", { type: "button", "aria-pressed": String(state.filter === v), onclick: () => { state.filter = v; render(); } }, t))),
-      search),
-    shown.length ? h("table", { "data-rides": shown.length },
-      h("tr", {}, h("th", {}, "Ride"), h("th", {}, "Route"), h("th", {}, "Pickup"), h("th", {}, "Rider · driver"), h("th", {}, "Status"), h("th", {}, "Payment")),
-      shown.map(r => h("tr", { class: "click", "data-ride": r.id, onclick: () => openRide(r.id) },
-        h("td", {}, short(r.id)), h("td", {}, route(r)), h("td", {}, when(r.pickup_at)),
+    searchForm(f),
+    h("div", { class: "row", style: "margin:10px 0" },
+      h("span", { class: "small muted", "data-rides-total": page.total === null ? "unknown" : page.total },
+        (page.total === null ? "Total unknown" : page.total + (page.total === 1 ? " ride" : " rides")) + " · " + page.live + " live · " +
+        (page.archived === null ? "history unavailable" : page.archived + " in history") + " · Updated " + when(page.as_of)),
+      h("div", { class: "filters" }, page.items.length ? h("button", { type: "button", class: "btn ghost", "data-export": "1", onclick: () => exportRides(page.items) }, "Download this page (CSV)") : null,
+        pager(page, off => { state.rides.offset = off; render(); }))),
+    page.complete ? null : h("div", { class: "banner warn", "data-incomplete": "1" }, "Ride history couldn't be read. Live rides are shown; the total is unknown, not zero."),
+    page.items.length ? h("table", { "data-rides": page.items.length },
+      h("tr", {}, h("th", {}, "Ref"), h("th", {}, "Route"), h("th", {}, "Pickup"), h("th", {}, "Rider · driver"), h("th", {}, "Status"), h("th", {}, "Payment")),
+      page.items.map(r => h("tr", { class: "click", tabindex: "0", "data-ride": r.id, "aria-label": "Open ride " + r.booking_ref,
+        onclick: () => openRide(r.id), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRide(r.id); } } },
+        h("td", { style: "white-space:nowrap" }, h("b", { "data-ref": r.booking_ref }, r.booking_ref), r.archived ? h("div", { class: "small muted" }, "History") : null),
+        h("td", {}, route(r)), h("td", {}, when(r.pickup_at)),
         h("td", {}, name(r.rider), h("div", { class: "small muted" }, r.driver ? name(r.driver) : "no driver yet")),
-        h("td", {}, statusChip(r.status), r.safety_review_required ? h("div", {}, chip("Safety review", "bad")) : null),
+        h("td", {}, statusChip(r.status), extraFlags(r.flags).length ? h("div", { class: "caps", style: "margin-top:4px" }, extraFlags(r.flags).map(x => chip(...(FLAG[x] || [x, ""])))) : null),
         h("td", {}, payChip(r)))))
-      : h("div", { class: "empty" }, "No rides match."),
+      : h("div", { class: "empty" }, "No rides match these filters."),
   ];
+}
+// "Unassigned" and "Recovery" repeat the status chip; the others add something.
+const extraFlags = flags => flags.filter(x => x !== "unassigned" && x !== "recovery");
+function searchForm(f) {
+  const set = (k, v) => { state.rides = { ...state.rides, [k]: v, offset: 0 }; render(); };
+  const q = h("input", { type: "search", id: "ride-search", value: f.q, maxlength: 80, placeholder: "RB- reference, ride ID, rider or driver",
+    "aria-label": "Search rides by reference, ride ID, rider or driver", style: "min-width:260px" });
+  const date = (k, label) => h("label", { class: "small muted stack", style: "gap:4px" }, label,
+    h("input", { type: "date", class: "in", id: "ride-" + k, value: f[k], onchange: e => set(k, e.target.value) }));
+  return h("form", { class: "card", role: "search", "data-ride-filters": "1", onsubmit: e => { e.preventDefault(); set("q", q.value.trim()); } },
+    h("div", { class: "filters", style: "align-items:flex-end" },
+      h("label", { class: "small muted stack", style: "gap:4px" }, "Search", q),
+      pick("ride-status", "Status", f.status, Object.entries(STATUS).map(([k, [t]]) => [k, t]), e => set("status", e.target.value)),
+      pick("ride-flag", "Needs attention", f.flag, Object.entries(FLAG).map(([k, [t]]) => [k, t]), e => set("flag", e.target.value)),
+      pick("ride-vehicle", "Class", f.vehicle, [["SEDAN", "Standard"], ["COMFORT", "Comfort"], ["XL", "XL"], ["SUV", "SUV"], ["PREMIUM", "Premium"]], e => set("vehicle", e.target.value)),
+      pick("ride-airport", "Airport", f.airport, [["IAH", "IAH"], ["HOU", "HOU"]], e => set("airport", e.target.value)),
+      date("from", "Pickup from"), date("to", "Pickup to"),
+      h("button", { type: "submit", class: "btn" }, "Search"),
+      h("button", { type: "button", class: "btn ghost", "data-clear": "1", onclick: () => { state.rides = { q: "", status: "", vehicle: "", airport: "", flag: "", from: "", to: "", offset: 0 }; render(); } }, "Clear")));
+}
+function exportRides(rows) {
+  // Only what the table shows: reference, times, route, status, people's ids. No addresses or contact details.
+  const cols = ["booking_ref", "pickup_at", "status", "airport", "zone", "destination_zone", "vehicle", "rider", "driver", "total_cents", "collection_status"];
+  const cell = v => v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  const csv = [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\n");
+  const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "rideguru-rides-test-data.csv" });
+  document.body.append(a); a.click(); a.remove();
 }
 function payChip(r) {
   if (!r.collection) return h("span", { class: "muted small" }, r.total_cents ? money(r.total_cents) : "—");
@@ -294,6 +406,7 @@ function payChip(r) {
 }
 
 async function openRide(id) {
+  closeDrawer.back = drawer.hidden ? document.activeElement : closeDrawer.back;
   const d = await api("/admin/rides/" + id).catch(e => { toast(e.message); return null; });
   if (!d) return;
   const r = d.ride, row = d.row, p = r.locked_pricing;
@@ -306,7 +419,8 @@ async function openRide(id) {
       ({ PAID: "paid", COLLECTED: "collected" + (r.collected_method ? " (" + r.collected_method.toLowerCase().replace("_", " ") + ")" : ""), REQUESTED: "requested" }[r.collection_status] || "not yet")]);
   }
   drawer.replaceChildren(
-    h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Ride " + short(r.id)), h("button", { type: "button", class: "btn ghost", onclick: closeDrawer }, "Close")),
+    h("div", { class: "row" }, h("h2", { style: "margin:0", "data-drawer-ref": d.booking_ref }, "Ride " + d.booking_ref),
+      h("button", { type: "button", class: "btn ghost", id: "drawer-close", onclick: closeDrawer }, "Close")),
     h("div", { class: "stack", style: "margin-top:12px", "data-ride-detail": r.id },
       h("div", { class: "row" }, h("b", {}, route(row)), statusChip(r.status)),
       h("div", { class: "small muted" }, "Pickup " + when(r.pickup_at) + (r.pickup_point ? " · " + r.pickup_point.label : "") +
@@ -314,14 +428,33 @@ async function openRide(id) {
       h("div", {}, "Rider: ", h("b", {}, name(r.rider)), " · Driver: ", h("b", {}, r.driver ? name(r.driver) : "none yet"),
         " · ", d.offers, d.offers === 1 ? " offer" : " offers"),
       r.dispatch_status ? h("div", { class: "banner" + (r.dispatch_status === "SUPPORT_REQUIRED" ? " warn" : "") }, "Dispatch: " + r.dispatch_status.replace(/_/g, " ").toLowerCase()) : null,
+      d.flags.length ? h("div", { class: "caps" }, d.flags.map(x => chip(...(FLAG[x] || [x, ""])))) : null,
+      d.car ? h("div", { class: "small", "data-car": "1" }, "Car for this trip: ", h("b", {}, [d.car.color, d.car.model_year, d.car.make, d.car.model].filter(Boolean).join(" ")),
+        d.car.plate ? " · plate " + d.car.plate : "") : null,
+      d.recovery ? h("div", { class: "banner warn", "data-recovery": d.recovery.status || "" }, "Recovery: " + String(d.recovery.status || "").replace(/_/g, " ").toLowerCase() +
+        (d.recovery.reason ? " · after " + d.recovery.reason.replace(/_/g, " ").toLowerCase() : "")) : null,
+      rideActions(d),
       lines.length ? h("table", {}, lines.map(([a, b]) => h("tr", {}, h("td", {}, a), h("td", { style: "text-align:right" }, b)))) : null,
       d.cases && d.cases.length ? h("div", { class: "stack" }, h("h2", {}, "Safety reports"), d.cases.map(caseCard)) : null,
       h("h2", {}, "Timeline"),
       d.timeline.length ? h("ul", { class: "timeline" }, d.timeline.map(e => h("li", {}, h("b", {}, e.type.replace(/_/g, " ").toLowerCase()),
         h("div", { class: "muted" }, when(e.at) + " · " + name(e.actor))))) : h("p", { class: "muted small" }, "No events yet.")));
   drawer.hidden = false;
+  document.getElementById("drawer-close").focus();
 }
-function closeDrawer() { drawer.hidden = true; }
+function closeDrawer() { drawer.hidden = true; if (closeDrawer.back) closeDrawer.back.focus(); }
+drawer.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+function rideActions(d) {
+  if (!d.allowed_actions.length) return null;
+  return h("div", { class: "stack", "data-actions": d.allowed_actions.length }, d.allowed_actions.map(a => a.action === "retry"
+    ? h("div", { class: "row" }, h("button", { type: "button", class: "btn", "data-retry": "1", disabled: a.allowed ? null : "",
+        onclick: async () => {
+          try { await api(a.path, { request_id: key(), expected_version: a.expected_version }); toast("Asked more drivers"); }
+          catch (e) { toast(e.message); }
+          await openRide(d.ride.id); render();
+        } }, "Ask more drivers again"), a.blocked_reason ? h("span", { class: "small muted" }, a.blocked_reason) : null)
+    : h("p", { class: "small muted", "data-locked": a.action }, a.blocked_reason)));
+}
 
 function caseCard(c) {
   const decide = (decision, reason, done) => act(() => api("/safety-cases/" + c.id + "/decision",
@@ -495,24 +628,40 @@ function verifyCard(r) {
       : h("p", { class: "muted small" }, "A Membership team member decides."));
 }
 
+const RIDER_STATE = { NO_TRIPS: ["No trips yet", ""], HAS_TRIPS: ["Has ridden", "ok"], ACTIVE_TRIP: ["Ride in progress", "info"], DELETED: ["Account deleted", ""] };
+const DRIVER_STATE = { BUSY: ["On a trip", "info"], HELD: ["Held", "bad"], AVAILABLE: ["Available", "ok"], EXPIRED: ["Availability ran out", "warn"], OFFLINE: ["Offline", ""] };
+const CHECKS = { NEEDS_REVIEW: "Waiting for review", PAUSED: "Paused", CHECKING: "Checking", NOT_STARTED: "Not started", NOT_APPROVED: "Not approved", ACTIVE: "Approved" };
 async function renderPeople() {
-  const p = await api("/admin/people");
-  const pay = can("payments.read");
-  return [h("h1", {}, "Riders and drivers"),
-    h("h2", {}, "Drivers"),
-    p.drivers.length ? h("table", { "data-drivers": p.drivers.length },
-      h("tr", {}, h("th", {}, "Driver"), h("th", {}, "Online"), h("th", {}, "Can drive"), h("th", {}, "Trips"), h("th", {}, "Gets paid"),
-        pay ? h("th", {}, "Earned") : null, pay ? h("th", {}, "Owes the co-op") : null),
-      p.drivers.map(d => h("tr", {}, h("td", {}, h("b", {}, name(d.id))), h("td", {}, d.available ? chip("Online", "ok") : chip("Offline")),
-        h("td", {}, d.eligible ? chip("Yes", "ok") : chip(d.issues.join(", ").replace(/_/g, " ").toLowerCase() || "No", "bad")),
-        h("td", {}, d.completed + (d.active ? " · " + d.active + " live" : "")),
-        h("td", {}, { IN_APP: "In the app", DIRECT: "Directly", EITHER: "Either" }[d.collect] || d.collect),
-        pay ? h("td", {}, money(d.payout_cents)) : null, pay ? h("td", {}, money(d.owed_to_coop_cents)) : null)))
-      : h("div", { class: "empty" }, "No drivers yet."),
-    h("h2", { style: "margin-top:20px" }, "Riders"),
-    p.riders.length ? h("table", {}, h("tr", {}, h("th", {}, "Rider"), h("th", {}, "Rides"), h("th", {}, "Completed"), h("th", {}, "Cancelled or no driver"), h("th", {}, "Active")),
-      p.riders.map(r => h("tr", {}, h("td", {}, h("b", {}, name(r.id))), h("td", {}, r.rides), h("td", {}, r.completed), h("td", {}, r.cancelled), h("td", {}, r.active))))
-      : h("div", { class: "empty" }, "No riders have booked yet.")];
+  const f = state.people;
+  const set = (k, v) => { state.people = { ...state.people, [k]: v, offset: 0, ...(k === "kind" ? { state: "" } : {}) }; render(); };
+  const q = h("input", { type: "search", id: "people-search", value: f.q, maxlength: 64, placeholder: "ID or username", "aria-label": "Search by ID or username" });
+  const states = f.kind === "rider" ? Object.entries(RIDER_STATE).map(([k, [t]]) => [k, t])
+    : [...Object.entries(DRIVER_STATE).map(([k, [t]]) => [k, t]), ...Object.entries(CHECKS).map(([k, t]) => [k, "Checks: " + t])];
+  const form = h("form", { class: "card", role: "search", "data-people-filters": f.kind, onsubmit: e => { e.preventDefault(); set("q", q.value.trim()); } },
+    h("div", { class: "filters", style: "align-items:flex-end" },
+      h("div", { class: "filters", role: "group", "aria-label": "Show" }, [["rider", "Riders"], ["driver", "Drivers"]].map(([v, t]) =>
+        h("button", { type: "button", "aria-pressed": String(f.kind === v), "data-kind": v, onclick: () => set("kind", v) }, t))),
+      h("label", { class: "small muted stack", style: "gap:4px" }, "Search", q),
+      pick("people-state", "State", f.state, states, e => set("state", e.target.value)),
+      h("button", { type: "submit", class: "btn" }, "Search")));
+  let p;
+  try { p = await api("/admin/people/search" + qs({ ...f, limit: 25 })); }
+  catch (e) { return [h("h1", {}, "Riders and drivers"), form, h("div", { class: "banner warn" }, e.message)]; }
+  const label = (map, k) => chip(...(map[k] || [k, ""]));
+  const table = f.kind === "rider"
+    ? h("table", { "data-riders": p.items.length }, h("tr", {}, h("th", {}, "Rider"), h("th", {}, "State"), h("th", {}, "Rides"), h("th", {}, "Completed"), h("th", {}, "Cancelled or no driver"), h("th", {}, "Last pickup")),
+      p.items.map(r => h("tr", { "data-person": r.id }, h("td", {}, h("b", {}, r.username || name(r.id))), h("td", {}, label(RIDER_STATE, r.state)),
+        h("td", {}, r.rides + (r.active ? " · " + r.active + " active" : "")), h("td", {}, r.completed), h("td", {}, r.cancelled), h("td", {}, when(r.last_pickup_at)))))
+    : h("table", { "data-drivers": p.items.length }, h("tr", {}, h("th", {}, "Driver"), h("th", {}, "Now"), h("th", {}, "Checks"), h("th", {}, "Why held"), h("th", {}, "Trips")),
+      p.items.map(d => h("tr", { "data-person": d.id }, h("td", {}, h("b", {}, d.username || name(d.id))), h("td", {}, label(DRIVER_STATE, d.state)),
+        h("td", {}, d.verification ? CHECKS[d.verification] || d.verification : "—"),
+        h("td", { class: "small" }, d.issues.length ? d.issues.map(i => ISSUE[i] || i.replace(/_/g, " ").toLowerCase()).join(", ") : "—"),
+        h("td", {}, d.completed + (d.active ? " · " + d.active + " live" : "")))));
+  return [h("h1", {}, "Riders and drivers"), form,
+    h("div", { class: "row", style: "margin:10px 0" }, h("span", { class: "small muted", "data-people-total": p.total }, p.total + " · Updated " + when(p.as_of)),
+      pager(p, off => { state.people.offset = off; render(); })),
+    p.complete ? null : h("div", { class: "banner warn" }, "Ride history couldn't be read: trip counts may be low."),
+    p.items.length ? table : h("div", { class: "empty" }, f.kind === "rider" ? "No riders match." : "No drivers match.")];
 }
 
 async function renderMoney(o) {
@@ -532,8 +681,13 @@ const MEMBER = { ACTIVE: ["Active", "ok"], SUSPENDED: ["Suspended", "warn"], OFF
 const REQ = { AWAITING_APPROVAL: ["Needs a second admin", "warn"], PENDING_ACCEPT: ["Waiting for them to accept", "info"], ACCEPTED: ["Accepted", "ok"],
   APPLIED: ["Applied", "ok"], DECLINED: ["Declined", ""], REJECTED: ["Rejected", "bad"], REVOKED: ["Revoked", ""], EXPIRED: ["Expired", ""] };
 function pager(pg, go) {
-  if (pg.total <= pg.limit) return h("div", { class: "small muted" }, pg.total + " shown");
+  const known = pg.total !== null && pg.total !== undefined;
+  if (known && pg.total <= pg.limit && !pg.offset) return h("div", { class: "small muted" }, pg.total + " shown");
   const last = pg.offset + pg.items.length;
+  if (!known) return h("div", { class: "filters", "data-pager": "unknown" },
+    h("button", { type: "button", class: "btn ghost", disabled: pg.offset ? null : "", onclick: () => go(Math.max(0, pg.offset - pg.limit)) }, "Previous"),
+    h("span", { class: "small muted" }, (pg.offset + 1) + "–" + last),
+    h("button", { type: "button", class: "btn ghost", disabled: pg.items.length === pg.limit ? null : "", onclick: () => go(pg.offset + pg.limit) }, "Next"));
   return h("div", { class: "filters", "data-pager": pg.total },
     h("button", { type: "button", class: "btn ghost", disabled: pg.offset ? null : "", onclick: () => go(Math.max(0, pg.offset - pg.limit)) }, "Previous"),
     h("span", { class: "small muted" }, (pg.offset + 1) + "–" + last + " of " + pg.total),

@@ -14065,6 +14065,10 @@
           "zone": {
             "type": "string"
           },
+          "booking_ref": {
+            "type": "string",
+            "pattern": "^RB-[0-9A-F]{8}$"
+          },
           "booked_by_name": {
             "type": "string"
           },

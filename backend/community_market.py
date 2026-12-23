@@ -128,6 +128,15 @@ class NoArchive:
     def money(self):
         return {}
 
+    def search(self, filters, newest_first, limit):
+        return 0, []
+
+    def window_counts(self, since, before):
+        return {}
+
+    def people_index(self):
+        return {}, set()
+
     def people(self):
         return {"riders": {}, "drivers": {}}
 
@@ -225,13 +234,14 @@ from .tips import Tips  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .guest_bookings import GuestBookings  # noqa: E402
 from .staff_team import StaffTeam  # noqa: E402
+from .ops_workbench import OpsWorkbench, booking_ref  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, GuestBookings, StaffTeam, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -503,6 +513,7 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, StaffConsole, Drive
 
     def _request_view(self, ride, share_readiness=True):
         result=deepcopy({k:v for k,v in ride.items() if k not in ("passenger","request_key","flight_observed_at","delay_observed_at","preferred_driver_id","flight","trip_vehicle","booked_by")})
+        result["booking_ref"]=booking_ref(ride["id"])
         if ride.get("flight"):
             result["flight"]=self._flight_view(ride)
         if ride["status"] in OPEN:
