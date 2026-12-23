@@ -102,7 +102,7 @@ input[type=date].in { color-scheme: dark; }
 <section class="drawer" id="drawer" hidden aria-label="Ride details"></section>
 <div class="toast" id="toast" role="status" hidden></div>
 <script type="application/json" id="admin-es-data">
-{"text":{"Overview":"Resumen","Rides":"Viajes","Safety":"Seguridad","Dispatch":"Despacho","Driver checks":"Revisión de conductores","Cars":"Autos","Riders and drivers":"Pasajeros y conductores","Money":"Dinero","Team and roles":"Equipo y roles","Audit log":"Registro de auditoría","Sections":"Secciones","Language":"Idioma","Demo team member":"Miembro del equipo de prueba","Sign out":"Cerrar sesión","No team role":"Sin rol en el equipo","Operations lead":"Responsable de operaciones","Co-op admin":"Administración de la cooperativa","Support agent":"Agente de soporte","Safety reviewer":"Revisión de seguridad","Membership":"Membresía","Dispatch and operations":"Despacho y operaciones","Treasurer":"Tesorería","Auditor":"Auditoría","New staff account (not on the team)":"Cuenta nueva (aún no está en el equipo)","Loading…":"Cargando…","Close":"Cerrar","Previous":"Anterior","Next":"Siguiente","Search":"Buscar","Clear":"Borrar","Any":"Cualquiera","Show":"Mostrar","Unknown":"Desconocido","Please sign in again.":"Vuelve a iniciar sesión.","Dashboard":"Panel","Time window":"Periodo","Today":"Hoy","Last 24 hours":"Últimas 24 horas","Last 7 days":"Últimos 7 días","Rides by pickup time, Houston time":"Viajes por hora de recogida, hora de Houston","Ride history couldn't be read: totals marked Unknown are not zero.":"No se pudo leer el historial de viajes: los totales marcados como Desconocido no son cero.","Waiting for a driver":"Esperando conductor","Finding a new driver":"Buscando otro conductor","Late to start":"Inicio atrasado","Driver booked":"Conductor asignado","On the way":"En camino","Completed":"Completado","Cancelled or no driver":"Cancelado o sin conductor","Completion rate":"Tasa de finalización","Drivers right now":"Conductores ahora","Available and eligible":"Disponibles y habilitados","Said they're available":"Dijeron que están disponibles","On a trip":"En un viaje","Held: can't drive":"Retenidos: no pueden conducir","Availability ran out":"Su disponibilidad venció","Offline":"Desconectado","Open safety reports":"Reportes de seguridad abiertos","Booked or on the way":"Asignado o en camino","Drivers online":"Conductores conectados","Why held":"Por qué está retenido","No driver profile":"Sin perfil de conductor","Checks not approved":"Revisión no aprobada","Needs attention":"Requiere atención","Nothing needs attention right now.":"Nada requiere atención ahora.","What":"Qué","Ride":"Viaje","Status":"Estado","Since":"Desde","Safety report":"Reporte de seguridad","Driver cancelled":"El conductor canceló","No driver yet":"Aún sin conductor","Not paid in the app":"No pagado en la app","Cancelled":"Cancelado","No driver":"Sin conductor","Late":"Atrasado","Recovery":"Recuperación","Unassigned":"Sin asignar","No candidates":"Sin candidatos","Safety review":"Revisión de seguridad","RB- reference, ride ID, rider or driver":"Referencia RB-, ID del viaje, pasajero o conductor","Search rides by reference, ride ID, rider or driver":"Buscar viajes por referencia, ID del viaje, pasajero o conductor","Needs attention:":"Requiere atención:","Class":"Clase","Airport":"Aeropuerto","Pickup from":"Recogida desde","Pickup to":"Recogida hasta","Standard":"Estándar","Comfort":"Confort","Premium":"Premium","Total unknown":"Total desconocido","history unavailable":"historial no disponible","Download this page (CSV)":"Descargar esta página (CSV)","Ride history couldn't be read. Live rides are shown; the total is unknown, not zero.":"No se pudo leer el historial de viajes. Se muestran los viajes activos; el total es desconocido, no cero.","Ref":"Ref.","Route":"Ruta","Pickup":"Recogida","Rider · driver":"Pasajero · conductor","Payment":"Pago","History":"Historial","no driver yet":"aún sin conductor","No rides match these filters.":"Ningún viaje coincide con estos filtros.","In app":"En la app","Direct":"Directo","Rider:":"Pasajero:","Driver:":"Conductor:","none yet":"ninguno aún","offer":"oferta","offers":"ofertas","Car for this trip:":"Auto de este viaje:","Timeline":"Historial del viaje","No events yet.":"Aún no hay eventos.","Safety reports":"Reportes de seguridad","Ask more drivers again":"Volver a pedir más conductores","Asked more drivers":"Se pidió a más conductores","Retry limit reached; support review required":"Se alcanzó el límite de reintentos; se requiere revisión de soporte","Replacement search already active":"La búsqueda de reemplazo ya está activa","An assigned or active trip stays with its driver. If they can't make it, their release starts recovery.":"Un viaje asignado o en curso se queda con su conductor. Si no puede, al liberarlo comienza la recuperación.","Ride changed; refresh and retry":"El viaje cambió; actualiza e inténtalo de nuevo","Driver's fare":"Tarifa del conductor","Rider total":"Total del pasajero","Driver gets":"El conductor recibe","Driver owes the co-op":"El conductor le debe a la cooperativa","Paid":"Pagado","In the app":"En la app","Directly to the driver":"Directamente al conductor","Riders":"Pasajeros","Drivers":"Conductores","ID or username":"ID o usuario","Search by ID or username":"Buscar por ID o usuario","State":"Estado","No trips yet":"Aún sin viajes","Has ridden":"Ya viajó","Ride in progress":"Viaje en curso","Account deleted":"Cuenta eliminada","Available":"Disponible","Held":"Retenido","Waiting for review":"Esperando revisión","Paused":"En pausa","Checking":"En revisión","Not started":"Sin empezar","Not approved":"No aprobado","Approved":"Aprobado","Rider":"Pasajero","Driver":"Conductor","Now":"Ahora","Checks":"Revisión","Trips":"Viajes","Last pickup":"Última recogida","No riders match.":"Ningún pasajero coincide.","No drivers match.":"Ningún conductor coincide.","Ride history couldn't be read: trip counts may be low.":"No se pudo leer el historial de viajes: los conteos pueden ser menores."},"patterns":[["^Ride (RB-[0-9A-F]{8})$","Viaje {1}"],["^Open ride (RB-[0-9A-F]{8})$","Abrir viaje {1}"],["^Updated (.+)$","Actualizado {1}"],["^(\\d+) rides?$","{1} viajes"],["^(\\d+) live$","{1} activos"],["^(\\d+) in history$","{1} en el historial"],["^(\\d+) shown$","{1} mostrados"],["^(\\d+)–(\\d+) of (\\d+)$","{1}–{2} de {3}"],["^(\\d+) active$","{1} activos"],["^Next retry after (.+)$","Próximo reintento después de {1}"],["^Pickup (.+)$","Recogida {1}"],["^plate (.+)$","placa {1}"],["^after (.+)$","después de {1}"],["^(.+) \\(test\\)$","{1} (prueba)"]]}
+{"text":{"Overview":"Resumen","Rides":"Viajes","Safety":"Seguridad","Dispatch":"Despacho","Driver checks":"Revisión de conductores","Cars":"Autos","Riders and drivers":"Pasajeros y conductores","Money":"Dinero","Team and roles":"Equipo y roles","Audit log":"Registro de auditoría","Sections":"Secciones","Language":"Idioma","Demo team member":"Miembro del equipo de prueba","Sign out":"Cerrar sesión","No team role":"Sin rol en el equipo","Operations lead":"Responsable de operaciones","Co-op admin":"Administración de la cooperativa","Support agent":"Agente de soporte","Safety reviewer":"Revisión de seguridad","Membership":"Membresía","Dispatch and operations":"Despacho y operaciones","Treasurer":"Tesorería","Auditor":"Auditoría","New staff account (not on the team)":"Cuenta nueva (aún no está en el equipo)","Loading…":"Cargando…","Close":"Cerrar","Previous":"Anterior","Next":"Siguiente","Search":"Buscar","Clear":"Borrar","Any":"Cualquiera","Show":"Mostrar","Unknown":"Desconocido","Please sign in again.":"Vuelve a iniciar sesión.","Dashboard":"Panel","Time window":"Periodo","Today":"Hoy","Last 24 hours":"Últimas 24 horas","Last 7 days":"Últimos 7 días","Rides by pickup time, Houston time":"Viajes por hora de recogida, hora de Houston","Ride history couldn't be read: totals marked Unknown are not zero.":"No se pudo leer el historial de viajes: los totales marcados como Desconocido no son cero.","Waiting for a driver":"Esperando conductor","Finding a new driver":"Buscando otro conductor","Late to start":"Inicio atrasado","Driver booked":"Conductor asignado","On the way":"En camino","Completed":"Completado","Cancelled or no driver":"Cancelado o sin conductor","Completion rate":"Tasa de finalización","Drivers right now":"Conductores ahora","Available and eligible":"Disponibles y habilitados","Said they're available":"Dijeron que están disponibles","On a trip":"En un viaje","Held: can't drive":"Retenidos: no pueden conducir","Availability ran out":"Su disponibilidad venció","Offline":"Desconectado","Open safety reports":"Reportes de seguridad abiertos","Booked or on the way":"Asignado o en camino","Drivers online":"Conductores conectados","Why held":"Por qué está retenido","No driver profile":"Sin perfil de conductor","Checks not approved":"Revisión no aprobada","Needs attention":"Requiere atención","Nothing needs attention right now.":"Nada requiere atención ahora.","What":"Qué","Ride":"Viaje","Status":"Estado","Since":"Desde","Safety report":"Reporte de seguridad","Driver cancelled":"El conductor canceló","No driver yet":"Aún sin conductor","Not paid in the app":"No pagado en la app","Cancelled":"Cancelado","No driver":"Sin conductor","Late":"Atrasado","Recovery":"Recuperación","Unassigned":"Sin asignar","No candidates":"Sin candidatos","Safety review":"Revisión de seguridad","RB- reference, ride ID, rider or driver":"Referencia RB-, ID del viaje, pasajero o conductor","Search rides by reference, ride ID, rider or driver":"Buscar viajes por referencia, ID del viaje, pasajero o conductor","Needs attention:":"Requiere atención:","Class":"Clase","Airport":"Aeropuerto","Pickup from":"Recogida desde","Pickup to":"Recogida hasta","Standard":"Estándar","Comfort":"Confort","Premium":"Premium","Total unknown":"Total desconocido","history unavailable":"historial no disponible","Download this page (CSV)":"Descargar esta página (CSV)","Ride history couldn't be read. Live rides are shown; the total is unknown, not zero.":"No se pudo leer el historial de viajes. Se muestran los viajes activos; el total es desconocido, no cero.","Ref":"Ref.","Route":"Ruta","Pickup":"Recogida","Rider · driver":"Pasajero · conductor","Payment":"Pago","History":"Historial","no driver yet":"aún sin conductor","No rides match these filters.":"Ningún viaje coincide con estos filtros.","In app":"En la app","Direct":"Directo","Rider:":"Pasajero:","Driver:":"Conductor:","none yet":"ninguno aún","offer":"oferta","offers":"ofertas","Car for this trip:":"Auto de este viaje:","Timeline":"Historial del viaje","No events yet.":"Aún no hay eventos.","Safety reports":"Reportes de seguridad","Ask more drivers again":"Volver a pedir más conductores","Asked more drivers":"Se pidió a más conductores","Retry limit reached; support review required":"Se alcanzó el límite de reintentos; se requiere revisión de soporte","Replacement search already active":"La búsqueda de reemplazo ya está activa","An assigned or active trip stays with its driver. If they can't make it, their release starts recovery.":"Un viaje asignado o en curso se queda con su conductor. Si no puede, al liberarlo comienza la recuperación.","Ride changed; refresh and retry":"El viaje cambió; actualiza e inténtalo de nuevo","Driver's fare":"Tarifa del conductor","Rider total":"Total del pasajero","Driver gets":"El conductor recibe","Driver owes the co-op":"El conductor le debe a la cooperativa","Paid":"Pagado","In the app":"En la app","Directly to the driver":"Directamente al conductor","Riders":"Pasajeros","Drivers":"Conductores","ID or username":"ID o usuario","Search by ID or username":"Buscar por ID o usuario","State":"Estado","No trips yet":"Aún sin viajes","Has ridden":"Ya viajó","Ride in progress":"Viaje en curso","Account deleted":"Cuenta eliminada","Available":"Disponible","Held":"Retenido","Waiting for review":"Esperando revisión","Paused":"En pausa","Checking":"En revisión","Not started":"Sin empezar","Not approved":"No aprobado","Approved":"Aprobado","Rider":"Pasajero","Driver":"Conductor","Now":"Ahora","Checks":"Revisión","Trips":"Viajes","Last pickup":"Última recogida","No riders match.":"Ningún pasajero coincide.","No drivers match.":"Ningún conductor coincide.","Ride history couldn't be read: trip counts may be low.":"No se pudo leer el historial de viajes: los conteos pueden ser menores.","Cases":"Casos","Being worked":"En proceso","Waiting on reporter":"Esperando al reportante","Escalated":"Escalado","Closed":"Cerrado","Safety reports, SOS alerts and help requests. SOS here is not an emergency service: riders and drivers are told to call 911. Messages to riders and drivers are simulated in this test version.":"Reportes de seguridad, alertas SOS y solicitudes de ayuda. El SOS aquí no es un servicio de emergencias: se pide a pasajeros y conductores que llamen al 911. Los mensajes a pasajeros y conductores son simulados en esta versión de prueba.","Reference":"Referencia","Type":"Tipo","Category":"Categoría","Priority":"Prioridad","Owner":"Responsable","Overdue only":"Solo vencidos","Find":"Buscar","Mine":"Míos","Nobody":"Nadie","Case":"Caso","Due":"Vence","Overdue":"Vencido","No cases here.":"No hay casos aquí.","SOS alert":"Alerta SOS","Help request":"Solicitud de ayuda","Identity mismatch":"Identidad no coincide","Lost or found item":"Objeto perdido o encontrado","Booking":"Reserva","Service":"Servicio","Claim":"Tomar","Release":"Liberar","Release because":"Liberar porque","Hand off":"Transferir","Hand off to":"Transferir a","Because":"Porque","Escalate":"Escalar","Escalate to":"Escalar a","Message the reporter":"Mensaje al reportante","Wait for a reply":"Esperar respuesta","Send":"Enviar","Change":"Cambiar","Start review":"Iniciar revisión","Close case":"Cerrar caso","Close after checking in":"Cerrar tras confirmar","Close with":"Cerrar con","Start with":"Iniciar con","Messages":"Mensajes","No messages yet.":"Aún no hay mensajes.","Staff notes":"Notas del equipo","Add note":"Agregar nota","No history yet.":"Aún no hay historial.","Open the ride":"Abrir el viaje","Reporter":"Reportante","You can read this case. Your team role can't work on it.":"Puedes leer este caso. Tu rol en el equipo no puede trabajarlo.","Escalated to safety. Only that team decides it now. Nothing is decided automatically.":"Escalado a seguridad. Solo ese equipo lo decide ahora. Nada se decide automáticamente.","Escalated to finance. Only that team decides it now. Nothing is decided automatically.":"Escalado a finanzas. Solo ese equipo lo decide ahora. Nada se decide automáticamente.","Ask for more details":"Pedir más detalles","We're looking into it":"Lo estamos revisando","Checking about the item":"Consultando sobre el objeto","A specialist team has it":"Lo tiene un equipo especializado","It's yours.":"Es tuyo.","Back in the queue.":"De vuelta en la cola.","Handed off.":"Transferido.","Escalated.":"Escalado.","Sent (simulated).":"Enviado (simulado).","Note added.":"Nota agregada.","Priority changed.":"Prioridad cambiada.","Review started.":"Revisión iniciada.","P1 · 1 hour":"P1 · 1 hora","P2 · 24 hours":"P2 · 24 horas","P3 · 72 hours":"P3 · 72 horas"},"patterns":[["^Ride (RB-[0-9A-F]{8})$","Viaje {1}"],["^Open ride (RB-[0-9A-F]{8})$","Abrir viaje {1}"],["^Updated (.+)$","Actualizado {1}"],["^(\\d+) rides?$","{1} viajes"],["^(\\d+) live$","{1} activos"],["^(\\d+) in history$","{1} en el historial"],["^(\\d+) shown$","{1} mostrados"],["^(\\d+)–(\\d+) of (\\d+)$","{1}–{2} de {3}"],["^(\\d+) active$","{1} activos"],["^Next retry after (.+)$","Próximo reintento después de {1}"],["^Pickup (.+)$","Recogida {1}"],["^plate (.+)$","placa {1}"],["^after (.+)$","después de {1}"],["^(.+) \\(test\\)$","{1} (prueba)"],["^1 case$","1 caso"],["^(\\d+) cases$","{1} casos"],["^Open case (CS-[0-9A-F]{8})$","Abrir caso {1}"],["^Due (.+)$","Vence {1}"],["^With (safety|finance)$","Con {1}"]]}
 </script>
 <script>
 "use strict";
@@ -122,7 +122,8 @@ const view = document.getElementById("view");
 const drawer = document.getElementById("drawer");
 const state = { actor: read("rg.staff") || "staff-support", token: null, me: null, section: "overview", filter: "ALL", q: "",
   rides: { q: "", status: "", vehicle: "", airport: "", flag: "", from: "", to: "", offset: 0 }, window: "today",
-  people: { kind: "rider", q: "", state: "", offset: 0 } };
+  people: { kind: "rider", q: "", state: "", offset: 0 },
+  cases: { state: "UNASSIGNED", kind: "", category: "", priority: "", assignee: "", overdue: "", q: "", offset: 0 } };
 try { state.token = STAGING ? JSON.parse(sessionStorage.getItem("rg.stage.session") || "null")?.token || sessionStorage.getItem("rg.stage.staff.token") : sessionStorage.getItem("rg.staff.token"); } catch (e) { /* private mode */ }
 
 function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
@@ -210,6 +211,7 @@ function act(fn, done) {
 const SECTIONS = [
   ["overview", "Overview", () => true],
   ["rides", "Rides", () => can("rides.read")],
+  ["cases", "Cases", () => can("cases.read") || can("finance.decide")],
   ["safety", "Safety", () => can("cases.read")],
   ["ops", "Dispatch", () => can("ops.read") || can("offers.review") || can("dispatch.run")],
   ["drivers", "Driver checks", () => can("drivers.read")],
@@ -242,7 +244,7 @@ async function render() {
     onclick: () => { state.section = id; closeDrawer(); render(); },
   }, label, id === "overview" && overview && overview.attention.length ? h("span", { class: "count" }, overview.attention.length) : null)));
   renderWho();
-  const builders = { overview: () => renderOverview(overview), rides: renderRides, drivers: renderDrivers, cars: renderCars, safety: renderSafety, ops: renderOps,
+  const builders = { overview: () => renderOverview(overview), rides: renderRides, drivers: renderDrivers, cars: renderCars, safety: renderSafety, cases: renderCases, ops: renderOps,
     people: renderPeople, money: () => renderMoney(overview), team: renderTeam, audit: renderAudit };
   view.replaceChildren(h("div", { class: "empty", "aria-busy": "true" }, "Loading…"));
   try {
@@ -465,6 +467,126 @@ function caseCard(c) {
     h("div", { class: "small muted" }, "Ride " + short(c.ride_id) + " · reported " + when(c.created_at) + " by the " + (c.reporter_role === "driver" ? "driver" : "rider")),
     can("cases.decide") && c.status === "OPEN" ? h("button", { type: "button", class: "btn", onclick: decide("ACKNOWLEDGE", "REVIEW_IN_PROGRESS", "Marked as being reviewed.") }, "Start review") : null,
     can("cases.decide") && c.status === "ACKNOWLEDGED" ? h("button", { type: "button", class: "btn dark", onclick: decide("RESOLVE", "SYNTHETIC_CHECK_COMPLETE", "Report closed.") }, "Close report") : null);
+}
+
+// ---------- #135: one queue for safety reports, SOS alerts and help requests ----------
+const CASE_STATES = [["UNASSIGNED", "Unassigned"], ["ASSIGNED", "Being worked"], ["WAITING", "Waiting on reporter"], ["ESCALATED", "Escalated"], ["RESOLVED", "Closed"]];
+const CASE_CATEGORY = { SOS: "SOS", SAFETY: "Safety", MISMATCH: "Identity mismatch", LOST_ITEM: "Lost or found item", PAYMENT: "Payment", BOOKING: "Booking", SERVICE: "Service" };
+const CASE_KIND = { safety: "Safety report", sos: "SOS alert", support: "Help request" };
+const CASE_TEMPLATES = { NEED_DETAILS: "Ask for more details", CHECKING: "We're looking into it", ITEM_SEARCH: "Checking about the item", WITH_TEAM: "A specialist team has it" };
+const words = s => String(s || "").replace(/_/g, " ").toLowerCase();
+async function renderCases() {
+  const f = state.cases;
+  const set = (k, v) => { state.cases = { ...state.cases, [k]: v, offset: 0 }; render(); };
+  const q = h("input", { type: "search", id: "case-search", value: f.q, maxlength: 12, placeholder: "CS- or RB- reference", "aria-label": "Find a case by case or booking reference" });
+  const form = h("form", { class: "card", role: "search", "data-case-filters": "1", onsubmit: e => { e.preventDefault(); set("q", q.value.trim().toUpperCase()); } },
+    h("div", { class: "filters", style: "align-items:flex-end" },
+      h("label", { class: "small muted stack", style: "gap:4px" }, "Reference", q),
+      pick("case-kind", "Type", f.kind, Object.entries(CASE_KIND), e => set("kind", e.target.value)),
+      pick("case-category", "Category", f.category, Object.entries(CASE_CATEGORY), e => set("category", e.target.value)),
+      pick("case-priority", "Priority", f.priority, [["P1", "P1 · 1 hour"], ["P2", "P2 · 24 hours"], ["P3", "P3 · 72 hours"]], e => set("priority", e.target.value)),
+      pick("case-assignee", "Owner", f.assignee, [["me", "Mine"], ["none", "Nobody"]], e => set("assignee", e.target.value)),
+      h("label", { class: "small muted row", style: "gap:6px" }, h("input", { type: "checkbox", id: "case-overdue", checked: f.overdue ? "" : null,
+        onchange: e => set("overdue", e.target.checked ? "1" : "") }), "Overdue only"),
+      h("button", { type: "submit", class: "btn" }, "Find"),
+      h("button", { type: "button", class: "btn ghost", onclick: () => { state.cases = { state: f.state, kind: "", category: "", priority: "", assignee: "", overdue: "", q: "", offset: 0 }; render(); } }, "Clear")));
+  let page;
+  try { page = await api("/admin/case-queue" + qs({ ...f, limit: 25 })); }
+  catch (e) { return [h("h1", {}, "Cases"), form, h("div", { class: "banner warn", "data-cases-error": "1" }, e.message)]; }
+  const tabs = h("div", { class: "filters", role: "tablist", "aria-label": "Queue", "data-case-tabs": "1" }, CASE_STATES.map(([id, label]) =>
+    h("button", { type: "button", role: "tab", "aria-selected": f.state === id ? "true" : "false", class: "btn" + (f.state === id ? " dark" : " ghost"), "data-case-tab": id,
+      onclick: () => set("state", id) }, label + " ", h("span", { class: "count", "data-case-count": id }, page.counts[id]))));
+  return [
+    h("h1", {}, "Cases"),
+    h("p", { class: "muted small" }, "Safety reports, SOS alerts and help requests. SOS here is not an emergency service: riders and drivers are told to call 911. Messages to riders and drivers are simulated in this test version."),
+    tabs, form,
+    h("div", { class: "row", style: "margin:10px 0" },
+      h("span", { class: "small muted", "data-cases-total": page.total }, page.total + (page.total === 1 ? " case" : " cases") +
+        (page.overdue ? " · " + page.overdue + " overdue" : "") + " · Updated " + when(page.as_of)),
+      pager(page, off => { state.cases.offset = off; render(); })),
+    page.items.length ? h("table", { "data-cases": page.items.length },
+      h("tr", {}, h("th", {}, "Case"), h("th", {}, "Category"), h("th", {}, "Priority"), h("th", {}, "Due"), h("th", {}, "Owner"), h("th", {}, "Status")),
+      page.items.map(c => h("tr", { class: "click", tabindex: "0", "data-case-row": c.case_ref, "aria-label": "Open case " + c.case_ref,
+        onclick: () => openCase(c.kind, c.id), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCase(c.kind, c.id); } } },
+        h("td", { style: "white-space:nowrap" }, h("b", {}, c.case_ref), h("div", { class: "small muted" }, CASE_KIND[c.kind] + (c.booking_ref ? " · " + c.booking_ref : ""))),
+        h("td", {}, CASE_CATEGORY[c.category], h("div", { class: "small muted" }, words(c.source_category))),
+        h("td", {}, chip(c.priority, c.priority === "P1" ? "warn" : "")),
+        h("td", {}, c.state === "RESOLVED" ? h("span", { class: "muted small" }, "—") : h("span", {}, when(c.due_at), c.overdue ? h("div", {}, chip("Overdue", "warn")) : null)),
+        h("td", {}, c.assignee ? name(c.assignee) : h("span", { class: "muted" }, "Nobody")),
+        h("td", {}, chip(CASE_STATES.find(s => s[0] === c.state)[1], c.state === "RESOLVED" ? "ok" : ""),
+          c.escalation ? h("div", { class: "small muted", style: "margin-top:4px" }, "With " + c.escalation.toLowerCase()) : null))))
+      : h("div", { class: "empty", "data-cases-empty": "1" }, "No cases here."),
+  ];
+}
+async function openCase(kind, id) {
+  closeDrawer.back = drawer.hidden ? document.activeElement : closeDrawer.back;
+  const d = await api("/admin/case-queue/" + kind + "/" + id).catch(e => { toast(e.message); return null; });
+  if (!d) return;
+  const again = async () => { await openCase(kind, id); render(); };
+  const run = (action, body, done) => async () => {
+    try { await api("/admin/case-queue/" + kind + "/" + id + "/" + action, { request_id: key(), expected_version: d.version, ...body }); toast(done); }
+    catch (e) { toast(e.message); }
+    again();
+  };
+  const choose = (id2, label, opts) => h("label", { class: "small muted stack", style: "gap:4px" }, label,
+    h("select", { class: "in", id: id2 }, opts.map(([v, t]) => h("option", { value: v }, t))));
+  const val = id2 => document.getElementById(id2).value;
+  const parts = [];
+  for (const a of d.allowed_actions) {
+    if (a.action === "claim") parts.push(h("button", { type: "button", class: "btn", "data-case-claim": "1", onclick: run("claim", {}, "It's yours.") }, "Claim"));
+    if (a.action === "release") parts.push(h("div", { class: "row", style: "gap:8px;align-items:flex-end" }, choose("case-release-reason", "Release because", a.reasons.map(r => [r, words(r)])),
+      h("button", { type: "button", class: "btn ghost", onclick: () => run("release", { reason: val("case-release-reason") }, "Back in the queue.")() }, "Release")));
+    if (a.action === "handoff" && a.to.length) parts.push(h("div", { class: "row", style: "gap:8px;align-items:flex-end" },
+      choose("case-handoff-to", "Hand off to", a.to.map(t => [t, name(t)])), choose("case-handoff-reason", "Because", a.reasons.map(r => [r, words(r)])),
+      h("button", { type: "button", class: "btn ghost", "data-case-handoff": "1", onclick: () => run("handoff", { staff: val("case-handoff-to"), reason: val("case-handoff-reason") }, "Handed off.")() }, "Hand off")));
+    if (a.action === "escalate") {
+      const opts = a.to.flatMap(t => a.reasons[t].map(r => [t + ":" + r, (t === "SAFETY" ? "Safety · " : "Finance · ") + words(r)]));
+      parts.push(h("div", { class: "row", style: "gap:8px;align-items:flex-end" }, choose("case-escalate", "Escalate to", opts),
+        h("button", { type: "button", class: "btn ghost", "data-case-escalate": "1", onclick: () => { const [to, reason] = val("case-escalate").split(":"); run("escalate", { to, reason }, "Escalated.")(); } }, "Escalate")));
+    }
+    if (a.action === "message") parts.push(h("div", { class: "row", style: "gap:8px;align-items:flex-end" },
+      choose("case-template", "Message the reporter", a.templates.map(t => [t, CASE_TEMPLATES[t] || words(t)])),
+      h("label", { class: "small muted row", style: "gap:6px" }, h("input", { type: "checkbox", id: "case-wait" }), "Wait for a reply"),
+      h("button", { type: "button", class: "btn ghost", "data-case-message": "1", onclick: () => run("message", { template: val("case-template"), wait: document.getElementById("case-wait").checked }, "Sent (simulated).")() }, "Send")));
+    if (a.action === "priority") parts.push(h("div", { class: "row", style: "gap:8px;align-items:flex-end" },
+      choose("case-priority-to", "Priority", ["P1", "P2", "P3"].filter(p => p !== d.priority).map(p => [p, p])), choose("case-priority-reason", "Because", a.reasons.map(r => [r, words(r)])),
+      h("button", { type: "button", class: "btn ghost", onclick: () => run("priority", { priority: val("case-priority-to"), reason: val("case-priority-reason") }, "Priority changed.")() }, "Change")));
+    if (a.action === "decide") parts.push(h("div", { class: "row", style: "gap:8px;align-items:flex-end", "data-case-decide": a.decision },
+      a.reasons.length ? choose("case-decide-reason", a.decision === "RESOLVE" ? "Close with" : "Start with", a.reasons.map(r => [r, words(r)])) : null,
+      h("button", { type: "button", class: "btn dark", onclick: async () => {
+        const body = a.decision === "CLOSE" ? { request_id: key() } : { request_id: key(), expected_version: a.expected_version, decision: a.decision, reason: val("case-decide-reason") };
+        try { await api(a.path, body); toast(a.decision === "ACKNOWLEDGE" ? "Review started." : "Closed."); } catch (e) { toast(e.message); }
+        again();
+      } }, { ACKNOWLEDGE: "Start review", RESOLVE: "Close case", CLOSE: "Close after checking in" }[a.decision])));
+  }
+  const note = h("textarea", { id: "case-note", maxlength: 280, rows: 2, class: "in", placeholder: "Staff-only note. Don't add phone numbers or emails; they're removed." });
+  drawer.replaceChildren(
+    h("div", { class: "row" }, h("h2", { style: "margin:0", "data-case-ref": d.case_ref }, CASE_KIND[d.kind] + " " + d.case_ref),
+      h("button", { type: "button", class: "btn ghost", id: "drawer-close", onclick: closeDrawer }, "Close")),
+    h("div", { class: "stack", style: "margin-top:12px", "data-case-detail": d.id },
+      h("div", { class: "row" }, h("b", {}, CASE_CATEGORY[d.category] + " · " + words(d.source_category)), chip(CASE_STATES.find(s => s[0] === d.state)[1], d.state === "RESOLVED" ? "ok" : "")),
+      h("div", { class: "small muted" }, "Opened " + when(d.opened_at) + " by the " + (d.reporter_role === "driver" ? "driver" : "rider") +
+        (d.reporter ? " (" + name(d.reporter) + ")" : "") + (d.booking_ref ? " · ride " + d.booking_ref : "")),
+      h("div", {}, chip(d.priority, d.priority === "P1" ? "warn" : ""), " ", d.state === "RESOLVED" ? "Closed: " + words(d.closure) : "Due " + when(d.due_at),
+        d.overdue ? " " : null, d.overdue ? chip("Overdue", "warn") : null, " · Owner ", h("b", {}, d.assignee ? name(d.assignee) : "nobody")),
+      d.escalation ? h("div", { class: "banner", "data-case-escalation": d.escalation }, "Escalated to " + d.escalation.toLowerCase() + ". Only that team decides it now. Nothing is decided automatically.") : null,
+      d.linked ? h("div", { class: "small muted" }, "Linked " + d.linked.split(":")[0] + " case " + d.linked.split(":")[1].slice(0, 8).toUpperCase()) : null,
+      d.can_work ? null : h("p", { class: "muted small", "data-case-readonly": "1" }, "You can read this case. Your team role can't work on it."),
+      d.can_work && d.ride_id && can("rides.read") ? h("button", { type: "button", class: "btn ghost", style: "align-self:flex-start", onclick: () => openRide(d.ride_id) }, "Open the ride") : null,
+      parts.length ? h("div", { class: "stack card", "data-case-actions": parts.length }, ...parts) : null,
+      h("h2", {}, "Messages"),
+      d.messages.length ? h("ul", { class: "timeline" }, d.messages.map(m => h("li", {}, h("b", {}, m.from === "STAFF" ? "RideGuru" : "Reporter"), h("div", {}, m.text), h("div", { class: "muted small" }, when(m.at)))))
+        : h("p", { class: "muted small" }, "No messages yet."),
+      d.notes !== undefined ? h("div", { class: "stack" }, h("h2", {}, "Staff notes"),
+        ...d.notes.map(n => h("div", { class: "small", "data-case-note": "1" }, h("b", {}, name(n.by)), " · " + when(n.at) + " — " + n.text)),
+        d.can_work && d.state !== "RESOLVED" ? h("div", { class: "stack" }, note, h("button", { type: "button", class: "btn ghost", "data-case-add-note": "1",
+          onclick: () => run("note", { text: note.value }, "Note added.")() }, "Add note")) : null) : null,
+      h("h2", {}, "History"),
+      d.history.length ? h("ul", { class: "timeline", "data-case-history": d.history.length }, d.history.map(e => h("li", {}, h("b", {}, words(e.action.replace(/^case\./, "").replace(/^(safety|support)-cases\.decision$/, "decision").replace(/^sos-alerts\.close$/, "SOS closed"))),
+        h("div", { class: "muted" }, when(e.at) + " · " + name(e.by) + (e.reason ? " · " + words(e.reason) : "") + (e.after && e.action === "case.handoff" ? " → " + name(e.after) : "")))))
+        : h("p", { class: "muted small" }, "No history yet.")));
+  drawer.hidden = false;
+  document.getElementById("drawer-close").focus();
 }
 
 // #90: SOS alerts from riders and drivers. Staff see the ride and status, never the person's contacts.

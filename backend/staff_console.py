@@ -15,7 +15,7 @@ from .app import Problem
 from .community_market import fields, new_id, request_id
 
 READ = frozenset({"rides.read", "people.read", "cases.read", "payments.read", "ops.read", "finance.read", "drivers.read"})
-ALL = READ | {"drivers.verify", "cases.decide", "dispatch.run", "recovery.act", "offers.review", "finance.decide", "staff.manage", "audit.read"}
+ALL = READ | {"drivers.verify", "cases.decide", "support.decide", "dispatch.run", "recovery.act", "offers.review", "finance.decide", "staff.manage", "audit.read"}
 
 # Role -> (title, what the role is for, capabilities).
 STAFF_ROLES = {
@@ -23,9 +23,9 @@ STAFF_ROLES = {
     "ADMIN": ("Co-op admin", "Manages who is on the team and what each person can do. Reads everything.",
               READ | {"staff.manage", "audit.read"}),
     "SUPPORT": ("Support agent", "Looks up rides, riders, drivers and payments to answer questions.",
-                frozenset({"rides.read", "people.read", "cases.read", "payments.read"})),
+                frozenset({"rides.read", "people.read", "cases.read", "payments.read", "support.decide"})),
     "SAFETY": ("Safety reviewer", "Reviews safety reports and closes them.",
-               frozenset({"rides.read", "people.read", "cases.read", "cases.decide"})),
+               frozenset({"rides.read", "people.read", "cases.read", "cases.decide", "support.decide"})),
     "OPERATIONS": ("Dispatch and operations", "Keeps rides moving: dispatch, recovery and offer review.",
                    frozenset({"rides.read", "people.read", "ops.read", "dispatch.run", "recovery.act", "offers.review"})),
     "MEMBERSHIP": ("Membership", "Checks new drivers' documents and decides the cases the automatic checks can't.",
@@ -73,7 +73,8 @@ GATES = (
     ("POST", r"/onboarding/[a-z0-9-]{1,80}/decision", "drivers.verify"),
     ("POST", rf"/safety-restrictions/{UUID}/decision", "cases.decide"),
     ("GET", r"/support-cases", "cases.read"),
-    ("POST", rf"/support-cases/{UUID}/(decision|share|respond)", "cases.decide"),
+    ("POST", rf"/support-cases/{UUID}/decision", "support.decide"),
+    ("POST", rf"/support-cases/{UUID}/(share|respond)", "cases.decide"),
     ("GET", r"/finance-desk|/finance-journal", "finance.read"),
     ("POST", rf"/finance/{UUID}/(payout|refund)", "finance.decide"),
     ("GET", r"/public/.*|/health", None),
@@ -84,6 +85,8 @@ ADMIN_ROUTES = (
     ("GET", "/admin/me", None), ("GET", "/admin/overview", None), ("GET", "/admin/team", None),
     ("GET", "/admin/permissions", None), ("GET", "/admin/staff", None),
     ("GET", "/admin/rides", "rides.read"), ("GET", "/admin/people", "people.read"),
+    ("GET", "/admin/case-queue", "cases.read"), ("GET", "/admin/case-queue/{kind}/{id}", "cases.read"),
+    ("POST", "/admin/case-queue/{kind}/{id}/{action}", "cases.read"),
     ("GET", "/admin/rides/search", "rides.read"), ("GET", "/admin/people/search", "people.read"),
     ("GET", "/admin/dashboard", "rides.read"),
     ("POST", "/admin/staff/{id}", "staff.manage"), ("GET", "/admin/team/candidates", "staff.manage"),
@@ -193,7 +196,12 @@ class StaffConsole:
             query = {k: v[0] for k, v in parse_qs(parts.query).items()}
             return self._admin(uid, method, parts.path, body, query)
         known, cap = gate(method, path)
-        if role != "LEAD" and (not known or (cap and cap not in STAFF_ROLES[role][2])):
+        decided = re.fullmatch(rf"/(safety-cases|support-cases|sos-alerts)/({UUID})/(decision|close)", path)
+        # #135: a case decision is allowed by who can work that case (an escalated case only by its team);
+        # the static gate applies when there is no such case.
+        handled = method == "POST" and decided and self.case_decision_guard(
+            uid, {"safety-cases": "safety", "support-cases": "support", "sos-alerts": "sos"}[decided.group(1)], decided.group(2))
+        if not handled and role != "LEAD" and (not known or (cap and cap not in STAFF_ROLES[role][2])):
             raise Problem(403, "Your team role can't do this. Ask a co-op admin.")
         status, result = route()
         if method == "POST" and status < 400:
@@ -265,6 +273,16 @@ class StaffConsole:
             return 200, self.admin_me(uid)
         if path == "/admin/overview" and method == "GET":
             return 200, self.admin_overview(uid)
+        if path == "/admin/case-queue" and method == "GET":
+            if not ({"cases.read", "finance.decide"} & self.staff_caps(uid)):
+                raise Problem(403, "Your team role can't do this. Ask a co-op admin.")
+            return 200, self.case_queue(uid, query)
+        m = re.fullmatch(rf"/admin/case-queue/(safety|sos|support)/({UUID})", path)
+        if m and method == "GET":
+            return 200, self.case_detail(uid, m.group(1), m.group(2))
+        m = re.fullmatch(rf"/admin/case-queue/(safety|sos|support)/({UUID})/([a-z]+)", path)
+        if m and method == "POST":
+            return 200, self.case_action(uid, m.group(1), m.group(2), m.group(3), body)
         if path == "/admin/rides/search" and method == "GET":
             self._need(uid, "rides.read")
             return 200, self.admin_ride_search(query)

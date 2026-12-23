@@ -1,5 +1,5 @@
 {
-  "_note": "Spanish for the team console (web/admin.html). Embedded by scripts/embed_i18n.py. Covers the shell, Overview, Rides, Riders and drivers, and the ride panel (#134); other sections are still English.",
+  "_note": "Spanish for the team console (web/admin.html). Embedded by scripts/embed_i18n.py. Covers the shell, Overview, Rides, Riders and drivers, the ride panel (#134) and Cases (#135); other sections are still English.",
   "text": {
     "Overview": "Resumen",
     "Rides": "Viajes",
@@ -151,7 +151,74 @@
     "Last pickup": "Última recogida",
     "No riders match.": "Ningún pasajero coincide.",
     "No drivers match.": "Ningún conductor coincide.",
-    "Ride history couldn't be read: trip counts may be low.": "No se pudo leer el historial de viajes: los conteos pueden ser menores."
+    "Ride history couldn't be read: trip counts may be low.": "No se pudo leer el historial de viajes: los conteos pueden ser menores.",
+    "Cases": "Casos",
+    "Being worked": "En proceso",
+    "Waiting on reporter": "Esperando al reportante",
+    "Escalated": "Escalado",
+    "Closed": "Cerrado",
+    "Safety reports, SOS alerts and help requests. SOS here is not an emergency service: riders and drivers are told to call 911. Messages to riders and drivers are simulated in this test version.": "Reportes de seguridad, alertas SOS y solicitudes de ayuda. El SOS aquí no es un servicio de emergencias: se pide a pasajeros y conductores que llamen al 911. Los mensajes a pasajeros y conductores son simulados en esta versión de prueba.",
+    "Reference": "Referencia",
+    "Type": "Tipo",
+    "Category": "Categoría",
+    "Priority": "Prioridad",
+    "Owner": "Responsable",
+    "Overdue only": "Solo vencidos",
+    "Find": "Buscar",
+    "Mine": "Míos",
+    "Nobody": "Nadie",
+    "Case": "Caso",
+    "Due": "Vence",
+    "Overdue": "Vencido",
+    "No cases here.": "No hay casos aquí.",
+    "SOS alert": "Alerta SOS",
+    "Help request": "Solicitud de ayuda",
+    "Identity mismatch": "Identidad no coincide",
+    "Lost or found item": "Objeto perdido o encontrado",
+    "Booking": "Reserva",
+    "Service": "Servicio",
+    "Claim": "Tomar",
+    "Release": "Liberar",
+    "Release because": "Liberar porque",
+    "Hand off": "Transferir",
+    "Hand off to": "Transferir a",
+    "Because": "Porque",
+    "Escalate": "Escalar",
+    "Escalate to": "Escalar a",
+    "Message the reporter": "Mensaje al reportante",
+    "Wait for a reply": "Esperar respuesta",
+    "Send": "Enviar",
+    "Change": "Cambiar",
+    "Start review": "Iniciar revisión",
+    "Close case": "Cerrar caso",
+    "Close after checking in": "Cerrar tras confirmar",
+    "Close with": "Cerrar con",
+    "Start with": "Iniciar con",
+    "Messages": "Mensajes",
+    "No messages yet.": "Aún no hay mensajes.",
+    "Staff notes": "Notas del equipo",
+    "Add note": "Agregar nota",
+    "No history yet.": "Aún no hay historial.",
+    "Open the ride": "Abrir el viaje",
+    "Reporter": "Reportante",
+    "You can read this case. Your team role can't work on it.": "Puedes leer este caso. Tu rol en el equipo no puede trabajarlo.",
+    "Escalated to safety. Only that team decides it now. Nothing is decided automatically.": "Escalado a seguridad. Solo ese equipo lo decide ahora. Nada se decide automáticamente.",
+    "Escalated to finance. Only that team decides it now. Nothing is decided automatically.": "Escalado a finanzas. Solo ese equipo lo decide ahora. Nada se decide automáticamente.",
+    "Ask for more details": "Pedir más detalles",
+    "We're looking into it": "Lo estamos revisando",
+    "Checking about the item": "Consultando sobre el objeto",
+    "A specialist team has it": "Lo tiene un equipo especializado",
+    "It's yours.": "Es tuyo.",
+    "Back in the queue.": "De vuelta en la cola.",
+    "Handed off.": "Transferido.",
+    "Escalated.": "Escalado.",
+    "Sent (simulated).": "Enviado (simulado).",
+    "Note added.": "Nota agregada.",
+    "Priority changed.": "Prioridad cambiada.",
+    "Review started.": "Revisión iniciada.",
+    "P1 · 1 hour": "P1 · 1 hora",
+    "P2 · 24 hours": "P2 · 24 horas",
+    "P3 · 72 hours": "P3 · 72 horas"
   },
   "patterns": [
     [
@@ -209,6 +276,26 @@
     [
       "^(.+) \\(test\\)$",
       "{1} (prueba)"
+    ],
+    [
+      "^1 case$",
+      "1 caso"
+    ],
+    [
+      "^(\\d+) cases$",
+      "{1} casos"
+    ],
+    [
+      "^Open case (CS-[0-9A-F]{8})$",
+      "Abrir caso {1}"
+    ],
+    [
+      "^Due (.+)$",
+      "Vence {1}"
+    ],
+    [
+      "^With (safety|finance)$",
+      "Con {1}"
     ]
   ]
 }

@@ -245,6 +245,8 @@ class FlightContinuity:
                 put(i["driver"], "RIDE_INVITATION", iid, 1, invitation_id=iid)
         for uid, iid, revision in self.return_watch_notifications():
             put(uid, "RETURN_MATCH_AVAILABLE", iid, revision, invitation_id=iid)
+        for uid, subject, revision, details in self.case_notices():      # #135: a reply or closure on your case
+            put(uid, "CASE_UPDATE", subject, revision, **details)
         self._inbox = current
 
     def notices(self, uid):

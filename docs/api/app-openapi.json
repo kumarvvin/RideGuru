@@ -4153,6 +4153,146 @@
         }
       }
     },
+    "/my-cases": {
+      "get": {
+        "operationId": "getMyCases",
+        "summary": "Your safety reports, SOS alerts and help requests: reference, status, next step, messages",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyCase"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/my-cases/{id}/reply": {
+      "post": {
+        "operationId": "postMyCasesByIdReply",
+        "summary": "Answer RideGuru on one of your cases (fixed replies only)",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "safety",
+                      "sos",
+                      "support"
+                    ]
+                  },
+                  "reply": {
+                    "type": "string",
+                    "enum": [
+                      "STILL_NEED_HELP",
+                      "NO_LONGER_NEEDED"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "kind",
+                  "reply"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyCase"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/my-drivers": {
       "get": {
         "operationId": "getMyDrivers",
@@ -9930,6 +10070,158 @@
         }
       }
     },
+    "/support-cases/{id}/reopen": {
+      "post": {
+        "operationId": "postSupportCasesByIdReopen",
+        "summary": "Reopen your help request: once after it is resolved, or once after withdrawing",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "pilot"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/support-cases/{id}/withdraw": {
+      "post": {
+        "operationId": "postSupportCasesByIdWithdraw",
+        "summary": "Withdraw your open help request",
+        "x-roles": [
+          "rider",
+          "driver"
+        ],
+        "x-modes": [
+          "pilot"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/travel-profiles": {
       "get": {
         "operationId": "getTravelProfiles",
@@ -13998,6 +14290,165 @@
           "call_911",
           "trip_link_path",
           "sent"
+        ]
+      },
+      "MyCase": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "safety",
+              "sos",
+              "support"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "case_ref": {
+            "type": "string",
+            "pattern": "^CS-[0-9A-F]{8}$"
+          },
+          "category": {
+            "type": "string"
+          },
+          "ride_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "booking_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "RECEIVED",
+              "IN_REVIEW",
+              "WAITING_ON_YOU",
+              "WITH_SAFETY_TEAM",
+              "WITH_FINANCE_TEAM",
+              "CLOSED"
+            ]
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "RIDEGURU",
+                    "YOU"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "from",
+                "text",
+                "at"
+              ]
+            }
+          },
+          "can_reply": {
+            "type": "boolean"
+          },
+          "reply_options": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "STILL_NEED_HELP",
+                "NO_LONGER_NEEDED"
+              ]
+            }
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "case_actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "WITHDRAW",
+                "REOPEN"
+              ]
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "kind",
+          "id",
+          "case_ref",
+          "category",
+          "ride_id",
+          "booking_ref",
+          "opened_at",
+          "status",
+          "next_step",
+          "closure",
+          "messages",
+          "can_reply",
+          "reply_options",
+          "version",
+          "case_actions"
         ]
       },
       "PickupNote": {
