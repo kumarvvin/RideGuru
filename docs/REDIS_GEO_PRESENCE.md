@@ -26,7 +26,8 @@ No production coordinates, destinations, credentials, paid SDK or services.
   verify current scope, consent/availability, eligibility, occupancy and
   applicable ride restrictions against durable state; recheck within the
   durable booking transaction. Read-side error returns REDIS_UNAVAILABLE,
-  not partial results; cache eviction/restart requires fresh observations.
+  not partial results; absent namespace or detected partial key eviction is also
+  unknown rather than a claim of zero drivers; recovery requires fresh observations.
   No raw GPS trail, coordinates in returned candidate lists, or credentials
   in diagnostics. Cache keys alone never authorize offers or assignment.
 - Remove an assigned driver from discovery when the authoritative state
@@ -65,10 +66,10 @@ Dec 23 development evidence: compiled actual Valkey 8.1.0 from pinned source,
 redis-py 5.2.1 and H3 4.3.1. All 11 tests passed (8 actual server cases and 3
 boundary/policy cases). Real GEO ordering/scope, H3 interior candidate match,
 out-of-order/atomic assignment race, expiry, bounded watermark cleanup,
-unknown authority and cache reset, phase/consent behavior. Synthetic workload
+unknown authority and whole/partial cache eviction, phase/consent behavior. Synthetic workload
 of 1,000 driver writes and 2,000 **sequential** bounded queries: exactly 3,000
-EVAL calls, p95 query 1.704 ms, elapsed 1.42 seconds. Server total
-`used_memory` 3,207,536 bytes includes prior disposable fixture namespaces,
+EVAL calls, p95 query 0.898 ms, elapsed 1.03 seconds. Server total
+`used_memory` 3,234,760 bytes includes prior disposable fixture namespaces,
 not incremental per-driver memory. No post-start discovery calls in the
 policy harness. It is **not** a throughput/production cost guarantee or a
 test of 2,000 concurrent clients, actual GPS streams, map calls or full app.

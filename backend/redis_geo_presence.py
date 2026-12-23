@@ -80,6 +80,11 @@ return 'REMOVED'
 """
 
 _QUERY = _COMMON + """
+-- A missing or partially evicted cache is unknown, not proof of no drivers.
+-- Ordinary expiry/removal keeps the two membership counts equal.
+if redis.call('EXISTS',KEYS[3])==0
+   or redis.call('ZCARD',KEYS[1])~=redis.call('ZCARD',KEYS[2])
+   or redis.call('HLEN',KEYS[3])~=redis.call('ZCARD',KEYS[4]) then return {-1} end
 local rows = redis.call('GEOSEARCH',KEYS[1],'FROMLONLAT',ARGV[1],ARGV[2],
                        'BYRADIUS',ARGV[3],'m','ASC','COUNT',ARGV[4])
 local result={#rows}

@@ -149,8 +149,9 @@ class GeoServiceTests(unittest.TestCase):
         self.assertEqual(self.nearby(limit=1).drivers,("near",))
         self.assertTrue(self.nearby(limit=1).truncated)
         foreign=RedisGeoPresence(self.client,scope="rg_test_"+uuid4().hex)
-        self.assertEqual(foreign.nearby(lat=29.76,lon=-95.37,radius_m=3000,
-            limit=10,authorize=lambda *_:True).drivers,())
+        isolated=foreign.nearby(lat=29.76,lon=-95.37,radius_m=3000,
+            limit=10,authorize=lambda *_:True)
+        self.assertEqual((isolated.drivers,isolated.source),((),"REDIS_UNAVAILABLE"))
 
     def test_h3_and_redis_agree_on_interior_fixture(self):
         try:
@@ -244,8 +245,13 @@ class GeoServiceTests(unittest.TestCase):
         r=self.nearby(authorize=fail)
         self.assertEqual((r.drivers,r.source),((),"REDIS_UNAVAILABLE"))
         # Simulate eviction/cache restart in our private namespace only.
+        self.client.delete(self.geo.keys[0])
+        partially_evicted=self.nearby()
+        self.assertEqual((partially_evicted.drivers,partially_evicted.source),
+                         ((),"REDIS_UNAVAILABLE"))
         self.client.delete(*self.geo.keys)
-        self.assertEqual(self.nearby().drivers,())
+        missing=self.nearby()
+        self.assertEqual((missing.drivers,missing.source),((),"REDIS_UNAVAILABLE"))
         self.authority.clear()
         self.assertEqual(self.geo.update(observation("first",self.geo.scope),
             version=1,authorize=self.auth),"NOT_AUTHORIZED")
