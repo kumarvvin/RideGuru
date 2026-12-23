@@ -10,7 +10,7 @@ import logging
 from threading import Event, Thread
 from backend.community_store import SQLiteMarket
 from backend.app import Problem
-from backend import geocoding
+from backend import geocoding, map_assets
 from backend.community_market import CommunityMarket, DEMO_ACTORS
 
 db_path=os.getenv("AERO_COMMUNITY_DB",str(Path(__file__).parent/".rideguru"/"community.sqlite3"))
@@ -36,6 +36,15 @@ class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         host=self.headers.get("Host","")
         return host in (f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}") and self.headers.get("Origin") in (None, f"http://{host}")
+    def _map_asset(self, ok):
+        # #86: the vendored map renderer and its synthetic streets, same origin only.
+        found = map_assets.asset(self.path) if ok else None
+        if not found: return False
+        code, headers, data = found
+        self.send_response(code)
+        for k, v in headers.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(data)
+        return True
     def do_GET(self):
         page = PAGES.get(self.path) or (TRIP_PAGE if re.fullmatch(r"/t/[A-Za-z0-9_-]{22,64}", self.path) else None)
         if page and self.allowed():
@@ -44,10 +53,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type",content_type)
             self.send_header("Cache-Control","no-store")
-            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy",map_assets.page_csp())
             self.end_headers()
             self.wfile.write(data)
             return
+        if self._map_asset(self.allowed()): return
         self.api()
     def do_POST(self): self.api()
     def api(self):

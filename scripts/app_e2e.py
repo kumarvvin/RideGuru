@@ -68,7 +68,14 @@ class _FakePhoton(BaseHTTPRequestHandler):
     """A local stand-in for the address search, so journeys never depend on the internet."""
 
     def do_GET(self):
-        body = json.dumps(PHOTON_SAMPLE if "q=" in self.path else {"features": PHOTON_SAMPLE["features"][:1]}).encode()
+        if self.path.startswith("/route/v1/driving/"):
+            # #86: a stand-in road route planner (OSRM's answer shape): an L-shaped route along the synthetic grid.
+            (lo1, la1), (lo2, la2) = [tuple(map(float, p.split(","))) for p in self.path.split("/")[4].split("?")[0].split(";")]
+            line = [[lo1, la1], [lo1, (la1 + la2) / 2], [lo2, (la1 + la2) / 2], [lo2, la2]]
+            meters = (abs(la2 - la1) + abs(lo2 - lo1)) * 111000
+            body = json.dumps({"code": "Ok", "routes": [{"distance": meters, "duration": meters / 15, "geometry": {"type": "LineString", "coordinates": line}}]}).encode()
+        else:
+            body = json.dumps(PHOTON_SAMPLE if "q=" in self.path else {"features": PHOTON_SAMPLE["features"][:1]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -91,12 +98,15 @@ def fake_photon_url():
 
 
 @contextmanager
-def server(pilot):
-    """Start community_local.py (demo) or pilot_local.py (signed in) on a temp database."""
+def server(pilot, roads=False):
+    """Start community_local.py (demo) or pilot_local.py (signed in) on a temp database.
+    roads=True: use the local stand-in road route planner (OSRM answer shape)."""
     folder = tempfile.TemporaryDirectory()
     db = str(Path(folder.name) / "e2e.sqlite3")
     port = free_port()
     env = {**os.environ, "AERO_COMMUNITY_TICK_SECONDS": "5", "RIDEGURU_GEOCODERS": "photon", "RIDEGURU_PHOTON_URL": fake_photon_url()}
+    if roads:
+        env["RIDEGURU_OSRM_URL"] = fake_photon_url()
     if pilot:
         from backend.community_store import SQLiteMarket
         SQLiteMarket(db, mode="pilot").bootstrap_reviewer(*REVIEWER)
@@ -156,6 +166,9 @@ class Screen:
         if not where_to:
             # Older journeys book with the test-place form; "Where to?" has its own journey.
             context.add_init_script("try { localStorage.setItem('rg.book', 'places') } catch (e) {}")
+        if os.environ.get("RIDEGURU_E2E_MAP") in ("local", "off"):
+            # #86: run any journey with the chosen trip map (the default is the plain drawing).
+            context.add_init_script("try { localStorage.setItem('rg.map', %r) } catch (e) {}" % os.environ["RIDEGURU_E2E_MAP"])
         self.page = context.new_page()
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("dialog", lambda d: d.accept())
@@ -917,7 +930,7 @@ def live_tracking(browser, log):
         eta = web_rider.page.locator("[data-eta]")
         check(eta.count() == 1 and re.search(r"About \d+ min to your pickup", eta.inner_text()), "web rider sees an estimate: " + web_rider.text()[:300])
         check(web_rider.page.locator("[data-car]").count() == 1, "web rider sees the car on the map")
-        check(not (web_driver.errors + phone_rider.errors + phone_driver.errors + web_rider.errors), "page errors")
+        check(not (web_driver.errors + phone_rider.errors + phone_driver.errors + web_rider.errors), "page errors: " + str((web_driver.errors + phone_rider.errors + phone_driver.errors + web_rider.errors)[:3]))
         log("phone driver shared live location; web rider saw the car and estimate")
 
 
@@ -2595,6 +2608,166 @@ def mobile_tips(browser, log):
         log("phone: rider tipped, changed it to $7; the driver saw it")
 
 
+def street_map(browser, log):
+    """#86: the street map on this device (MapLibre, same origin, synthetic streets). The rider drags the pickup pin,
+    moves it with the keyboard and the buttons; each move re-quotes. No request leaves this server."""
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "street-map", where_to=True)
+        outside = []
+        web.page.on("request", lambda r: outside.append(r.url) if not r.url.startswith(base) and not r.url.startswith(("data:", "blob:")) else None)
+        web.page.route("**/geo/api/?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        web.page.route("**/geo/reverse?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
+        console = []
+        web.page.on("console", lambda m: console.append(m.text) if m.type == "error" else None)
+        web.page.evaluate("localStorage.setItem('rg.map', 'local')")
+        web.page.reload()
+        web.page.wait_for_selector("h1")
+        web.page.click("[data-where-open]")
+        time.sleep(0.4)
+        web.page.fill("#where-pickup", "Katy Mi")
+        time.sleep(1.2)
+        web.page.click('[data-suggest^="Katy Mills"]')
+        time.sleep(0.6)
+        web.page.fill("#where-dropoff", "bush")
+        time.sleep(0.6)
+        web.page.click('[data-suggest^="Bush Intercontinental"]')
+        try:
+            web.page.wait_for_selector("[data-street-map][data-ml-ready]", timeout=15000)
+        except Exception:
+            raise JourneyFailed("the street map draws: " + str(web.page.locator("[data-street-map]").count()) + " " + str(console[:3]) + " " + web.text()[:200])
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        first = web.page.locator("[data-book-now-price]").first.get_attribute("data-book-now-price")
+        check(web.page.locator("svg.sketch").count() == 0 and web.page.locator(".maplibregl-canvas").count() == 1, "MapLibre draws the map, not the plain drawing")
+        note = web.page.locator("[data-route-note]").first.get_attribute("data-route-note")
+        check(note in ("ROAD", "ESTIMATE"), "the route says whether it follows roads: " + str(note))
+        check("Synthetic test streets" in web.text(), "the attribution says the streets are synthetic")
+        if os.environ.get("RIDEGURU_E2E_SHOTS"):
+            web.page.screenshot(path=str(Path(os.environ["RIDEGURU_E2E_SHOTS"]) / "street-map.png"))
+
+        # Drag the pin about 60 px north-east: a new point, a pin label, a new quote.
+        pin = web.page.locator("[data-pickup-pin]")
+        box = pin.bounding_box()
+        web.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        web.page.mouse.down()
+        web.page.mouse.move(box["x"] + 60, box["y"] - 40, steps=8)
+        web.page.mouse.up()
+        web.page.wait_for_selector("[data-pin-moved]", timeout=5000)
+        check("Pin near" in web.page.locator("[data-pin-moved]").inner_text(), "the moved pickup is labelled as a pin")
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        log(f"drag: price {first} -> {web.page.locator('[data-book-now-price]').first.get_attribute('data-book-now-price')}")
+
+        # Keyboard: focus the pin, arrow keys move it; then the buttons do the same.
+        before = web.page.locator("[data-pin-moved]").inner_text()
+        web.page.locator("[data-pickup-pin]").focus()
+        for _ in range(3):
+            web.page.keyboard.press("ArrowDown")
+        time.sleep(1.4)
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        web.page.click('[data-pin-move="west"]')
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        web.page.click("[data-pin-undo]")
+        time.sleep(0.8)
+        check(web.page.locator("[data-pin-moved]").count() == 0 and "Katy Mills" in web.text(), "Put the pin back restores the searched pickup: " + before)
+
+        # A pin outside the service area: the server refuses the quote, nothing can be booked, the pin goes back.
+        web.page.evaluate("movePickup(state.where, { lat: 31.2, lon: -97.4 })")
+        web.page.wait_for_selector("[data-quote-error]", timeout=8000)
+        check("outside the Houston service area" in web.text() and web.page.locator("[data-where-book]").count() == 0,
+              "outside the area: refused, no Book button")
+        web.page.click("[data-pin-undo]")
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        web.page.click('[data-pin-move="north"]')
+        web.page.wait_for_selector("[data-pin-moved]", timeout=5000)
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        web.page.click('[data-where-book]')
+        time.sleep(1.5)
+        check("Booked at a fixed price" in web.toast(), "booking with the moved pin: " + web.toast())
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["pickup_point"]["label"].startswith("Pin near"), "the ride keeps the pin's point and label: " + str(ride["pickup_point"]))
+        check(not outside, "no request left this server: " + str(outside[:5]))
+        check(not web.errors, web.errors)
+        log("MapLibre drew synthetic streets; pin moved by drag, keys and buttons with a re-quote each time; booked; no outside requests")
+
+    def open_trip(screen):
+        screen.page.route("**/geo/api/?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        screen.page.evaluate("localStorage.setItem('rg.map', 'local')")
+        screen.page.reload()
+        screen.page.wait_for_selector("h1")
+        screen.page.click("[data-where-open]")
+        time.sleep(0.4)
+        screen.page.fill("#where-pickup", "Katy Mi")
+        time.sleep(1.2)
+        screen.page.click('[data-suggest^="Katy Mills"]')
+        time.sleep(0.6)
+        screen.page.fill("#where-dropoff", "bush")
+        time.sleep(0.6)
+        screen.page.click('[data-suggest^="Bush Intercontinental"]')
+        screen.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+
+    # With a road route planner: the route is the road line, and says so.
+    with server(pilot=False, roads=True) as base:
+        web = Screen(browser, base, "street-map-roads", where_to=True)
+        open_trip(web)
+        web.page.wait_for_selector("[data-street-map][data-ml-ready]", timeout=15000)
+        check(web.page.locator("[data-route-note]").first.get_attribute("data-route-note") == "ROAD", "a road route is labelled Road route")
+        check(not web.errors, web.errors)
+        if os.environ.get("RIDEGURU_E2E_SHOTS"):
+            web.page.screenshot(path=str(Path(os.environ["RIDEGURU_E2E_SHOTS"]) / "street-map-road.png"))
+        log("with a route planner, the map draws the road line, labelled Road route")
+
+    # No WebGL, or the map files can't load: the plain drawing, and booking still works.
+    with server(pilot=False) as base:
+        web = Screen(browser, base, "street-map-no-webgl", where_to=True)
+        web.page.add_init_script("""HTMLCanvasElement.prototype.getContext = (orig => function (kind, ...rest) {
+            return /webgl/.test(kind) ? null : orig.call(this, kind, ...rest); })(HTMLCanvasElement.prototype.getContext);""")
+        open_trip(web)
+        check(web.page.locator("svg.sketch").count() == 1 and web.page.locator("[data-street-map]").count() == 0, "without WebGL: the plain drawing")
+        check(web.page.locator("[data-pin-move]").count() == 4, "without WebGL the pin can still be moved with the buttons")
+        web.page.click('[data-pin-move="east"]')
+        web.page.wait_for_selector("[data-pin-moved]", timeout=5000)
+        web.page.wait_for_selector("[data-book-now-price]", timeout=8000)
+        check(not web.errors, web.errors)
+        blocked = Screen(browser, base, "street-map-blocked", where_to=True)
+        blocked.page.route("**/vendor/maplibre-gl/**", lambda r: r.abort())
+        open_trip(blocked)
+        time.sleep(1.0)
+        check(blocked.page.locator("svg.sketch").count() == 1, "the map files blocked: the plain drawing")
+        check(not blocked.errors, blocked.errors)
+        log("no WebGL / blocked map files: plain drawing, pin buttons and booking still work")
+
+    # Phone app (Expo): the same pin buttons; each move re-quotes; the booking keeps the pin.
+    with server(pilot=False) as base, mobile_app(base) as url:
+        phone = Phone(browser, url, "phone-pin", where_to=True)
+        phone.page.route("**/geo/api/?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_SAMPLE)))
+        phone.page.route("**/geo/reverse?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
+        phone.be("Rider A")
+        phone.tab("Book")
+        phone.page.get_by_test_id("where-open").click()
+        time.sleep(0.5)
+        phone.page.get_by_test_id("where-pickup").fill("Katy Mi")
+        time.sleep(1.0)
+        phone.page.get_by_text("Katy Mills", exact=True).first.click()
+        time.sleep(0.6)
+        phone.page.get_by_test_id("where-dropoff").fill("bush")
+        time.sleep(0.8)
+        phone.page.get_by_text("Bush Intercontinental", exact=False).first.click()
+        phone.page.get_by_test_id("where-book").wait_for(timeout=8000)
+        first = phone.page.get_by_test_id("book-now-price").first.inner_text()
+        phone.page.get_by_test_id("pin-north").click()
+        for _ in range(20):
+            if "Pickup set by pin" in phone.text() and phone.page.get_by_test_id("where-book").count():
+                break
+            time.sleep(0.3)
+        check("Pickup set by pin: Pin near" in phone.text(), "phone: the moved pickup is labelled as a pin: " + phone.text()[:300])
+        phone.page.get_by_test_id("where-book").wait_for(timeout=8000)
+        phone.page.get_by_test_id("where-book").click()
+        time.sleep(1.5)
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        check(ride["pickup_point"]["label"].startswith("Pin near"), "phone: the ride keeps the pin: " + str(ride["pickup_point"]))
+        check(not phone.errors, phone.errors)
+        log(f"phone: pin moved north, re-quoted (was {first}), booked with the pin")
+
+
 JOURNEYS = {
     "mobile_tips": mobile_tips,
     "tips": tips,
@@ -2620,6 +2793,7 @@ JOURNEYS = {
     "block_driver": block_driver,
     "tolls": tolls,
     "delete_account": delete_account,
+    "street_map": street_map,
     "admin_team": admin_team,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,

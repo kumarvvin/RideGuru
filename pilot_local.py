@@ -12,7 +12,7 @@ import sqlite3
 from threading import Event, Thread
 
 from backend.app import Problem
-from backend import geocoding
+from backend import geocoding, map_assets
 from backend.community_store import SQLiteMarket
 from backend.local_routing import route_preview
 from backend.return_routing import MatrixCache
@@ -50,10 +50,17 @@ class PilotHandler(BaseHTTPRequestHandler):
             data=data.encode()
             self.send_response(200)
             self.send_header("Content-Type",content_type)
-            self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header("Content-Security-Policy",map_assets.page_csp("; base-uri 'none'; form-action 'self'"))
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.end_headers();self.wfile.write(data);return
+        found = map_assets.asset(self.path) if self._allowed() else None
+        if found:
+            # #86: the vendored map renderer and its synthetic streets, same origin only.
+            code, headers, body = found
+            self.send_response(code)
+            for k, v in headers.items(): self.send_header(k, v)
+            self.end_headers(); self.wfile.write(body); return
         self.api()
     def do_POST(self):self.api()
     def api(self):
