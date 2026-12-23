@@ -10,6 +10,7 @@ import threading
 import unittest
 from uuid import uuid4
 
+from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_pilot_accounts import PostgresPilotAccounts, _SessionReservations
 from backend import pilot_accounts
 from backend.postgres_reservations import (PostgresReservations, ReservationError,
@@ -111,7 +112,7 @@ class PostgresReservationTests(unittest.TestCase):
     def test_migration_repeat_checksum_drift(self):
         self.db.migrate()
         with self.db.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],3)
         with tempfile.TemporaryDirectory() as d:
             for migration in MIGRATIONS.glob("*.sql"):
                 shutil.copy(migration, Path(d)/migration.name)
@@ -137,7 +138,7 @@ class PostgresReservationTests(unittest.TestCase):
         old.migrate()
         self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
         with old.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 2)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 3)
 
     def authenticated(self):
         facade = PostgresPilotAccounts(self.connect, self.schema)
@@ -363,6 +364,166 @@ class PostgresReservationTests(unittest.TestCase):
             before=(page[-1]["created_at"],page[-1]["ride_id"])
             self.assertLessEqual(len(seen),5)
         self.assertEqual(seen,sorted(ids,reverse=True))
+
+
+    def assignment_fixture(self):
+        _, _, members = self.authenticated()
+        api = PostgresPilotLifecycle(self.connect, self.schema)
+        rider = members["rider_one"][1]
+        other = members["rider_two"][1]
+        driver = members["driver_one"][1]
+        driver2 = members["driver_two"][1]
+        ride, offer = self.ride_offer()
+        held = api.reserve(rider, uid(), ride, 1, offer)
+        vehicle, foreign, small, not_ready = (uid() for _ in range(4))
+        with self.db.transaction() as c:
+            c.executemany("""INSERT INTO synthetic_vehicle(id,driver_id,seat_capacity,ready,verified_until)
+                    VALUES (%s,%s,%s,%s,%s)""",
+                [(vehicle,self.driver,4,True,self.end+timedelta(hours=1)),
+                 (foreign,self.driver2,4,True,self.end+timedelta(hours=1)),
+                 (small,self.driver,1,True,self.end+timedelta(hours=1)),
+                 (not_ready,self.driver,4,False,self.end+timedelta(hours=1))])
+        return api, rider, other, driver, driver2, ride, held, vehicle, foreign, small, not_ready
+
+    def test_assignment_auth_snapshot_and_arrival(self):
+        api,rider,other,driver,d2,ride,held,vehicle,foreign,small,bad = self.assignment_fixture()
+        key = uid()
+        before = self.counts()
+        self.assert_error("FORBIDDEN", lambda: api.assign(rider,key,ride,2,vehicle))
+        self.assert_error("NOT_FOUND", lambda: api.assign(d2,key,ride,2,foreign))
+        for v in (foreign, small, bad):
+            self.assert_error("VEHICLE_INELIGIBLE", lambda: api.assign(driver,key,ride,2,v))
+        self.assert_error("STALE_RIDE", lambda: api.arrive(driver,key,ride,2))
+        self.assertEqual(self.counts(), before)
+        result = api.assign(driver,key,ride,2,vehicle)
+        self.assertEqual(result["status"],"ASSIGNED_TEST")
+        self.assertEqual(result["fare_cents"],held["fare_cents"])
+        self.assertEqual(result["reservation_id"],held["reservation_id"])
+        second = PostgresPilotLifecycle(self.connect,self.schema)
+        self.assertEqual(second.assign(driver,key,ride,2,vehicle),result)
+        self.assert_error("IDEMPOTENCY_MISMATCH", lambda: second.assign(driver,key,ride,2,small))
+        self.assert_error("NOT_FOUND", lambda: api.assignment(other,ride))
+        self.assert_error("NOT_FOUND", lambda: api.assignment(d2,ride))
+        self.assertEqual(second.assignment(rider,ride),second.assignment(driver,ride))
+        self.assert_error("STALE_RIDE", lambda: api.release(driver,uid(),ride,3))
+        self.assert_error("STALE_RIDE", lambda: api.cancel(rider,uid(),ride,3))
+        # Changes in live readiness/capacity do not mutate the frozen snapshot.
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET seat_capacity=3,ready=false WHERE id=%s",(vehicle,))
+        self.assertEqual(second.assignment(rider,ride)["vehicle_seats"],4)
+        self.assert_error("VEHICLE_INELIGIBLE", lambda: second.arrive(driver,uid(),ride,3))
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET ready=true WHERE id=%s",(vehicle,))
+        arrived = second.arrive(driver,uid(),ride,3)
+        self.assertEqual(arrived["status"],"ARRIVED_TEST")
+        self.assertEqual(api.assignment(rider,ride)["version"],4)
+        self.assertFalse(hasattr(api,"start"))
+        self.assertFalse(hasattr(api,"complete"))
+        self.assert_error("STALE_RIDE", lambda: api.assign(driver,uid(),ride,4,vehicle))
+        # Direct database mutation is rejected, not merely hidden by the facade.
+        import psycopg
+        for statement in ("UPDATE synthetic_assignment_snapshot SET vehicle_seats=5",
+                          "DELETE FROM synthetic_assignment_snapshot"):
+            with self.assertRaises(psycopg.errors.CheckViolation):
+                with self.db.transaction() as c:
+                    c.execute(statement)
+        closed = second.cancel_assignment(rider,uid(),ride,4)
+        self.assertEqual(closed["status"],"CANCELED")
+        self.assertEqual(self.counts()[:4],(1,0,6,6))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM synthetic_assignment_snapshot").fetchone()[0],1)
+
+    def test_assignment_release_race_and_reoffer(self):
+        api,rider,other,driver,d2,ride,held,vehicle,foreign,small,bad = self.assignment_fixture()
+        second = PostgresPilotLifecycle(self.connect,self.schema)
+        results = self.parallel(lambda: api.assign(driver,uid(),ride,2,vehicle),
+                                lambda: second.release(driver,uid(),ride,2))
+        self.assertEqual(sum(isinstance(x,dict) for x in results),1)
+        selected = next(x for x in results if isinstance(x,dict))
+        if selected["status"] == "ASSIGNED_TEST":
+            self.assertEqual(api.release_assignment(driver,uid(),ride,3)["status"],"REQUESTED")
+            version = 4
+        else:
+            self.assertEqual(selected["status"],"REQUESTED")
+            version = 3
+        self.invite(ride,self.driver2,version)
+        offer = second.offer(d2,uid(),ride,version,8200)["offer_id"]
+        new_hold = second.reserve(rider,uid(),ride,version,offer)
+        self.assertNotEqual(new_hold["reservation_id"],held["reservation_id"])
+        assigned = api.assign(d2,uid(),ride,version+1,foreign)
+        self.assertEqual(assigned["fare_cents"],8200)
+        self.assertEqual(assigned["vehicle_id"],foreign)
+        self.assert_error("NOT_FOUND", lambda: api.assignment(driver,ride))
+        # Release/cancel race serializes on the same ride lock.
+        a,b = self.parallel(lambda: api.release_assignment(d2,uid(),ride,version+2),
+                           lambda: second.cancel_assignment(rider,uid(),ride,version+2))
+        self.assertEqual(sum(isinstance(x,dict) for x in [a,b]),1)
+        self.assertEqual(self.counts()[1],0)
+
+    def test_assignment_rollback_and_expiry(self):
+        api,rider,other,driver,d2,ride,held,vehicle,foreign,small,bad = self.assignment_fixture()
+        before = self.counts()
+        key = uid()
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET verified_until=clock_timestamp()-interval '1 minute' WHERE id=%s",(vehicle,))
+        self.assert_error("VEHICLE_INELIGIBLE", lambda: api.assign(driver,key,ride,2,vehicle))
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET verified_until=%s WHERE id=%s",(self.end+timedelta(hours=1),vehicle))
+            c.execute("""CREATE FUNCTION deny_assignment_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN RAISE EXCEPTION 'test rollback'; END; $$""")
+            c.execute("""CREATE TRIGGER deny_outbox BEFORE INSERT ON outbox FOR EACH ROW
+                         EXECUTE FUNCTION deny_assignment_outbox()""")
+        import psycopg
+        with self.assertRaises(psycopg.errors.RaiseException):
+            api.assign(driver,key,ride,2,vehicle)
+        self.assertEqual(self.counts(),before)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM synthetic_assignment_snapshot").fetchone()[0],0)
+            c.execute("DROP TRIGGER deny_outbox ON outbox")
+        result = api.assign(driver,key,ride,2,vehicle)
+        self.assertEqual(result["status"],"ASSIGNED_TEST")
+        api.logout(driver)
+        self.assert_error("UNAUTHENTICATED",lambda: api.assign(driver,key,ride,2,vehicle))
+
+    def test_upgrade_002_preserves_held_reservation(self):
+        schema = "rg_test_"+uuid4().hex
+        old = PostgresReservations(self.connect,schema)
+        def cleanup():
+            with old.transaction(setup=True) as c:
+                c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        self.addCleanup(cleanup)
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("001_reservations.sql","002_synthetic_principals.sql"):
+                shutil.copy(MIGRATIONS/name,Path(folder)/name)
+            old.migrate(Path(folder))
+        with old.transaction() as c:
+            c.execute("INSERT INTO rider(id) VALUES (%s)",(self.rider,))
+            c.execute("""INSERT INTO driver(id,eligible,verified_until,available_from,available_until,seat_capacity)
+                         VALUES (%s,true,%s,%s,%s,4)""",
+                      (self.driver,self.end+timedelta(hours=2),self.start-timedelta(hours=1),self.end+timedelta(hours=2)))
+        ride = old.request(self.rider,uid(),self.start,self.end,2)["ride_id"]
+        with old.transaction() as c:
+            c.execute("INSERT INTO invitation VALUES (%s,1,%s,clock_timestamp()+interval '5 minutes')",(ride,self.driver))
+        offer = old.offer(self.driver,uid(),ride,1,7500)["offer_id"]
+        key = uid()
+        held = old.reserve(self.rider,key,ride,1,offer)
+        old.migrate()
+        self.assertEqual(old.reserve(self.rider,key,ride,1,offer),held)
+        self.assertEqual(old.history(self.rider)[0]["status"],"RESERVED_TEST")
+        self.assertEqual(old.release(self.driver,uid(),ride,2)["status"],"REQUESTED")
+
+    def test_concurrent_assignment_same_hold(self):
+        api,rider,other,driver,d2,ride,held,vehicle,foreign,small,bad = self.assignment_fixture()
+        second = PostgresPilotLifecycle(self.connect,self.schema)
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET ready=true WHERE id=%s",(bad,))
+        left,right = self.parallel(lambda: api.assign(driver,uid(),ride,2,vehicle),
+                                   lambda: second.assign(driver,uid(),ride,2,bad))
+        self.assertEqual(sum(isinstance(x,dict) for x in (left,right)),1)
+        self.assertIn("STALE_RIDE",(left,right))
+        self.assertEqual(self.counts()[:4],(1,1,4,4))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM synthetic_assignment_snapshot").fetchone()[0],1)
 
 
 if __name__=="__main__":
