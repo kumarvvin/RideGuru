@@ -107,6 +107,7 @@ input[type=date].in { color-scheme: dark; }
 <script>
 "use strict";
 const PILOT = document.body.dataset.pilot === "true";
+const STAGING = document.body.dataset.staging === "true";
 const TEAM = [
   ["reviewer", "Operations lead"], ["staff-admin", "Co-op admin"], ["staff-support", "Support agent"],
   ["staff-safety", "Safety reviewer"], ["staff-membership", "Membership"], ["staff-ops", "Dispatch and operations"], ["staff-treasurer", "Treasurer"],
@@ -122,7 +123,7 @@ const drawer = document.getElementById("drawer");
 const state = { actor: read("rg.staff") || "staff-support", token: null, me: null, section: "overview", filter: "ALL", q: "",
   rides: { q: "", status: "", vehicle: "", airport: "", flag: "", from: "", to: "", offset: 0 }, window: "today",
   people: { kind: "rider", q: "", state: "", offset: 0 } };
-try { state.token = sessionStorage.getItem("rg.staff.token"); } catch (e) { /* private mode */ }
+try { state.token = STAGING ? JSON.parse(sessionStorage.getItem("rg.stage.session") || "null")?.token || sessionStorage.getItem("rg.stage.staff.token") : sessionStorage.getItem("rg.staff.token"); } catch (e) { /* private mode */ }
 
 function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function write(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
@@ -865,7 +866,7 @@ function renderSignIn() {
       const s = await api("/auth/login", { username: user.value, password: pass.value });
       if (s.account.role !== "reviewer") throw new Error("This console is for the co-op team. Use the app at /app.");
       state.token = s.token;
-      try { sessionStorage.setItem("rg.staff.token", s.token); } catch (err) { /* private mode */ }
+      try { sessionStorage.setItem(STAGING ? "rg.stage.staff.token" : "rg.staff.token", s.token); } catch (err) { /* private mode */ }
       render();
     } catch (err) { toast(err.message); }
   };
@@ -877,7 +878,7 @@ function renderSignIn() {
 function signOut() {
   if (state.token) api("/auth/logout", {}).catch(() => {});
   state.token = null;
-  try { sessionStorage.removeItem("rg.staff.token"); } catch (e) { /* ignore */ }
+  try { sessionStorage.removeItem(STAGING ? "rg.stage.staff.token" : "rg.staff.token"); if (STAGING) sessionStorage.removeItem("rg.stage.session"); } catch (e) { /* ignore */ }
   render();
 }
 

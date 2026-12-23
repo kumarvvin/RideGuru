@@ -723,11 +723,13 @@ function toast(message, isError) {
 // pilot_local.py serves this page with data-pilot="true": real test accounts.
 // community_local.py serves it without: switchable demo identities.
 const PILOT = document.body.dataset.pilot === "true";
+const STAGING = document.body.dataset.staging === "true";
+const STAGING_PLACES = STAGING ? JSON.parse(document.getElementById("staging-places").textContent) : [];
 
 // The sign-in token lives only for this browser tab (sessionStorage).
 function loadSession() {
   try {
-    return JSON.parse(sessionStorage.getItem("rg.session") || "null");
+    return JSON.parse(sessionStorage.getItem(STAGING ? "rg.stage.session" : "rg.session") || "null");
   } catch (e) {
     return null;
   }
@@ -735,8 +737,8 @@ function loadSession() {
 
 function saveSession(session) {
   try {
-    if (session) sessionStorage.setItem("rg.session", JSON.stringify(session));
-    else sessionStorage.removeItem("rg.session");
+    if (session) sessionStorage.setItem(STAGING ? "rg.stage.session" : "rg.session", JSON.stringify(session));
+    else sessionStorage.removeItem(STAGING ? "rg.stage.session" : "rg.session");
   } catch (e) {
     // Private browsing can block storage; the session then lasts until reload.
   }
@@ -921,7 +923,7 @@ function sketchSvg(from, to, marks = {}) {
   }
   const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
   const xy = p => { const m = mercator(p, z); return [m[0] - cx + W / 2, m[1] - cy + H / 2]; };
-  const tiles = tilesOn();
+  const tiles = !STAGING && tilesOn();
   if (tiles) {
     const n = 2 ** z;
     for (let tx = Math.floor((cx - W / 2) / 256); tx <= Math.floor((cx + W / 2) / 256); tx++) {
@@ -1045,7 +1047,7 @@ function markerEl(kind, title) {
 }
 // opts.onPin(point): the pickup pin can be dragged, or moved with the arrow keys when focused.
 function sketch(from, to, marks = {}, opts = {}) {
-  if (localMapOn() && webglOk() && !ML.failed) {
+  if ((STAGING || localMapOn()) && webglOk() && !ML.failed) {
     loadMapLibre();
     if (ML.lib) {
       try { return streetMap(from, to, marks, opts); } catch (e) { ML.failed = true; }
@@ -1608,7 +1610,7 @@ function placeSelect(id, area, current, set) {
 // which asks the map providers, finds house numbers, caches and keeps any keys off
 // this page. We still wait for a pause in typing. Airports and recent places come
 // first and work offline. Prices come from POST /quotes (public rate card).
-const AIRPORT_POINTS = [
+const AIRPORT_POINTS = STAGING ? STAGING_PLACES.filter(p => p.id === "v1-iah-0" || p.id === "v1-hou-0").map(p => ({ ...p, label: p.label + " (" + p.area + ")" })) : [
   { lat: 29.9844, lon: -95.3414, label: "Bush Intercontinental Airport (IAH)", area: "IAH" },
   { lat: 29.6454, lon: -95.2789, label: "Hobby Airport (HOU)", area: "HOU" },
 ];
@@ -1647,7 +1649,7 @@ async function geoFetch(path, signal) {
 function localMatches(q) {
   const text = q.trim().toLowerCase();
   const recent = (state.recentPoints || []);
-  const pool = [...Object.values(savedPlaces()), ...otherPlaces(), ...AIRPORT_POINTS, ...recent];
+  const pool = STAGING ? STAGING_PLACES.map(p => ({ ...p, label: p.label + " · " + p.area })) : [...Object.values(savedPlaces()), ...otherPlaces(), ...AIRPORT_POINTS, ...recent];
   const seen = new Set();
   return pool.filter(p => {
     const key = p.label.toLowerCase();
@@ -1866,6 +1868,7 @@ function availWords(o) {
 }
 function renderWhereTo() {
   const w = whereForm();
+  if (STAGING) w.mode = "OFFERS";
   if (w.saving && w.dropoff) {
     // The search finished while saving Home or Work: keep the place, back to the start.
     const kind = w.saving, point = w.dropoff;
@@ -2060,7 +2063,7 @@ function renderWhereTo() {
   }
   sheet.append(extrasRules());
   // #133: book for another adult who has their own rider account. Nothing is requested until they accept.
-  if (role() === "rider") {
+  if (!STAGING && role() === "rider") {
     sheet.append(seg("Who's riding?", [["ME", "Me"], ["OTHER", "Someone else"]], w.forWhom || "ME", v => { w.forWhom = v; }));
     if (w.forWhom === "OTHER") sheet.append(h("div", { class: "stack", style: "gap:4px" },
       h("div", { class: "field" }, h("label", { for: "book-traveler" }, "Their RideGuru username"),
@@ -2068,12 +2071,12 @@ function renderWhereTo() {
           oninput: e => { w.traveler = e.target.value; } })),
       h("p", { class: "muted small" }, "They see this price and accept or decline. Nothing is booked or charged until they accept. They pay, hold the PIN and choose what you see.")));
   }
-  sheet.append(h("div", { class: "field" }, h("label", { for: "book-note" }, "Note for the driver (optional)"),
+  if (!STAGING) sheet.append(h("div", { class: "field" }, h("label", { for: "book-note" }, "Note for the driver (optional)"),
     h("input", { id: "book-note", maxlength: 200, value: w.note, placeholder: tr("Gate code, which door, where to wait"), oninput: e => { w.note = e.target.value; } })));
   const label = w.mode === "BOOK_NOW" ? "Book now · " + money(pick.book_now_total_cents) : "Get offers";
   parts.push(h("div", { class: "cta-bar" },
     q ? h("span", { class: "cta-trip", "data-cta-trip": "1" }, ico("route"), "About " + miles(q.distance_miles10) + " · " + driveMin(q) + " drive") : null,
-    profileChip(w),
+    STAGING ? null : profileChip(w),
     btn(label, "btn big", async () => {
       const when = pickupAt();
       if (!(when > new Date())) throw new Error("Choose a pickup time in the future.");
@@ -4039,6 +4042,7 @@ function navUrl(app, dest) {
 }
 
 function mapsLinks(r) {
+  if (STAGING) return null;
   const goingToPickup = r.status !== "IN_PROGRESS";
   const place = area => isAirport(area) ? area + " airport Houston" : area + ", TX";
   const point = goingToPickup ? r.pickup_point : r.dropoff_point;
@@ -4738,9 +4742,9 @@ function signInMethodsCard() {
 
 function renderSignIn() {
   tabs.replaceChildren();
-  const s = state.auth || (state.auth = { mode: "phone", role: "passenger", username: "" });
+  const s = state.auth || (state.auth = { mode: STAGING ? "signin" : "phone", role: "passenger", username: "" });
   if (!s.phone) s.phone = { number: "", challenge: null, code: "" };
-  const methods = h("div", { class: "seg", role: "group", "aria-label": "Sign in with" },
+  const methods = STAGING ? null : h("div", { class: "seg", role: "group", "aria-label": "Sign in with" },
     [["phone", "Phone code"], ["signin", "Username"]].map(([m, label]) => h("button", {
       type: "button", "aria-pressed": String(s.mode === m || (m === "signin" && s.mode === "create")),
       onclick: () => { s.mode = m; render(); },
@@ -4769,7 +4773,7 @@ function renderSignIn() {
     h("div", { class: "field" }, h("label", { for: "username" }, "Username"), name),
     h("div", { class: "field" }, h("label", { for: "password" }, creating ? "Password (12+ characters)" : "Password"), pass),
     submit,
-    h("button", { type: "button", class: "link", onclick: () => { s.mode = creating ? "signin" : "create"; render(); } },
+    STAGING ? null : h("button", { type: "button", class: "link", onclick: () => { s.mode = creating ? "signin" : "create"; render(); } },
       creating ? "I already have an account" : "Create a test account"));
   form.addEventListener("submit", async e => {
     e.preventDefault();
@@ -4796,9 +4800,9 @@ function renderSignIn() {
   });
   view.replaceChildren(
     h("h1", {}, creating ? "Create a test account" : "Sign in to RideGuru"),
-    providerButtons(s),
+    STAGING ? null : providerButtons(s),
     methods,
-    h("div", { class: "banner warn" }, "Test version. Use an invented username and a password you don't use anywhere else."),
+    h("div", { class: "banner warn" }, STAGING ? "Protected synthetic preview. Use only the test account assigned to you." : "Test version. Use an invented username and a password you don't use anywhere else."),
     form,
     h("div", { class: "card" }, languageSetting()));
 }
@@ -4820,7 +4824,7 @@ function renderReviewer() {
     h("div", { class: "card" },
       h("p", {}, "The co-op team works in the admin console: rides, safety reports, dispatch, money, team roles and the audit log."),
       h("a", { href: "/admin", class: "btn", style: "display:flex;align-items:center;justify-content:center;text-decoration:none" }, "Open the admin console"),
-      h("a", { href: "/", class: "btn ghost", style: "display:flex;align-items:center;justify-content:center;text-decoration:none" }, "Older operations console (driver approvals, finance)"),
+      h("a", { href: STAGING ? "/community" : "/", class: "btn ghost", style: "display:flex;align-items:center;justify-content:center;text-decoration:none" }, "Older operations console (driver approvals, finance)"),
       h("button", { type: "button", class: "btn ghost", onclick: signOut }, "Sign out")));
 }
 
