@@ -476,11 +476,29 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQ
                     # if replacement fails; authoritative dispatch checks run independently.
                     pass
 
+    def _install_redis_dispatch_snapshot(self, snapshot):
+        """Trusted simulator only; Redis prefetch MUST already be complete."""
+        from .redis_dispatch_proximity import RedisDispatchProximity
+        if snapshot is not None and type(snapshot) is not RedisDispatchProximity:
+            raise ValueError("Redis prefetch snapshot required")
+        with self._lock:
+            self._dispatch_proximity = snapshot
+            self._dispatch_proximity_result = None
+
     def _invitation_candidates(self, ride, round_number):
         drivers = sorted(self._profiles)
         proximity = getattr(self, "_dispatch_proximity", None)
         if proximity is not None:
-            result = proximity.partition(ride, now=self.clock(), driver_ids=drivers,
+            from .redis_dispatch_proximity import RedisDispatchProximity
+            # Redis represents idle discovery, not a driver's future schedule.
+            # Do not expose an occupied driver's location as a discovery hint.
+            # Residual candidates still use all existing eligibility/itinerary rules.
+            scoped_drivers = drivers
+            if isinstance(proximity, RedisDispatchProximity):
+                occupied = {r.get("driver") for r in self._requests.values()
+                            if r.get("status") in ("ASSIGNED", "IN_PROGRESS")}
+                scoped_drivers = [d for d in drivers if d not in occupied]
+            result = proximity.partition(ride, now=self.clock(), driver_ids=scoped_drivers,
                                          availability=self._availability)
             # Proximity candidates are evaluated first, but no geographical
             # exclusion: check every residual driver to preserve future bookings,

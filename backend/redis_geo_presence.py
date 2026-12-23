@@ -94,10 +94,18 @@ for _,id in ipairs(rows) do
   if v and a=='1' and expires and tonumber(expires)>now and t<=now and now<t+60000 then
     table.insert(result,id)
     table.insert(result,string.format('%.0f',v))
+    table.insert(result,string.format('%.0f',tonumber(expires)))
   end
 end
 return result
 """
+
+
+@dataclass(frozen=True)
+class GeoLease:
+    driver: str
+    version: int
+    expires_ms: int
 
 
 @dataclass(frozen=True)
@@ -106,6 +114,7 @@ class GeoCandidates:
     source: str
     examined: int
     truncated: bool
+    leases: tuple[GeoLease, ...] = ()
 
 
 def _version(value):
@@ -194,16 +203,18 @@ class RedisGeoPresence:
         try:
             rows = self._eval(_QUERY, lon, lat, radius_m, fetch)
             examined = int(rows[0])
-            if not 0 <= examined <= fetch or (len(rows)-1)%2 or len(rows)>1+2*examined:
+            if not 0 <= examined <= fetch or (len(rows)-1)%3 or len(rows)>1+3*examined:
                 raise ValueError("Invalid cache response")
             qualified = []
-            for i in range(1, len(rows), 2):
+            for i in range(1, len(rows), 3):
                 driver = _id(_str(rows[i]))
                 version = _version(int(rows[i+1]))
+                expires_ms = _version(int(rows[i+2]))
                 if authorize(driver, version) is True:
-                    qualified.append(driver)
-            return GeoCandidates(tuple(qualified[:limit]), "REDIS_GEO", examined,
-                                 examined == fetch or len(qualified) > limit)
+                    qualified.append(GeoLease(driver, version, expires_ms))
+            leases = tuple(qualified[:limit])
+            return GeoCandidates(tuple(x.driver for x in leases), "REDIS_GEO", examined,
+                                 examined == fetch or len(qualified) > limit, leases)
         except Exception:
             # No partial answers on authority/cache failure. Existing safe
             # dispatcher may use its baseline or report unavailable.
