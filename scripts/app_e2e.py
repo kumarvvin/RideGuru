@@ -2914,6 +2914,61 @@ def case_queue(browser, log):
             "support read-only; reviewed and closed; the rider saw the closure")
 
 
+def finance_reconcile(browser, log):
+    """#136: money in the console from the payment records. A completed, unpaid ride is "not collected yet",
+    never collected or paid out; payouts the demo can't track show as unknown; the CSV is the page's rows,
+    spreadsheet-safe; after the rider pays, it moves to collected once; support can't open Money."""
+    with server(pilot=False) as base:
+        rid = airport_dropoff(base, "driver-a", "fin-e2e")
+        ref = "RB-" + rid[:8].upper()
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("localStorage.setItem('rg.staff', 'staff-treasurer'); localStorage.setItem('rg.lang', 'en')")
+        page.goto(base + "/admin")
+        page.wait_for_selector("[data-money]", timeout=8000)
+        check("Money, last 30 days" in page.inner_text("main"), "the overview says which days its money covers")
+        page.click('nav button[data-section="money"]')
+        page.wait_for_selector("[data-money-riders]", timeout=8000)
+        riders = page.inner_text("[data-money-riders]")
+        check("Not collected yet" in riders and "Collected in the app\n$0.00" in riders, "unpaid: nothing collected: " + riders[:300])
+        check(page.locator("[data-payout-unknown]").count() == 0, "unpaid: nothing is due to the driver yet, so nothing is unknown")
+        row = page.locator(f"[data-money-row='{ref}']")
+        check("Not paid yet" in row.inner_text() and "Not due" in row.inner_text(), "the ride is not paid and nothing is due to the driver: " + row.inner_text())
+        with page.expect_download() as got:
+            page.click("[data-money-export]")
+        csv = Path(got.value.path()).read_text()
+        check(csv.startswith("booking_ref,day,collection,payment_state") and ref in csv and ",DUE,NOT_DUE," in csv and len(csv.strip().splitlines()) == 2,
+              "the CSV has the row, labelled: " + csv[:300])
+        demo_post(base, "rider-a", f"/requests/{rid}/pay", {"request_id": "fin-e2e-pay"})
+        demo_post(base, "rider-a", f"/requests/{rid}/pay", {"request_id": "fin-e2e-pay"})        # a replay counts once
+        page.click('nav button[data-section="money"]')
+        page.wait_for_selector(f"[data-money-row='{ref}']", timeout=8000)
+        time.sleep(0.5)
+        row = page.locator(f"[data-money-row='{ref}']").inner_text()
+        check("Collected in the app" in row and "Payout not tracked here" in row, "after paying: collected; payout still not claimed: " + row)
+        check(page.locator("[data-money-rides]").get_attribute("data-money-rides") == "1", "still one ride")
+        check(page.locator("[data-payout-unknown]").count() == 1 and "Unknown" in page.inner_text("[data-money-drivers]"),
+              "payouts the demo can't track are unknown, not paid")
+        page.select_option("#money-pay", "DUE")
+        time.sleep(1.0)
+        check(page.locator("[data-money-row]").count() == 0, "the not-paid filter is now empty")
+        page.click("[data-money-tab='exceptions']")
+        page.wait_for_selector("[data-exceptions-empty]", timeout=5000)
+        page.click("[data-definitions] summary")
+        check("Money actually collected in the app" in page.inner_text("[data-definitions]"), "definitions are on the page")
+        if os.environ.get("RIDEGURU_E2E_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["RIDEGURU_E2E_SHOTS"]) / "finance-reconcile.png"), full_page=True)
+        support = context.new_page()
+        support.add_init_script("localStorage.setItem('rg.staff', 'staff-support'); localStorage.setItem('rg.lang', 'en')")
+        support.goto(base + "/admin")
+        support.wait_for_selector("nav button", timeout=8000)
+        check(support.locator('nav button[data-section="money"]').count() == 0, "support has no Money section")
+        check(not errors, errors)
+        log("unpaid ride: not collected, payout unknown; CSV labelled; paid once after a replay; filters; definitions; support kept out")
+
+
 def ops_workbench(browser, log):
     """#134: the operations workbench. Dashboard counts open filtered rides; search by booking reference;
     filters; the ride panel by keyboard with its recovery state; riders with no trips; Spanish; tablet width; CSV."""
@@ -3036,6 +3091,7 @@ JOURNEYS = {
     "admin_team": admin_team,
     "ops_workbench": ops_workbench,
     "case_queue": case_queue,
+    "finance_reconcile": finance_reconcile,
     "guest_booking": guest_booking,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,

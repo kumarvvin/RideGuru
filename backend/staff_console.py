@@ -87,6 +87,9 @@ ADMIN_ROUTES = (
     ("GET", "/admin/rides", "rides.read"), ("GET", "/admin/people", "people.read"),
     ("GET", "/admin/case-queue", "cases.read"), ("GET", "/admin/case-queue/{kind}/{id}", "cases.read"),
     ("POST", "/admin/case-queue/{kind}/{id}/{action}", "cases.read"),
+    ("GET", "/admin/finance/summary", "finance.read"), ("GET", "/admin/finance/rides", "finance.read"),
+    ("GET", "/admin/finance/drivers", "finance.read"), ("GET", "/admin/finance/exceptions", "finance.read"),
+    ("GET", "/admin/finance/export", "finance.read"), ("POST", "/admin/finance/exceptions/{code}/{ride_id}/review", "finance.decide"),
     ("GET", "/admin/rides/search", "rides.read"), ("GET", "/admin/people/search", "people.read"),
     ("GET", "/admin/dashboard", "rides.read"),
     ("POST", "/admin/staff/{id}", "staff.manage"), ("GET", "/admin/team/candidates", "staff.manage"),
@@ -273,6 +276,17 @@ class StaffConsole:
             return 200, self.admin_me(uid)
         if path == "/admin/overview" and method == "GET":
             return 200, self.admin_overview(uid)
+        # #136: finance reconciliation. Reports are GET only and never change anything.
+        reports = {"/admin/finance/summary": self.finance_summary, "/admin/finance/rides": self.finance_rides,
+                   "/admin/finance/drivers": self.finance_drivers, "/admin/finance/exceptions": self.finance_exceptions,
+                   "/admin/finance/export": self.finance_export}
+        if path in reports and method == "GET":
+            self._need(uid, "finance.read")
+            return 200, reports[path](uid, query)
+        m = re.fullmatch(rf"/admin/finance/exceptions/([A-Z0-9_]{{3,40}})/({UUID})/review", path)
+        if m and method == "POST":
+            self._need(uid, "finance.decide")
+            return 200, self.review_finance_exception(uid, m.group(1), m.group(2), body)
         if path == "/admin/case-queue" and method == "GET":
             if not ({"cases.read", "finance.decide"} & self.staff_caps(uid)):
                 raise Problem(403, "Your team role can't do this. Ask a co-op admin.")
@@ -338,22 +352,6 @@ class StaffConsole:
                 "roles": [{"role": r, "title": t, "about": a, "capabilities": sorted(c), "elevated": r in ELEVATED_ROLES}
                           for r, (t, a, c) in STAFF_ROLES.items()]}
 
-    def _money(self):
-        done = [r for r in self._requests.values() if r["status"] == "COMPLETED" and (r.get("locked_pricing") or {}).get("collection")]
-        in_app = [r for r in done if r["locked_pricing"]["collection"] == "IN_APP"]
-        direct = [r for r in done if r["locked_pricing"]["collection"] == "DIRECT"]
-        paid = [r for r in in_app if r.get("collection_status") == "PAID"]
-        live = {
-            "in_app_paid_cents": sum(r["locked_pricing"]["total_cents"] for r in paid),
-            "app_fees_cents": sum(r["locked_pricing"].get("app_fee_cents", 0) for r in paid),
-            "unpaid_in_app_rides": len(in_app) - len(paid),
-            "direct_collected_cents": sum(r["locked_pricing"]["total_cents"] for r in direct if r.get("collection_status") == "COLLECTED"),
-            "unconfirmed_direct_rides": sum(1 for r in direct if r.get("collection_status") != "COLLECTED"),
-            "owed_to_coop_cents": sum(r["locked_pricing"].get("owed_to_coop_cents", 0) for r in direct),
-        }
-        past = self._archived().money()
-        return {k: v + past.get(k, 0) for k, v in live.items()}
-
     def admin_overview(self, uid):
         caps = self.staff_caps(uid)
         rides = list(self._requests.values())
@@ -377,7 +375,7 @@ class StaffConsole:
                 elif r["status"] == "REQUESTED" and self._request_view(r, share_readiness=False).get("dispatch_status") == "SUPPORT_REQUIRED":
                     attention.append({"kind": "NO_DRIVER", "id": r["id"], "ride_id": r["id"], "status": r["status"], "since": r["pickup_at"]})
         if "payments.read" in caps:
-            result["money"] = self._money()
+            result["money"] = self.money_overview()
             for r in rides:
                 p = r.get("locked_pricing") or {}
                 if r["status"] == "COMPLETED" and p.get("collection") == "IN_APP" and r.get("collection_status") != "PAID":
@@ -448,9 +446,6 @@ class StaffConsole:
                    "completed": len(done) + old["completed"], "active": sum(1 for r in rides if r.get("driver") == d and r["status"] in LIVE_STATES),
                    "eligible": not self._driver_issues(d), "issues": self._driver_issues(d),
                    "collect": (settings or {}).get("collect", "EITHER")}
-            if "payments.read" in caps:
-                row["payout_cents"] = sum((r.get("locked_pricing") or {}).get("driver_payout_cents", 0) for r in done) + old["payout_cents"]
-                row["owed_to_coop_cents"] = sum((r.get("locked_pricing") or {}).get("owed_to_coop_cents", 0) for r in done) + old["owed_to_coop_cents"]
             drivers[d] = row
         return {"riders": sorted(riders.values(), key=lambda x: x["id"]), "drivers": sorted(drivers.values(), key=lambda x: x["id"])}
 

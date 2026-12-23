@@ -111,8 +111,12 @@ class StaffConsoleTests(unittest.TestCase):
         self.assertTrue(any(e["subject"] == ride["id"] for e in detail["timeline"]))
         people = self.m.dispatch("GET", "/admin/people", A("staff-treasurer"), None)[1]
         self.assertEqual(people["riders"][0]["active"], 1)
-        self.assertIn("owed_to_coop_cents", people["drivers"][0])
-        self.assertNotIn("owed_to_coop_cents", self.m.dispatch("GET", "/admin/people", A("staff-safety"), None)[1]["drivers"][0])
+        # #136: per-driver money moved from the people list to /admin/finance/drivers (finance roles, one period).
+        self.assertNotIn("owed_to_coop_cents", people["drivers"][0])
+        self.assertIn("items", self.m.dispatch("GET", "/admin/finance/drivers", A("staff-treasurer"), None)[1])
+        with self.assertRaises(Problem) as err:
+            self.m.dispatch("GET", "/admin/finance/drivers", A("staff-safety"), None)
+        self.assertEqual(err.exception.status, 403)
 
     def test_every_role_is_described(self):
         me = self.m.dispatch("GET", "/admin/me", A("staff-auditor"), None)[1]

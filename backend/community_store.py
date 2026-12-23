@@ -33,7 +33,7 @@ SCHEMA_VERSION = 8
 DEMO_SCHEMA_VERSION = 7
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
-        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_staff_requests", "_case_assignments", "_case_work", "_guest_bookings", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes", "_emergency_contacts", "_sos_alerts", "_rider_blocks")
+        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_staff_requests", "_case_assignments", "_case_work", "_finance_reviews", "_guest_bookings", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes", "_emergency_contacts", "_sos_alerts", "_rider_blocks")
 TUPLE_KEYS = {"_action_keys", "_request_keys", "_bid_keys"}
 
 def encode(value):
@@ -60,6 +60,9 @@ PER_RIDE = ("_invites", "_offers", "_action_keys", "_released", "_original_reque
             "_bid_keys", "_dispatch_state", "_journeys", "_messages", "_share_links", "_proposals",
             "_payments", "_journal", "_refund_requests", "_feedback", "_support_cases", "_flight_plans",
             "_inbox", "_cases", "_pickup_notes", "_sos_alerts")
+# Logs that stay live and never keep a ride from archiving: the staff audit log (#137) and finance reviews (#136)
+# mention ride ids, but they are read on their own and must not pin every ride a staff member touched.
+LIVE_LOGS = ("_staff_audit", "_finance_reviews")
 CLOSED_CASE = ("RESOLVED", "CLOSED", "APPROVED", "REJECTED", "REFUNDED", "DECLINED", "SAFE", "CLOSED_BY_STAFF")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -81,6 +84,24 @@ class _Archive:
         sql += (" ORDER BY pickup_at DESC, ride_id LIMIT %d" % int(limit) if limit
                 else " ORDER BY json_extract(ride,'$.created_at'), rowid")
         return [json.loads(p) for (p,) in self.db.execute(sql, args)]
+
+    def completed_between(self, day_from, day_to):
+        """#136: completed rides whose Houston completion day is in [day_from, day_to] (archive_days index)."""
+        return [json.loads(p) for (p,) in self.db.execute(
+            "SELECT ride FROM ride_archive WHERE status='COMPLETED' AND completed_day>=? AND completed_day<=? ORDER BY completed_at, ride_id",
+            (day_from, day_to))]
+
+    def entities_for(self, bucket, ride_ids):
+        """#136: the stored records of one bucket that belong to these rides' groups, a few hundred ids at a time."""
+        ids, out = list(ride_ids), []
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            sql = ("SELECT satellites FROM ride_archive WHERE satellites IS NOT NULL AND group_id IN "
+                   "(SELECT group_id FROM ride_archive WHERE ride_id IN (%s)) ORDER BY ride_id" % ",".join("?" * len(chunk)))
+            for (rows,) in self.db.execute(sql, chunk):
+                out += [(json.loads(key) if b in TUPLE_KEYS else key, decoded(b, payload))
+                        for b, key, payload, *_ in json.loads(rows) if b == bucket]
+        return out
 
     def entities(self, bucket, person=None):
         sql, args = "SELECT satellites FROM ride_archive WHERE satellites IS NOT NULL", []
@@ -521,7 +542,7 @@ class SQLiteMarket:
         owner = {}   # (bucket, key) -> rides it mentions
         unattached = []
         for (bucket, key), row in c.rows.items():
-            if bucket == "_requests":
+            if bucket == "_requests" or bucket in LIVE_LOGS:
                 continue
             refs = set(UUID_RE.findall(key + row[0])) & rides
             if bucket not in PER_RIDE:
