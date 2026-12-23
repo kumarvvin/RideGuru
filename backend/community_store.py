@@ -33,7 +33,7 @@ SCHEMA_VERSION = 8
 DEMO_SCHEMA_VERSION = 7
 MAPS = ("_requests", "_invites", "_offers", "_action_keys", "_released",
         "_original_requests", "_request_keys", "_bid_keys", "_profiles",
-        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes", "_emergency_contacts", "_sos_alerts", "_rider_blocks")
+        "_availability", "_dispatch_state", "_journeys", "_cases", "_messages", "_share_links", "_share_groups", "_empty_legs", "_pay_settings", "_staff", "_staff_audit", "_staff_requests", "_case_assignments", "_businesses", "_customers", "_proposals", "_blocks", "_verifications", "_vehicles", "_travel_profiles", "_saved_places", "_pickup_notes", "_emergency_contacts", "_sos_alerts", "_rider_blocks")
 TUPLE_KEYS = {"_action_keys", "_request_keys", "_bid_keys"}
 
 def encode(value):
@@ -619,6 +619,11 @@ class SQLiteMarket:
     def bootstrap_reviewer(self,name,password):
         if self.mode!="pilot":raise Problem(403,"Pilot database required")
         return self._execute("/bootstrap",lambda m:(201,m.create_account(name,password,"reviewer")))[1]
+
+    def staff_recovery(self,request_id,reason):
+        """Local operator only (#137): approve an elevated team request when no second admin exists."""
+        if self.mode!="pilot":raise Problem(403,"Pilot database required")
+        return self._execute("/staff-recovery",lambda m:(200,m.local_recovery_approve(request_id,reason)))[1]
 
     def tick(self):
         # Local scheduler only; no impersonated reviewer HTTP identity.

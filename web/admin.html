@@ -103,7 +103,7 @@ const PILOT = document.body.dataset.pilot === "true";
 const TEAM = [
   ["reviewer", "Operations lead"], ["staff-admin", "Co-op admin"], ["staff-support", "Support agent"],
   ["staff-safety", "Safety reviewer"], ["staff-membership", "Membership"], ["staff-ops", "Dispatch and operations"], ["staff-treasurer", "Treasurer"],
-  ["staff-auditor", "Auditor"],
+  ["staff-auditor", "Auditor"], ["staff-new", "New staff account (not on the team)"],
 ];
 const STATUS = {
   REQUESTED: ["Waiting for a driver", "warn"], RECOVERY_PENDING: ["Finding a new driver", "bad"], ASSIGNED: ["Driver booked", "info"],
@@ -191,8 +191,11 @@ async function render() {
   try {
     state.me = await api("/admin/me");
   } catch (e) {
-    view.replaceChildren(h("div", { class: "banner warn" }, e.message));
+    state.me = null;
     renderWho();
+    document.getElementById("nav").replaceChildren();
+    if (/No team role yet/.test(e.message)) return renderInvitations(e.message);
+    view.replaceChildren(h("div", { class: "banner warn" }, e.message));
     return;
   }
   const allowed = SECTIONS.filter(s => s[2]());
@@ -205,8 +208,10 @@ async function render() {
   renderWho();
   const builders = { overview: () => renderOverview(overview), rides: renderRides, drivers: renderDrivers, cars: renderCars, safety: renderSafety, ops: renderOps,
     people: renderPeople, money: () => renderMoney(overview), team: renderTeam, audit: renderAudit };
+  view.replaceChildren(h("div", { class: "empty", "aria-busy": "true" }, "Loading…"));
   try {
-    view.replaceChildren(...await builders[state.section]());
+    const parts = await builders[state.section]();
+    view.replaceChildren(...[].concat(parts).filter(Boolean));
   } catch (e) {
     view.replaceChildren(h("div", { class: "banner warn" }, e.message));
   }
@@ -522,46 +527,177 @@ async function renderMoney(o) {
     h("p", { class: "small muted" }, "Finance decisions and the journal for signed-in mode are still in the older operations console at /.")];
 }
 
+// ---------- Team (#137): members, invitations, approvals, permissions ----------
+const MEMBER = { ACTIVE: ["Active", "ok"], SUSPENDED: ["Suspended", "warn"], OFFBOARDED: ["Offboarded", ""] };
+const REQ = { AWAITING_APPROVAL: ["Needs a second admin", "warn"], PENDING_ACCEPT: ["Waiting for them to accept", "info"], ACCEPTED: ["Accepted", "ok"],
+  APPLIED: ["Applied", "ok"], DECLINED: ["Declined", ""], REJECTED: ["Rejected", "bad"], REVOKED: ["Revoked", ""], EXPIRED: ["Expired", ""] };
+function pager(pg, go) {
+  if (pg.total <= pg.limit) return h("div", { class: "small muted" }, pg.total + " shown");
+  const last = pg.offset + pg.items.length;
+  return h("div", { class: "filters", "data-pager": pg.total },
+    h("button", { type: "button", class: "btn ghost", disabled: pg.offset ? null : "", onclick: () => go(Math.max(0, pg.offset - pg.limit)) }, "Previous"),
+    h("span", { class: "small muted" }, (pg.offset + 1) + "–" + last + " of " + pg.total),
+    h("button", { type: "button", class: "btn ghost", disabled: last < pg.total ? null : "", onclick: () => go(pg.offset + pg.limit) }, "Next"));
+}
+function qs(params) {
+  const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + "=" + encodeURIComponent(v));
+  return q.length ? "?" + q.join("&") : "";
+}
+function reasonBox(label) { return h("input", { type: "text", placeholder: "Reason", "aria-label": label, style: "width:150px", maxlength: 200 }); }
+
 async function renderTeam() {
-  const staff = await api("/admin/staff");
-  const manage = can("staff.manage");
+  const t = state.team || (state.team = { tab: "members", q: "", status: "", offset: 0, reqStatus: "OPEN", reqOffset: 0 });
+  const manage = can("staff.manage"), audit = can("audit.read");
+  const tabs = [["members", "Members"], ...(manage || audit ? [["requests", "Invitations and approvals"]] : []), ["permissions", "Permissions"]];
+  const head = [h("h1", {}, "Team and roles"),
+    h("div", { class: "filters", role: "tablist" }, tabs.map(([id, label]) => h("button", { type: "button", role: "tab", class: "btn" + (t.tab === id ? " dark" : " ghost"),
+      "aria-selected": t.tab === id ? "true" : "false", "data-team-tab": id, onclick: () => { t.tab = id; render(); } }, label)))];
+  if (t.tab === "permissions") return [...head, ...await teamPermissions()];
+  if (t.tab === "requests") return [...head, ...await teamRequests(t, manage)];
+  return [...head, ...await teamMembers(t, manage)];
+}
+
+async function teamMembers(t, manage) {
+  const pg = await api("/admin/team" + qs({ q: t.q, status: t.status, limit: 20, offset: t.offset }));
   const roles = state.me.roles;
-  return [h("h1", {}, "Team and roles"),
-    h("p", { class: "muted" }, manage ? "Change what each person can do. Every change needs a reason and goes in the audit log."
-      : "Who is on the team. A co-op admin changes roles."),
-    h("table", { "data-team": staff.length },
-      h("tr", {}, h("th", {}, "Person"), h("th", {}, "Role"), h("th", {}, "Last change"), manage ? h("th", {}, "Change role") : null),
-      staff.map(s => {
-        const pick = h("select", { class: "in", "aria-label": "New role for " + name(s.id) },
-          roles.filter(r => r.role !== "LEAD").map(r => h("option", { value: r.role, selected: r.role === s.staff_role ? "" : null }, r.title)));
-        const reason = h("input", { type: "text", placeholder: "Reason", "aria-label": "Reason for " + name(s.id), style: "width:160px" });
-        const editable = manage && s.id !== state.me.id && s.staff_role !== "LEAD";
-        return h("tr", { "data-member": s.id },
-          h("td", {}, h("b", {}, name(s.id)), s.id === state.me.id ? h("div", { class: "small muted" }, "you") : null),
-          h("td", {}, s.title),
-          h("td", { class: "small" }, s.updated_by ? name(s.updated_by) + " · " + when(s.updated_at) : "—", s.reason ? h("div", { class: "muted" }, "“" + s.reason + "”") : null),
-          manage ? h("td", {}, editable ? h("div", { class: "filters" }, pick, reason,
-            h("button", { type: "button", class: "btn", onclick: act(() => api("/admin/staff/" + s.id,
-              { request_id: key(), role: pick.value, reason: reason.value, expected_version: s.version }), "Role changed for " + name(s.id) + ".") }, "Save"))
-            : h("span", { class: "small muted" }, s.id === state.me.id ? "Another admin changes yours" : "Set at setup")) : null);
-      })),
-    h("h2", { style: "margin-top:24px" }, "What each role can do"),
+  const all = manage ? (await api("/admin/team?status=ACTIVE&limit=100")).items : [];
+  const search = h("input", { type: "search", placeholder: "Search name or role", "aria-label": "Search team", value: t.q,
+    onkeydown: e => { if (e.key === "Enter") { t.q = e.target.value.trim(); t.offset = 0; render(); } } });
+  const status = h("select", { class: "in", "aria-label": "Membership status", onchange: e => { t.status = e.target.value; t.offset = 0; render(); } },
+    [["", "Everyone"], ["ACTIVE", "Active"], ["SUSPENDED", "Suspended"], ["OFFBOARDED", "Offboarded"]].map(([v, l]) => h("option", { value: v, selected: v === t.status ? "" : null }, l)));
+  const rows = pg.items.map(s => {
+    const editable = manage && s.id !== state.me.id && s.staff_role !== "LEAD" && s.status !== "OFFBOARDED";
+    let actions = h("span", { class: "small muted" }, s.id === state.me.id ? "Another admin changes yours" : s.staff_role === "LEAD" ? "Set at setup" : "—");
+    if (editable) {
+      const pick = h("select", { class: "in", "aria-label": "New role for " + name(s.id) },
+        roles.filter(r => r.role !== "LEAD").map(r => h("option", { value: r.role, selected: r.role === s.staff_role ? "" : null }, r.title + (r.elevated ? " *" : ""))));
+      const why = reasonBox("Reason for " + name(s.id));
+      const to = h("select", { class: "in", "aria-label": "Hand open cases to" }, h("option", { value: "" }, s.open_cases ? "Hand cases to…" : "No open cases"),
+        all.filter(m => m.id !== s.id && (roles.find(r => r.role === m.staff_role) || { capabilities: [] }).capabilities.includes("cases.decide")).map(m => h("option", { value: m.id }, name(m.id))));
+      const status = (next, label, confirmText) => h("button", { type: "button", class: "btn ghost", "data-status": next, onclick: act(async () => {
+        if (confirmText && !confirm(confirmText)) throw new Error("Nothing changed.");
+        const body = { request_id: key(), expected_version: s.version, status: next, reason: why.value };
+        if (to.value) body.handoff_to = to.value;
+        await api("/admin/team/" + s.id + "/status", body);
+      }, label + ": " + name(s.id) + ".") }, label);
+      actions = h("div", { class: "stack", style: "gap:6px" },
+        s.status === "ACTIVE" ? h("div", { class: "filters" }, pick, h("button", { type: "button", class: "btn", onclick: act(async () => {
+          const r = await api("/admin/staff/" + s.id, { request_id: key(), role: pick.value, reason: why.value, expected_version: s.version });
+          toast(r.status === "AWAITING_APPROVAL" ? "Sent for a second admin's approval." : "Role changed for " + name(s.id) + ".");
+        }, null) }, "Change role")) : null,
+        h("div", { class: "filters" }, why, s.open_cases ? to : null,
+          s.status === "ACTIVE" ? status("SUSPENDED", "Suspend") : status("ACTIVE", "Reactivate"),
+          status("OFFBOARDED", "Offboard", "Offboard " + name(s.id) + "? This ends their team access for good.")));
+    }
+    return h("tr", { "data-member": s.id },
+      h("td", {}, h("b", {}, name(s.id)), s.id === state.me.id ? h("div", { class: "small muted" }, "you") : null),
+      h("td", {}, s.title, s.elevated ? h("div", { class: "small muted" }, "elevated") : null),
+      h("td", {}, chip(...(MEMBER[s.status] || [s.status, ""]))),
+      h("td", { class: "small" }, String(s.open_cases)),
+      h("td", { class: "small" }, s.updated_by ? name(s.updated_by) + " · " + when(s.updated_at) : "—", s.reason ? h("div", { class: "muted" }, "“" + s.reason + "”") : null),
+      manage ? h("td", {}, actions) : null);
+  });
+  return [h("p", { class: "muted" }, manage ? "Every change needs a reason and goes in the audit log. Roles marked * need a second admin's approval."
+      : "Who is on the team. A co-op admin changes roles and membership."),
+    manage ? await inviteCard() : null,
+    h("div", { class: "filters" }, search, status),
+    pg.items.length ? h("table", { "data-team": pg.total },
+      h("tr", {}, h("th", {}, "Person"), h("th", {}, "Role"), h("th", {}, "Status"), h("th", {}, "Open cases"), h("th", {}, "Last change"), manage ? h("th", {}, "Change") : null),
+      rows) : h("div", { class: "empty" }, "Nobody matches."),
+    pager(pg, off => { t.offset = off; render(); })];
+}
+
+async function inviteCard() {
+  const candidates = await api("/admin/team/candidates");
+  if (!candidates.length) return h("div", { class: "card small muted", "data-invite": "0" }, "No staff accounts waiting to join. New staff accounts are set up on the server.");
+  const who = h("select", { class: "in", "aria-label": "Staff account to invite" }, candidates.map(c => h("option", { value: c }, name(c))));
+  const role = h("select", { class: "in", "aria-label": "Role to offer" }, state.me.roles.filter(r => r.role !== "LEAD").map(r => h("option", { value: r.role }, r.title + (r.elevated ? " *" : ""))));
+  const why = reasonBox("Reason for the invitation");
+  return h("div", { class: "card", "data-invite": candidates.length }, h("b", {}, "Invite to the team"),
+    h("div", { class: "filters", style: "margin-top:8px" }, who, role, why,
+      h("button", { type: "button", class: "btn dark", onclick: act(async () => {
+        const r = await api("/admin/team/invites", { request_id: key(), account: who.value, role: role.value, reason: why.value });
+        toast(r.status === "AWAITING_APPROVAL" ? "Sent for a second admin's approval." : "Invitation sent. They accept it when they sign in.");
+      }, null) }, "Send invitation")));
+}
+
+async function teamRequests(t, manage) {
+  const pg = await api("/admin/team/requests" + qs({ status: t.reqStatus, limit: 20, offset: t.reqOffset }));
+  const filter = h("select", { class: "in", "aria-label": "Request status", onchange: e => { t.reqStatus = e.target.value; t.reqOffset = 0; render(); } },
+    [["OPEN", "Open"], ["", "All"], ["ACCEPTED", "Accepted"], ["APPLIED", "Applied"], ["REJECTED", "Rejected"], ["REVOKED", "Revoked"], ["EXPIRED", "Expired"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === t.reqStatus ? "" : null }, l)));
+  const rows = pg.items.map(r => {
+    const why = reasonBox("Reason for your decision");
+    const open = r.status === "AWAITING_APPROVAL" || r.status === "PENDING_ACCEPT";
+    const mayReview = manage && r.status === "AWAITING_APPROVAL" && r.requested_by !== state.me.id && r.account !== state.me.id;
+    const decide = (decision, label) => h("button", { type: "button", class: "btn" + (decision === "APPROVE" ? " dark" : " ghost"), onclick: act(() =>
+      api("/admin/team/requests/" + r.id + "/review", { request_id: key(), expected_version: r.version, decision, reason: why.value }), label + ".") }, decision === "APPROVE" ? "Approve" : "Reject");
+    return h("tr", { "data-request": r.id },
+      h("td", {}, h("b", {}, r.kind === "INVITE" ? "Invitation" : "Role change"), h("div", { class: "small muted" }, name(r.account))),
+      h("td", {}, (r.from_role ? r.from_role.toLowerCase() + " → " : "") + r.role_title),
+      h("td", {}, chip(...(REQ[r.status] || [r.status, ""])), r.needs_second_admin && r.approvers_available === 0
+        ? h("div", { class: "small muted" }, "No second admin available: the server operator can approve it locally.") : null),
+      h("td", { class: "small" }, name(r.requested_by) + " · " + when(r.created_at), h("div", { class: "muted" }, "“" + r.reason + "”"),
+        r.reviewed_by ? h("div", { class: "muted" }, "Decided by " + name(r.reviewed_by) + (r.review_reason ? ": " + r.review_reason : "")) : null,
+        open ? h("div", { class: "muted" }, "Expires " + when(r.expires_at)) : null),
+      manage ? h("td", {}, open ? h("div", { class: "filters" }, why, mayReview ? decide("APPROVE", "Approved") : null, mayReview ? decide("REJECT", "Rejected") : null,
+        h("button", { type: "button", class: "btn ghost", onclick: act(() => api("/admin/team/requests/" + r.id + "/revoke",
+          { request_id: key(), expected_version: r.version, reason: why.value }), "Revoked.") }, "Revoke"),
+        r.status === "AWAITING_APPROVAL" && !mayReview ? h("span", { class: "small muted" }, "A different admin decides this") : null) : "—") : null);
+  });
+  return [h("p", { class: "muted" }, "Invitations to staff accounts and role changes. Elevated roles need a second admin, never the person who asked or the person it's for."),
+    h("div", { class: "filters" }, filter),
+    pg.items.length ? h("table", { "data-requests": pg.total }, h("tr", {}, h("th", {}, "Request"), h("th", {}, "Role"), h("th", {}, "Status"), h("th", {}, "History"),
+      manage ? h("th", {}, "Decide") : null), rows) : h("div", { class: "empty" }, "No requests here."),
+    pager(pg, off => { t.reqOffset = off; render(); })];
+}
+
+async function teamPermissions() {
+  const m = await api("/admin/permissions");
+  return [h("p", { class: "muted" }, m.rule),
     h("table", {}, h("tr", {}, h("th", {}, "Role"), h("th", {}, "For"), h("th", {}, "Can")),
-      roles.map(r => h("tr", {}, h("td", {}, h("b", {}, r.title)), h("td", { class: "small" }, r.about),
-        h("td", {}, h("div", { class: "caps" }, r.capabilities.map(c => chip(CAPS[c] || c))))))),
-    h("p", { class: "small muted" }, "Anything a role isn't given is refused. Roles follow Namma Yatri's dashboard model: a role bundles permissions and each screen asks for one.")];
+      m.roles.map(r => h("tr", {}, h("td", {}, h("b", {}, r.title), r.elevated ? h("div", { class: "small muted" }, "elevated: second admin approves") : null),
+        h("td", { class: "small" }, r.about), h("td", {}, h("div", { class: "caps" }, r.capabilities.map(c => chip(CAPS[c] || c))))))),
+    h("h2", { style: "margin-top:24px" }, "Which screen and action needs what"),
+    h("table", { "data-permissions": m.routes.length }, h("tr", {}, h("th", {}, "Action"), h("th", {}, "Needs"), h("th", {}, "Roles")),
+      m.routes.map(r => h("tr", {}, h("td", { class: "small" }, r.method + " " + r.route.replace(/\[a-f0-9-\]\{36\}/g, "{id}")),
+        h("td", { class: "small" }, r.capability ? (CAPS[r.capability] || r.capability) : "Any team member"),
+        h("td", { class: "small" }, r.roles.map(x => x.toLowerCase()).join(", "))))),
+    h("p", { class: "small muted" }, "Roles follow Namma Yatri's dashboard model: a role bundles permissions and each screen asks for one.")];
 }
 
 async function renderAudit() {
-  const rows = await api("/admin/audit");
+  const a = state.auditQ || (state.auditQ = { action: "", actor: "", offset: 0 });
+  const pg = await api("/admin/audit-log" + qs({ action: a.action, actor: a.actor, limit: 25, offset: a.offset }));
+  const kind = h("select", { class: "in", "aria-label": "Kind of change", onchange: e => { a.action = e.target.value; a.offset = 0; render(); } },
+    [["", "All changes"], ["team.", "Team membership"], ["staff.", "Roles"], ["case.", "Case owners"], ["safety", "Safety"], ["finance", "Money"]]
+      .map(([v, l]) => h("option", { value: v, selected: v === a.action ? "" : null }, l)));
+  const actor = h("input", { type: "search", placeholder: "Who (account ID)", "aria-label": "Filter by who", value: a.actor,
+    onkeydown: e => { if (e.key === "Enter") { a.actor = e.target.value.trim(); a.offset = 0; render(); } } });
   return [h("h1", {}, "Audit log"),
-    h("p", { class: "muted" }, "Every change the team makes. The auditor reads it; nobody can edit it."),
-    rows.length ? h("table", { "data-audit": rows.length }, h("tr", {}, h("th", {}, "When"), h("th", {}, "Who"), h("th", {}, "What"), h("th", {}, "Details")),
-      rows.map(e => h("tr", {}, h("td", { class: "small" }, when(e.at)), h("td", {}, name(e.actor), h("div", { class: "small muted" }, e.actor_role.toLowerCase())),
+    h("p", { class: "muted" }, "Every change the team makes, with before, after, who and why. The auditor reads it; nobody can edit it."),
+    h("div", { class: "filters" }, kind, actor),
+    pg.items.length ? h("table", { "data-audit": pg.total }, h("tr", {}, h("th", {}, "When"), h("th", {}, "Who"), h("th", {}, "What"), h("th", {}, "Details")),
+      pg.items.map(e => h("tr", {}, h("td", { class: "small" }, when(e.at)), h("td", {}, name(e.actor), h("div", { class: "small muted" }, (e.actor_role || "").toLowerCase())),
         h("td", {}, e.action.replace(/[.-]/g, " ")),
-        h("td", { class: "small" }, e.target ? (e.target.length > 20 ? short(e.target) : name(e.target)) : "", e.before || e.after ? " · " + (e.before || "—") + " → " + (e.after || "—") : "",
-          e.reason ? h("div", { class: "muted" }, e.reason) : null))))
-      : h("div", { class: "empty" }, "No changes yet.")];
+        h("td", { class: "small" }, e.target ? (e.target.length > 20 ? short(e.target) : name(e.target)) : "",
+          e.before || e.after ? " · " + fmt(e.before) + " → " + fmt(e.after) : "", e.reason ? h("div", { class: "muted" }, e.reason) : null))))
+      : h("div", { class: "empty" }, "No changes match."),
+    pager(pg, off => { a.offset = off; render(); })];
+}
+function fmt(v) { return v == null ? "—" : typeof v === "object" ? Object.values(v).join(" ") : String(v); }
+
+// A staff account that isn't on the team yet: its invitations (#137).
+async function renderInvitations(message) {
+  const mine = await api("/team/invitations").catch(() => []);
+  view.replaceChildren(h("h1", {}, "Join the team"),
+    mine.length ? h("div", { class: "stack" }, mine.map(r => h("div", { class: "card", "data-my-invite": r.id },
+      h("b", {}, r.role_title), h("p", { class: "small muted" }, "Invited by " + name(r.requested_by) + " · expires " + when(r.expires_at) + " · “" + r.reason + "”"),
+      r.status === "AWAITING_APPROVAL" ? h("div", { class: "banner warn" }, "Waiting for a second admin's approval before you can accept.")
+        : h("div", { class: "filters" },
+          h("button", { type: "button", class: "btn dark", onclick: act(() => api("/team/invitations/" + r.id + "/answer", { request_id: key(), expected_version: r.version, accept: true }), "Welcome to the team.") }, "Accept"),
+          h("button", { type: "button", class: "btn ghost", onclick: act(() => api("/team/invitations/" + r.id + "/answer", { request_id: key(), expected_version: r.version, accept: false }), "Declined.") }, "Decline")))))
+      : h("div", { class: "banner warn" }, message));
 }
 
 // ---------- Signed-in mode ----------

@@ -43,6 +43,10 @@ class PilotMarket(AccountDeletion, ProviderSignIn, PhoneSignIn, ReturnWatch, Fli
         prefix="rider" if role=="passenger" else role
         uid=prefix+"-"+new_id()
         self._accounts[uid]={"id":uid,"username":name,"role":role,**accounts.credentials(secret)}
+        if role=="reviewer" and not self._staff_accounts()[:-1] and not any(r.get("founding") for r in self._staff.values()):
+            # #137: the first staff account set up on the server is the founding operations lead.
+            self._staff[uid]={"role":"LEAD","status":"ACTIVE","founding":True,"version":1,"updated_by":"local-bootstrap",
+                              "reason":"Founding staff account","updated_at":self.clock().isoformat(),"joined_at":self.clock().isoformat()}
         self._event("LOCAL_ACCOUNT_CREATED",uid,"local-bootstrap" if role=="reviewer" else uid)
         return accounts.account_view(self._accounts[uid])
 
@@ -526,6 +530,14 @@ class PilotMarket(AccountDeletion, ProviderSignIn, PhoneSignIn, ReturnWatch, Fli
             fields(body,());self._sessions.pop(digest)
             if self.location_buffer:self.location_buffer.clear_user(uid)
             return 200,{"status":"LOGGED_OUT"}
+        if role=="reviewer":
+            # #137: every signed-in staff request, pilot routes included, goes through the team gate
+            # (role, membership status, audit). Before, pilot-only staff routes skipped it.
+            with self._lock:
+                return self.staff_dispatch(method,path,uid,body,lambda:self._pilot_routes(method,path,uid,role,body,gated=True))
+        return self._pilot_routes(method,path,uid,role,body)
+
+    def _pilot_routes(self,method,path,uid,role,body,gated=False):
         if path=="/return-watch" and role=="driver":
             self._refresh()
             if method=="GET":return 200,self.watch_view(uid)
@@ -628,4 +640,7 @@ class PilotMarket(AccountDeletion, ProviderSignIn, PhoneSignIn, ReturnWatch, Fli
             raise Problem(404,"Endpoint unavailable")
         m=re.fullmatch(r"/finance/([a-f0-9-]{36})/(payout|refund)",path)
         if m and role=="reviewer" and method=="POST":return self.finance_decision(uid,*m.groups(),body)
+        if gated:   # already through the team gate: don't gate and audit twice
+            with self._lock:
+                return self._route(method,path,(uid,role),body)
         return super().dispatch(method,path,(uid,role),body)
