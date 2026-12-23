@@ -16,6 +16,9 @@ from uuid import uuid4
 from backend.h3_candidates import CandidateIndex, Observation
 from backend.redis_geo_presence import RedisGeoPresence
 from backend.navigation_policy import map_budget, synthetic_navigation_url
+from backend.redis_dispatch_proximity import RedisDispatchProximity, DiscoveryConsent
+from backend.community_market import CommunityMarket, DEMO_ACTORS
+from backend.local_routing import POINTS
 
 BIN = os.environ.get("RIDEGURU_TEST_REDIS_BIN")
 REQUIRED = os.environ.get("RIDEGURU_REQUIRE_REDIS_TESTS") == "1"
@@ -79,6 +82,100 @@ class GeoBoundaryTests(unittest.TestCase):
         self.assertEqual(q["dir_action"],["navigate"])
         self.assertNotEqual(q["destination"],parse_qs(urlsplit(changed).query)["destination"])
         self.assertNotIn("key",q)
+
+
+def dispatch_fixture():
+    now = datetime.now(timezone.utc)
+    clock = [now]
+    market = CommunityMarket(lambda: clock[0])
+    payload = dict(request_id="redis-bridge-synthetic", airport="IAH", zone="Katy",
+                   direction="TO_AIRPORT", pickup_at=(now+timedelta(hours=2)).isoformat(),
+                   vehicle="SEDAN", seats=2, bags=2)
+    ride = market.dispatch("POST","/requests",DEMO_ACTORS["rider-a"],payload)[1]
+    return clock,market,market._requests[ride["id"]]
+
+
+class RedisDispatchBridgeTests(unittest.TestCase):
+    def test_dispatch_parity_local_lease_and_revocation(self):
+        clock, market, ride = dispatch_fixture()
+        now = clock[0]
+        baseline = market._invitation_candidates(ride,1)
+        class Client:
+            calls = 0
+            def eval(self, *args):
+                self.calls += 1
+                expires = int((now+timedelta(seconds=2)).timestamp()*1000)
+                return [1,"driver-a",1,expires]
+        client = Client()
+        geo = RedisGeoPresence(client,scope="rg_test_bridge")
+        consents = {"driver-a":DiscoveryConsent(geo.scope,1,now+timedelta(seconds=60))}
+        snap = RedisDispatchProximity.prepare(geo,ride,now=now,
+                      availability=market._availability,consents=consents)
+        market._install_redis_dispatch_snapshot(snap)
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],1)
+        self.assertEqual(client.calls,1)
+        # A consent revocation between prefetch and dispatch drops the hint immediately.
+        saved = consents.pop("driver-a")
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],0)
+        consents["driver-a"] = saved
+        market._availability["driver-a"]["version"] += 1
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],0)
+        market._availability["driver-a"]["version"] -= 1
+        # Exact Redis per-member lease takes precedence over bridge's 5s cap.
+        clock[0] = now+timedelta(seconds=2)
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],0)
+        clock[0] = now
+        self.assertEqual(snap.partition({**ride,"id":"different"},now=now,
+                     driver_ids=["driver-a"], availability=market._availability).near,())
+        self.assertEqual(snap.partition({**ride,"zone":"Galveston"},now=now,
+                     driver_ids=["driver-a"], availability=market._availability).near,())
+        self.assertEqual(snap.partition({**ride,"version":ride["version"]+1},now=now,
+                     driver_ids=["driver-a"], availability=market._availability).near,())
+        for phase in ("ASSIGNED","IN_PROGRESS","COMPLETED","CANCELLED"):
+            changed = {**ride,"status":phase}
+            skipped = RedisDispatchProximity.prepare(geo,changed,now=now,
+                      availability=market._availability,consents=consents)
+            self.assertEqual(skipped.source,"REDIS_PHASE_SKIPPED")
+            self.assertEqual(snap.partition(changed,now=now,driver_ids=["driver-a"],
+                      availability=market._availability).near,())
+        clock[0] = now+timedelta(seconds=5)
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["source"],"REDIS_SNAPSHOT_STALE")
+        self.assertEqual(client.calls,1)
+
+    def test_cache_loss_and_authoritative_safety(self):
+        clock,market,ride = dispatch_fixture()
+        now=clock[0]
+        baseline=market._invitation_candidates(ride,1)
+        geo=RedisGeoPresence(None,scope="rg_test_bridge_down")
+        self.assertEqual(len(baseline),2)
+        snap=RedisDispatchProximity.prepare(geo,ride,now=now,
+                  availability=market._availability,consents={})
+        market._install_redis_dispatch_snapshot(snap)
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["source"],"REDIS_UNAVAILABLE")
+        class Client:
+            def eval(self,*args):
+                expires=int((now+timedelta(seconds=30)).timestamp()*1000)
+                return [2,"driver-a",1,expires,"driver-b",1,expires]
+        geo=RedisGeoPresence(Client(),scope="rg_test_bridge")
+        consents={d:DiscoveryConsent(geo.scope,1,now+timedelta(seconds=60))
+                  for d in ("driver-a","driver-b")}
+        snap=RedisDispatchProximity.prepare(geo,ride,now=now,
+                  availability=market._availability,consents=consents)
+        market._install_redis_dispatch_snapshot(snap)
+        market._profiles["driver-a"]["safety_hold"]=True
+        market._rider_blocks["rider-a"]=[{"driver":"driver-b"}]
+        self.assertEqual(market._invitation_candidates(ride,1),[])
+        # Existing active assignment removes geographic discovery independently
+        # of future booking availability or lagged cache/consent.
+        market._requests["occupied"]={**ride,"id":"occupied","driver":"driver-a","status":"ASSIGNED"}
+        market._invitation_candidates(ride,1)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],1)
 
 
 @unittest.skipUnless(BIN or REQUIRED, "Dedicated local Redis-compatible test binary not configured")
@@ -291,3 +388,31 @@ class GeoServiceTests(unittest.TestCase):
               f"3000 EVAL calls, p95 query {p95:.3f} ms, elapsed {time.perf_counter()-start:.2f}s; "
               f"server used_memory={self.client.info('memory')['used_memory']} bytes; "
               "not concurrent end-to-end capacity.",flush=True)
+
+
+    def test_real_service_dispatch_prefetch_and_phase_budget(self):
+        clock,market,ride = dispatch_fixture()
+        now=clock[0]
+        lat,lon=POINTS["Katy"]
+        row,status=self.put("driver-a",lat=lat,lon=lon,offset=-1,consent=20)
+        self.assertEqual(status,"UPDATED")
+        consents={"driver-a":DiscoveryConsent(self.geo.scope,1,now+timedelta(seconds=30))}
+        baseline=market._invitation_candidates(ride,1)
+        before=self.client.info("commandstats").get("cmdstat_eval",{}).get("calls",0)
+        snap=RedisDispatchProximity.prepare(self.geo,ride,now=now,
+                   availability=market._availability,consents=consents)
+        self.assertEqual(len(snap.leases),1)
+        self.assertEqual(snap.leases[0].driver,"driver-a")
+        self.assertLessEqual(snap.leases[0].expires_ms,int(row.consent_until.timestamp()*1000))
+        market._install_redis_dispatch_snapshot(snap)
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],1)
+        consents.clear()
+        self.assertEqual(market._invitation_candidates(ride,1),baseline)
+        self.assertEqual(market._dispatch_proximity_result["nearby_count"],0)
+        for phase in ("ASSIGNED","IN_PROGRESS","COMPLETED"):
+            skip=RedisDispatchProximity.prepare(self.geo,{**ride,"status":phase},now=now,
+                   availability=market._availability,consents=consents)
+            self.assertEqual(skip.source,"REDIS_PHASE_SKIPPED")
+        after=self.client.info("commandstats").get("cmdstat_eval",{}).get("calls",0)
+        self.assertEqual(after-before,1)
