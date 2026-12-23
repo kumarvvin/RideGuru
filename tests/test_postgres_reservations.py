@@ -10,6 +10,8 @@ import threading
 import unittest
 from uuid import uuid4
 
+from backend.postgres_pilot_accounts import PostgresPilotAccounts, _SessionReservations
+from backend import pilot_accounts
 from backend.postgres_reservations import (PostgresReservations, ReservationError,
                                            fingerprint, schema_name, instant, MIGRATIONS)
 
@@ -109,14 +111,122 @@ class PostgresReservationTests(unittest.TestCase):
     def test_migration_repeat_checksum_drift(self):
         self.db.migrate()
         with self.db.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],2)
         with tempfile.TemporaryDirectory() as d:
+            for migration in MIGRATIONS.glob("*.sql"):
+                shutil.copy(migration, Path(d)/migration.name)
             p=Path(d)/"001_reservations.sql"
-            shutil.copy(MIGRATIONS/p.name,p)
             p.write_text(p.read_text()+"\n-- changed\n")
             with self.assertRaisesRegex(RuntimeError,"checksum"):
                 self.db.migrate(Path(d))
         self.db.migrate()
+
+    def test_forward_upgrade_keeps_p1a_records(self):
+        schema = "rg_test_" + uuid4().hex
+        old = PostgresReservations(self.connect, schema)
+        def cleanup():
+            with old.transaction(setup=True) as c:
+                c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        self.addCleanup(cleanup)
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copy(MIGRATIONS/"001_reservations.sql", Path(folder)/"001_reservations.sql")
+            old.migrate(Path(folder))
+        with old.transaction() as c:
+            c.execute("INSERT INTO rider(id) VALUES (%s)", (self.rider,))
+        ride = old.request(self.rider, uid(), self.start, self.end, 2)
+        old.migrate()
+        self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
+        with old.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 2)
+
+    def authenticated(self):
+        facade = PostgresPilotAccounts(self.connect, self.schema)
+        secret = "synthetic-testing-passphrase"
+        members = {}
+        for name, role, actor in (("rider_one", "passenger", self.rider),
+                                  ("rider_two", "passenger", self.other),
+                                  ("driver_one", "driver", self.driver),
+                                  ("driver_two", "driver", self.driver2)):
+            principal = facade.provision_test_account(name, secret, role, actor)
+            login = facade.login(name, secret)
+            self.assertEqual(login["principal_id"], principal)
+            self.assertEqual(login["role"], role)
+            members[name] = (principal, login["token"])
+        return facade, secret, members
+
+    def test_authenticated_lifecycle_and_cross_account(self):
+        api, _, members = self.authenticated()
+        rider, other, driver, driver2 = [members[name][1] for name in
+            ("rider_one","rider_two","driver_one","driver_two")]
+        key = uid()
+        ride = api.request(rider, key, self.start, self.end, 2)["ride_id"]
+        self.assertEqual(api.request(rider, key, self.start, self.end, 2)["ride_id"], ride)
+        self.assertEqual(api.history(other), [])
+        self.assertEqual(api.history(rider)[0]["ride_id"], ride)
+        self.assert_error("FORBIDDEN", lambda: api.request(driver, uid(), self.start, self.end, 2))
+        self.invite(ride, self.driver)
+        self.assert_error("NOT_FOUND", lambda: api.offer(driver2, uid(), ride, 1, 7000))
+        offer = api.offer(driver, uid(), ride, 1, 7500)["offer_id"]
+        self.assert_error("NOT_FOUND", lambda: api.reserve(other, uid(), ride, 1, offer))
+        result = api.reserve(rider, uid(), ride, 1, offer)
+        self.assertEqual(result["status"], "RESERVED_TEST")
+        self.assert_error("NOT_FOUND", lambda: api.release(driver2, uid(), ride, 2))
+        self.assertEqual(api.release(driver, uid(), ride, 2)["status"], "REQUESTED")
+        self.assertEqual(api.cancel(rider, uid(), ride, 3)["status"], "CANCELED")
+        self.assertEqual(api.history(rider)[0]["status"], "CANCELED")
+        self.assertEqual(self.counts()[:4], (1,0,5,5))
+
+    def test_login_rotation_expiry_logout_disable_and_replay(self):
+        api, secret, members = self.authenticated()
+        principal, token = members["rider_one"]
+        self.assert_error("UNAUTHENTICATED", lambda: api.login("unknown_rider", secret))
+        self.assert_error("UNAUTHENTICATED", lambda: api.login("rider_one", "different-secret"))
+        self.assert_error("UNAUTHENTICATED", lambda: api.history("not-a-token"))
+        key = uid()
+        original = api.request(token, key, self.start, self.end, 2)
+        other_worker = PostgresPilotAccounts(self.connect, self.schema)
+        self.assertEqual(other_worker.history(token)[0]["ride_id"], original["ride_id"])
+        with self.db.transaction() as c:
+            digest, = c.execute("SELECT digest FROM pilot_session WHERE principal_id=%s",
+                                (principal,)).fetchone()
+            self.assertEqual(digest, pilot_accounts.token_digest(token))
+            self.assertNotEqual(digest, token)
+        replacement = other_worker.login("rider_one", secret)["token"]
+        self.assert_error("UNAUTHENTICATED", lambda: api.request(token, key, self.start, self.end, 2))
+        # Simulate rotation between actor resolution and the command transaction;
+        # the bound authorization hook must also reject a receipt replay.
+        stale_engine = _SessionReservations(self.connect, self.schema,
+                                             pilot_accounts.token_digest(token))
+        self.assert_error("UNAUTHENTICATED", lambda:
+            stale_engine.request(self.rider, key, self.start, self.end, 2))
+        self.assertEqual(api.request(replacement, key, self.start, self.end, 2), original)
+        with self.db.transaction() as c:
+            c.execute("""UPDATE pilot_session SET issued_at=clock_timestamp()-interval '2 hours',
+                expires_at=clock_timestamp()-interval '1 hour' WHERE principal_id=%s""", (principal,))
+        self.assert_error("UNAUTHENTICATED", lambda: api.history(replacement))
+        new = api.login("rider_one", secret)["token"]
+        api.logout(new)
+        self.assert_error("UNAUTHENTICATED", lambda: api.history(new))
+        fresh = api.login("rider_one", secret)["token"]
+        api.disable_test_account(principal)
+        self.assert_error("UNAUTHENTICATED", lambda: api.history(fresh))
+        self.assert_error("UNAUTHENTICATED", lambda: api.login("rider_one", secret))
+        self.assertEqual(self.counts(), (1,0,1,1,1))
+
+    def test_authenticated_two_workers_reserve_race(self):
+        api, _, members = self.authenticated()
+        rider=members["rider_one"][1]
+        ride=api.request(rider,uid(),self.start,self.end,2)["ride_id"]
+        offers=[]
+        for name,actor in (("driver_one",self.driver),("driver_two",self.driver2)):
+            self.invite(ride,actor)
+            offers.append(api.offer(members[name][1],uid(),ride,1,8000)["offer_id"])
+        worker=PostgresPilotAccounts(self.connect,self.schema)
+        a,b=self.parallel(lambda:api.reserve(rider,uid(),ride,1,offers[0]),
+                          lambda:worker.reserve(rider,uid(),ride,1,offers[1]))
+        self.assertEqual(sum(isinstance(x,dict) for x in (a,b)),1)
+        self.assertIn("STALE_RIDE",(a,b))
+        self.assertEqual(self.counts(),(1,1,4,4,4))
 
     def test_request_idempotency_and_scope(self):
         key=uid()
