@@ -16,6 +16,7 @@ import { Icon } from "./src/icons";
 
 const TAB_ICONS: Record<string, string> = { book: "search", trips: "list", account: "user", today: "sun", rides: "route", calendar: "calendar", earnings: "trend" };
 import { tr } from "./src/i18n";
+import { STAGING } from "./src/staging";
 
 const TABS = {
   rider: [["book", "Book"], ["trips", "Trips"], ["account", "Account"]],
@@ -26,9 +27,10 @@ const STORE = "rg.mobile.connection";
 
 // Keep the connection between visits on the web; phones start fresh (no extra storage dependency).
 function loadConnection(): Connection {
-  const fallback: Connection = { baseUrl: defaultBaseUrl(), mode: "demo", actor: "rider-a", session: null };
+  const fallback: Connection = { baseUrl: defaultBaseUrl(), mode: STAGING ? "pilot" : "demo", actor: "rider-a", session: null };
   try {
-    const raw = globalThis.localStorage?.getItem(STORE);
+    const raw = STAGING ? globalThis.sessionStorage?.getItem("rg.stage.mobile") : globalThis.localStorage?.getItem(STORE);
+    if (STAGING) return { ...fallback, session: raw ? JSON.parse(raw).session : null };
     return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
   } catch {
     return fallback;
@@ -37,7 +39,8 @@ function loadConnection(): Connection {
 
 function saveConnection(c: Connection) {
   try {
-    globalThis.localStorage?.setItem(STORE, JSON.stringify(c));
+    if (STAGING) globalThis.sessionStorage?.setItem("rg.stage.mobile", JSON.stringify({ session: c.session }));
+    else globalThis.localStorage?.setItem(STORE, JSON.stringify(c));
   } catch {
     /* private browsing: keep it in memory */
   }

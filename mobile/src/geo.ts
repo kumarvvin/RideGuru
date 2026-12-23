@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { STAGING } from "./staging";
 // Map maths shared by the trip map and live location. Mirrors web/app.html.
 import appData from "./data/app-data.json";
 
@@ -48,8 +49,9 @@ let modeMemory: MapMode = "off";
 export function mapMode(): MapMode {
   try {
     const value = globalThis.localStorage?.getItem(MAP_PREF);
-    if (value === "local" || value === "on" || value === "off") return value;
+    if (value === "local" || value === "on" || value === "off") return STAGING && value === "on" ? "local" : value;
   } catch { /* memory only */ }
+  if (STAGING && modeMemory === "on") return "local";
   return modeMemory;
 }
 export function setMapMode(mode: MapMode) {

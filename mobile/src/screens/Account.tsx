@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Choose the server and who you are: demo identities or a signed-in test account.
+import { STAGING } from "../staging";
 import { BlockedCard } from "./Blocks";
 import React, { useContext, useState } from "react";
 import { Platform, View } from "react-native";
@@ -26,7 +27,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
   const [password, setPassword] = useState("");
   const [creating, setCreating] = useState<"rider" | "driver" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [method, setMethod] = useState<"phone" | "password">("phone");
+  const [method, setMethod] = useState<"phone" | "password">(STAGING ? "password" : "phone");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [challenge, setChallenge] = useState<PhoneChallenge | null>(null);
@@ -80,7 +81,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
     <View style={{ gap: 16 }}>
       <H1>Account</H1>
       <Banner kind="warn">Test mode. Use invented names only. No real rides, payments or personal details.</Banner>
-      <Card>
+      {!STAGING ? <Card>
         <H2>Server</H2>
         <Field label="RideGuru server address" value={baseUrl} onChangeText={setBaseUrl} autoCapitalize="none"
           autoCorrect={false} keyboardType="url" placeholder={Platform.OS === "web" ? "This site" : "http://192.168.1.10:8081"}
@@ -88,7 +89,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
         <Muted small>Demo server: port 8081. Signed-in server: port 8082. See mobile/README.md.</Muted>
         <Segmented label="Mode" value={conn.mode} onChange={setMode}
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
-      </Card>
+      </Card> : null}
       {signedIn ? <EmergencyCard /> : null}
       {signedIn && !(conn.mode === "demo" ? conn.actor.startsWith("driver") : conn.session?.account.role === "driver") ? <BlockedCard /> : null}
       {signedIn ? <TravelCard /> : null}
@@ -100,7 +101,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
       <Card>
         <H2>Street map</H2>
         <Segmented label="Street map" value={street} onChange={(v: MapMode) => { setMapMode(v); setStreet(v); }}
-          options={Platform.OS === "web" ? [["off", "Drawing"], ["local", "Local map"], ["on", "OSM pictures"]] : [["off", "Off"], ["on", "On"]]} />
+          options={STAGING ? [["off", "Drawing"], ["local", "Local map"]] : Platform.OS === "web" ? [["off", "Drawing"], ["local", "Local map"], ["on", "OSM pictures"]] : [["off", "Off"], ["on", "On"]]} />
         <Muted small>Local map uses synthetic test streets or a configured local tile server. OSM pictures share the trip area with OpenStreetMap.</Muted>
       </Card>
       {conn.mode === "demo" ? (
@@ -156,7 +157,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
       ) : (
         <Card>
           <H2>{creating ? "Create a test account" : "Sign in"}</H2>
-          {!creating ? <Segmented label="Sign in with" value={method} onChange={setMethod} options={[["phone", "Phone code"], ["password", "Username"]]} /> : null}
+          {!STAGING && !creating ? <Segmented label="Sign in with" value={method} onChange={setMethod} options={[["phone", "Phone code"], ["password", "Username"]]} /> : null}
           {creating ? (
             <Segmented label="Account type" value={creating} onChange={setCreating}
               options={[["rider", "I'm a rider"], ["driver", "I'm a driver"]]} />
@@ -166,8 +167,8 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
           {error ? <Banner kind="warn">{error}</Banner> : null}
           <Button label={creating ? "Create account" : "Sign in"} onPress={signIn}
             disabled={username.length < 3 || password.length < 12} />
-          <Button kind="ghost" label={creating ? "I already have an account" : "Create a test account"}
-            onPress={() => setCreating(creating ? null : "rider")} />
+          {!STAGING ? <Button kind="ghost" label={creating ? "I already have an account" : "Create a test account"}
+            onPress={() => setCreating(creating ? null : "rider")} /> : null}
         </Card>
       )}
     </View>
