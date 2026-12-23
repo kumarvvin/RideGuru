@@ -2595,6 +2595,41 @@ def mobile_tips(browser, log):
         log("phone: rider tipped, changed it to $7; the driver saw it")
 
 
+def guest_booking(browser, log):
+    """#133: Rider A arranges a ride for Rider B. Nothing is booked until B accepts on the web; A sees it on the phone."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        at = (datetime.now(timezone.utc) + timedelta(hours=3)).replace(second=0, microsecond=0).isoformat()
+        sent = demo_post(base, "rider-a", "/guest-bookings", {"request_id": "e2e-guest-1", "traveler": "rider-b", "itinerary": {
+            "origin": {"lat": 29.7858, "lon": -95.8244, "label": "Test point, Katy"},
+            "destination": {"lat": 29.7600, "lon": -95.6200, "label": "Test point, West Houston"},
+            "pickup_at": at, "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 0}})
+        check(sent["status"] == "PENDING", "proposal pending: " + str(sent["status"]))
+        check(demo_get(base, "rider-b", "/requests") == [], "nothing booked before consent")
+        web = Screen(browser, base, "guest-web")
+        web.as_demo("Rider B")
+        web.tab("Trips")
+        card = web.page.locator(f'[data-guest-received="{sent["id"]}"]')
+        card.wait_for(timeout=5000)
+        check("arranged a ride for you" in card.inner_text(), "traveler sees the proposal")
+        card.locator("[data-guest-share]").check()
+        card.locator('button:has-text("Accept and request offers")').click()
+        for _ in range(20):
+            time.sleep(0.3)
+            if "It's your ride now" in web.toast():
+                break
+        check("It's your ride now" in web.toast(), "accepted: " + web.toast())
+        rides = demo_get(base, "rider-b", "/requests")
+        check(len(rides) == 1 and rides[0]["booked_by_name"] == "Rider A", "the ride is the traveler's, arranged by Rider A")
+        check(demo_get(base, "rider-a", "/requests") == [], "not the booker's ride")
+        phone = Phone(browser, url, "guest-phone")
+        phone.tab("Trips")
+        time.sleep(1.0)
+        check("Rides you arranged" in phone.text() and "Accepted" in phone.text() and "Getting offers" in phone.text(),
+              "booker sees the shared status on the phone: " + phone.text()[:400])
+        check(not web.errors and not phone.errors, web.errors + phone.errors)
+        log("rider A proposed; rider B accepted and shared on the web; rider A sees it on the phone; nothing booked before consent")
+
+
 JOURNEYS = {
     "mobile_tips": mobile_tips,
     "tips": tips,
@@ -2621,6 +2656,7 @@ JOURNEYS = {
     "tolls": tolls,
     "delete_account": delete_account,
     "admin_team": admin_team,
+    "guest_booking": guest_booking,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,
     "mobile_booking": mobile_booking,
