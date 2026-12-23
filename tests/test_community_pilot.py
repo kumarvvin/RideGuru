@@ -594,6 +594,43 @@ class PilotTests(unittest.TestCase):
         self.action(r,"driver-test","complete")
         self.assertEqual(len(self.get("review-test","/finance-journal")),1)
 
+    def test_underway_map_budget_preserves_safety_and_payment(self):
+        r=self.assigned(); path=f"/requests/{r['id']}/location"
+        line=[[29.78,-95.82],[29.99,-95.34]]
+        with patch("backend.road_routing.shape",return_value=line) as shape:
+            self.assertEqual(self.current(r)["route_shape"],line)
+            self.assertGreater(shape.call_count,0)
+            self.now+=timedelta(hours=1)
+            self.action(r,"driver-test","driver-stage",stage="EN_ROUTE")
+            self.action(r,"driver-test","driver-stage",stage="ARRIVED")
+            pin=self.action(r,"rider-test","issue-pin",identity_matched=True)["pin"]
+            self.action(r,"driver-test","start",pin=pin)
+            shape.reset_mock()
+            underway=self.current(r)
+            self.assertEqual(underway["status"],"IN_PROGRESS")
+            self.assertNotIn("route_shape",underway)
+            self.assertNotIn("pickup_eta_min",underway)
+            self.assertGreater(underway["dropoff_eta_min"],0)
+            shape.assert_not_called()
+            self.assertEqual(self.get("rider-test",path)["peer_status"],"NOT_SHARED")
+            point={"lat":29.78,"lon":-95.82,"accuracy_m":10,
+                   "observed_at":self.now.isoformat(),"source":"SIMULATOR"}
+            self.bad(409,lambda:self.post("driver-test",path,point))
+            self.post("driver-test",path+"-consent",{"share":True})
+            self.post("driver-test",path,point)
+            self.now+=timedelta(seconds=12)
+            self.assertIsNotNone(self.get("rider-test",path)["peer_location"])
+            self.post("driver-test",path,{**point,"observed_at":self.now.isoformat()})
+            self.now+=timedelta(seconds=31)
+            self.assertIsNone(self.get("rider-test",path)["peer_location"])
+            self.post("driver-test",path+"-consent",{"share":False})
+            self.assertEqual(self.get("rider-test",path)["peer_status"],"NOT_SHARED")
+            self.now+=timedelta(minutes=10)
+            self.action(r,"driver-test","complete")
+            self.assertEqual(self.current(r)["status"],"COMPLETED")
+            self.assertEqual(self.payinfo(r)["state"],"CAPTURED")
+            shape.assert_not_called()
+
     def test_location_requires_consent_and_only_current_participants(self):
         r=self.assigned();path=f"/requests/{r['id']}/location"
         point={"lat":29.12345678,"lon":-95.98765432,"accuracy_m":5,"observed_at":self.now.isoformat(),"source":"SIMULATOR"}
