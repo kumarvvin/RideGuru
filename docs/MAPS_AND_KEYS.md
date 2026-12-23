@@ -24,6 +24,8 @@ our server ──► OSRM route planner                    (backend/road_routing
   answered. Each device is limited to 30 searches a minute.
 - Without a route planner, prices use the straight-line estimate. Quotes say which
   one was used: `distance_source` is `ROAD` or `STRAIGHT_LINE`.
+- The street map on this device (#86, Account → Street map) loads MapLibre and its synthetic
+  streets from our server too: `docs/STREET_MAP.md`.
 - The driver's "Navigate with" button only opens the driver's own maps app
   (Google Maps, Apple Maps, Waze, Organic Maps or OsmAnd). It needs no key.
 
@@ -42,6 +44,7 @@ rely on that.
 | `RIDEGURU_HERE_KEY` | HERE Geocoding & Search key (secret) | HERE skipped |
 | `RIDEGURU_OSRM_URL` | OSRM route planner, e.g. `http://127.0.0.1:5000` | straight-line prices |
 | `AERO_PILOT_OSRM_PORT` | Local pilot only: OSRM on `127.0.0.1:<port>` | none |
+| `RIDEGURU_LOCAL_MAP_STYLE` | #86: style URL of your own tile server on this machine, e.g. `http://127.0.0.1:8080/styles/basic/style.json` (loopback only) | synthetic test streets |
 
 A keyed provider listed in `RIDEGURU_GEOCODERS` without its key is skipped silently.
 Example order once a key exists: `RIDEGURU_GEOCODERS=tomtom,photon,nominatim`.

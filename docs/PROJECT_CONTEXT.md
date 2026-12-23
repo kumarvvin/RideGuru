@@ -138,10 +138,11 @@ Decision record from the research and owner discussion.
     (`osmand.api://navigate`) links have not been tried on a real Android phone yet.
   - Tests: `tests/test_maps_geocoding.py` (fake providers and fake OSRM),
     `tests/test_navigate_with.py` (web and phone code run in node).
-- Not done, follow-up issue #86: street map on by default (MapLibre with OpenFreeMap
-  tiles) and a draggable pickup pin. It needs an owner privacy decision (the map is off
-  by default so tile hosts don't see trip areas), a vendored MapLibre with CSP changes
-  on web, and a native module and dev build on the phone.
+- #86 (scope approved on revision `cb6200c6…`): a street map on this device (MapLibre GL JS
+  6.23.1, vendored and served same-origin, synthetic test streets, no outside requests), opt-in in
+  Account; a pickup pin that can be dragged, moved with the arrow keys or buttons, re-quotes on every
+  move and can be put back; the same pin buttons on the phone. Public tile hosts (OpenFreeMap, OSM
+  default, Google) are still not approved. Details: `docs/STREET_MAP.md`.
 - Still planned: a 50-address provider test at Katy addresses comparing Photon,
   Nominatim, Geoapify, TomTom, HERE and Google before choosing. It needs network access
   to the providers and the owner's keys.

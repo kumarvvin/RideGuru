@@ -1262,7 +1262,28 @@
     "Getting offers": "Recibiendo ofertas",
     "Driver confirmed": "Conductor confirmado",
     "No driver found": "No hubo conductor",
-    "Trip over": "Viaje terminado"
+    "Trip over": "Viaje terminado",
+    "Estimated path, not roads": "Trayecto estimado, no por calles",
+    "Road route": "Ruta por calles",
+    "Synthetic test streets, not real streets": "Calles de prueba sintéticas, no reales",
+    "Local tile server": "Servidor de mapas local",
+    "Pickup set by pin": "Recogida fijada con el pin",
+    "Check it's the right spot: the driver comes here.": "Comprueba que es el lugar correcto: el conductor viene aquí.",
+    "Move pickup pin": "Mover el pin de recogida",
+    "Move the pickup pin": "Mover el pin de recogida",
+    "Put the pin back": "Volver a poner el pin",
+    "Move pickup pin north about 30 m": "Mover el pin de recogida unos 30 m al norte",
+    "Move pickup pin south about 30 m": "Mover el pin de recogida unos 30 m al sur",
+    "Move pickup pin west about 30 m": "Mover el pin de recogida unos 30 m al oeste",
+    "Move pickup pin east about 30 m": "Mover el pin de recogida unos 30 m al este",
+    "Pickup pin. Drag it, or use the arrow keys, to fine-tune where the driver meets you.": "Pin de recogida. Arrástralo o usa las flechas para ajustar dónde te recoge el conductor.",
+    "Plain drawing": "Dibujo simple",
+    "Street map on this device": "Mapa de calles en este dispositivo",
+    "OpenStreetMap pictures": "Imágenes de OpenStreetMap",
+    "Default. Nothing is loaded from anywhere.": "Predeterminado. No se carga nada de ningún sitio.",
+    "MapLibre, from RideGuru's own server. Synthetic test streets for now, not real streets. Nothing is sent to other sites.": "MapLibre, desde el propio servidor de RideGuru. Por ahora, calles de prueba sintéticas, no reales. No se envía nada a otros sitios.",
+    "OpenStreetMap pictures on": "Imágenes de OpenStreetMap activadas",
+    "This browser can't draw the street map; showing the plain drawing.": "Este navegador no puede dibujar el mapa de calles; se muestra el dibujo simple."
   },
   "patterns": [
     [
@@ -2352,6 +2373,14 @@
     [
       "^Note for the driver: (.+)$",
       "Nota para el conductor: {1}"
+    ],
+    [
+      "^Pin near (.+)$",
+      "Pin cerca de {1}"
+    ],
+    [
+      "^Pickup set by pin: (.+)\\. Check it's the right spot: the driver comes here\\.$",
+      "Recogida fijada con el pin: {1}. Comprueba que es el lugar correcto: el conductor viene aquí."
     ]
   ]
 }

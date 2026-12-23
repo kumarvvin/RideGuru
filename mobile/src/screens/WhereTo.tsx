@@ -22,7 +22,9 @@ import type { FlashListing } from "./Flash";
 import { TimePicker } from "./Book";
 import { WhoRides, proposeFor } from "./Guest";
 
-export type Point = { lat: number; lon: number; label: string; area?: string | null; approximate?: boolean };
+export type Point = { lat: number; lon: number; label: string; area?: string | null; approximate?: boolean; pin?: boolean };
+// #86: about 30 m per press of a "Move pickup pin" button (same as the web app).
+const PIN_DEG = 0.0003;
 type Quote = components["schemas"]["Quote"];
 
 export const AIRPORT_POINTS: Point[] = [
@@ -117,6 +119,8 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const { api, conn, toast, refresh, setTab } = useApp();
   const pilot = conn.mode === "pilot";
   const [pickup, setPickup] = useState<Point | null>(null);
+  const [pinFrom, setPinFrom] = useState<Point | null>(null);
+  const pinSeq = useRef(0);
   const [dropoff, setDropoff] = useState<Point | null>(null);
   const [searching, setSearching] = useState(false);
   const [later, setLater] = useState(false);
@@ -128,13 +132,14 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   const [forWhom, setForWhom] = useState<"ME" | "OTHER">("ME");
   const [traveler, setTraveler] = useState("");
   const [notePickup, setNotePickup] = useState<string | null>(null);
+  // Declared before savedAt uses it during render (it was after it: choosing a pickup crashed the screen).
+  const saved = places.saved;
   const savedAt = (p: { lat: number; lon: number }) =>
     [saved.home, saved.work, ...places.others].find((x) => x && x.lat === p.lat && x.lon === p.lon);
-  if (pickup && notePickup !== pickup.label) {
+  if (pickup && notePickup !== pickup.label && !pickup.pin) {   // #86: moving the pin keeps the note
     setNotePickup(pickup.label);
     setNote(savedAt(pickup)?.note ?? "");
   }
-  const saved = places.saved;
   const [saving, setSaving] = useState<SavedKind | null>(null);
   const [editPlaces, setEditPlaces] = useState(false);
   const [driverPick, setDriverPick] = useState<DriverPick>({ driver: "", policy: "FIRST" });
@@ -171,7 +176,25 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
       .catch((e: Error) => live && setQuoteError(e.message));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.label, dropoff?.label, later, laterAt.getTime()]);
+  }, [pickup?.lat, pickup?.lon, dropoff?.lat, dropoff?.lon, later, laterAt.getTime()]);   // the points, not their labels
+
+  // #86: fine-tune the pickup. The point is exactly where the rider moved it; the label is the nearest address
+  // the server's reverse search finds. The quote re-runs (the server checks the service area).
+  const movePin = (dlat: number, dlon: number) => {
+    if (!pickup) return;
+    const from = pickup.pin ? pinFrom : pickup;
+    if (!pickup.pin) setPinFrom(pickup);
+    const next: Point = { lat: +(pickup.lat + dlat * PIN_DEG).toFixed(5), lon: +(pickup.lon + dlon * PIN_DEG).toFixed(5),
+      label: ("Pin near " + shortLabel((from ?? pickup).label)).slice(0, 160), pin: true };
+    const seq = ++pinSeq.current;
+    setPickup(next);
+    api.geo("/geo/reverse", { lat: next.lat, lon: next.lon }).then((data) => {
+      const f = data.features?.[0];
+      if (f && pinSeq.current === seq) setPickup((cur) => cur && cur.pin && cur.lat === next.lat && cur.lon === next.lon
+        ? { ...cur, label: ("Pin near " + featurePoint(f).label).slice(0, 160) } : cur);
+    }).catch(() => { /* keep "Pin near …" */ });
+  };
+  const unpin = () => { pinSeq.current++; if (pinFrom) setPickup(pinFrom); setPinFrom(null); };
 
   const useHere = () => {
     const geo = (globalThis.navigator as Navigator | undefined)?.geolocation;
@@ -412,6 +435,19 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           ? quote.duration_min + "–" + quote.duration_traffic_min + " min" : quote.duration_min + " min")}</Muted> : null}
         {quote?.traffic && quote.traffic !== "FREE" ? <Muted small testID="traffic">{(quote.traffic === "HEAVY" ? "Rush hour: " : "Some traffic: ") + "typical for this time. The price doesn't change."}</Muted> : null}
       </View>
+      {pickup.pin ? <Banner>{"Pickup set by pin: " + pickup.label + ". Check it's the right spot: the driver comes here."}</Banner> : null}
+      <Row style={{ alignItems: "center", gap: 6 }}>
+        <Muted small>Move pickup pin</Muted>
+        <View style={{ flex: 1 }} />
+        {([["↑", "north", 1, 0], ["↓", "south", -1, 0], ["←", "west", 0, -1], ["→", "east", 0, 1]] as const).map(([glyph, dir, a, b]) => (
+          <Pressable key={dir} accessibilityRole="button" accessibilityLabel={"Move pickup pin " + dir + " about 30 m"} testID={"pin-" + dir}
+            onPress={() => movePin(a, b)}
+            style={{ width: 44, height: 44, borderRadius: 12, borderWidth: 1, borderColor: "#2a3650", backgroundColor: C.surface, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ fontSize: 18, color: C.ink }}>{glyph}</Text>
+          </Pressable>
+        ))}
+      </Row>
+      {pickup.pin ? <Button kind="ghost" label="Put the pin back" onPress={unpin} testID="pin-undo" /> : null}
       {quoteError ? <Banner kind="warn">{quoteError}</Banner> : null}
       {!quote && !quoteError ? <Muted>Finding prices…</Muted> : null}
       {deal ? <Banner kind="warn">{`↘ A driver heading to ${deal.zone} offers ${deal.discount_percent}% off. Choose Get offers to receive it.`}</Banner> : null}
