@@ -8,9 +8,10 @@ import type { Api, Ride } from "../api/client";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { ends, isAirport, shortLabel } from "../format";
-import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, milesBetween, routeAt, streetMapOn, type LatLon } from "../geo";
+import { APPROACH_MS, POINTS, TILE_URL, approachStart, estimateTo, mercator, milesBetween, routeAt, streetMapOn, mapMode, roadShape, type LatLon } from "../geo";
 import { Banner, Button, C, Muted, Row, Text } from "../ui";
 import { HelpButton } from "./Help";
+import { LocalStreetMap } from "./LocalStreetMap";
 
 type LocationView = components["schemas"]["LocationView"];
 type Marks = { car?: LatLon | null; person?: LatLon | null; carTo?: LatLon | null; shape?: LatLon[] | null };
@@ -49,7 +50,7 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
   const from = nameOf(fromEnd), to = nameOf(toEnd);
   if (!A || !B) return null;
   const pad = 30;
-  const shape = marks.shape && marks.shape.length >= 2 ? marks.shape : null;
+  const shape = roadShape(marks.shape);
   const pts = [A, B, marks.car, marks.person, ...(shape ?? [])].filter(Boolean) as LatLon[];
   let z = exact ? 15 : 13;
   let box = [0, 0, 0, 0];
@@ -110,6 +111,10 @@ export function TripMap({ from: fromEnd, to: toEnd, marks = {} }: { from: MapEnd
       {person ? dot(person, 12, "#c4b5fd", "person") : null}
       {car ? <View testID="map-car" style={{ position: "absolute", left: car[0] - 9, top: car[1] - 9, width: 18, height: 18, borderRadius: 9, backgroundColor: "#86efac", borderWidth: 2.5, borderColor: C.bg }} /> : null}
       {street ? <Text style={{ position: "absolute", right: 4, bottom: 2, fontSize: 8, color: "#cbd5e1" }}>© OpenStreetMap contributors</Text> : null}
+      <LocalStreetMap enabled={mapMode() === "local"} model={{ from: A, to: B, shape, car: marks.car, person: marks.person, fromLabel: from, toLabel: to }} />
+      <Text testID="route-source" style={{ position: "absolute", right: 5, top: 4, backgroundColor: C.bg, padding: 4, fontSize: 10, color: C.ink }}>
+        {shape ? "Road route" : "Estimated path, not roads"}
+      </Text>
     </View>
   );
 }
@@ -273,3 +278,4 @@ export function TripTracker({ r, driver }: { r: Ride; driver: boolean }) {
     </View>
   );
 }
+

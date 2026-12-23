@@ -110,3 +110,10 @@ to `sketchSvg()`. The pin buttons don't depend on MapLibre.
 - Real streets by default (needs the owner's decision on a tile host, or a self-hosted tile server).
 - A native map on the phone (needs a development build).
 - Real-device evidence (Capacitor, iOS Safari, Android).
+
+## Exported phone app on desktop (follow-up)
+
+The Expo **web export**, when served by `scripts/mobile_web.py`, can now explicitly choose **Show street map on this device** on the Book home screen or Account → Street map → Local map. It uses the exact same vendored MapLibre and synthetic street source (or a configured loopback tile style), through the existing local backend relay. No provider key or new dependency. The home preview starts at the labelled Katy test area, not a guessed device location; a selected pickup replaces that center. Booking passes validated road geometry from a ROAD quote to the renderer, otherwise labels the estimated path; authorized driver/passenger points remain assignment-scoped. Native Expo Go still uses its existing fallback, and the non-drag pin controls remain available on web and native. Drawing is the default; the legacy public OSM pictures are still a separate explicit preference. The renderer only permits the relay origin and the configured loopback tile origin; missing map assets or WebGL fall back to the drawing. The relay preserves the worker's Content-Security-Policy and resource headers.
+
+For synthetic desktop testing, `python -m unittest discover -s tests -p test_mobile_local_map.py` covers the module/relay and an optional actual browser harness. `python scripts/app_e2e.py street_map` must draw the exported phone home map, quote map, preserve the pin/re-quote journey and make zero external map requests. This does not provide real GPS, nearby pre-assignment cars, live traffic, real streets without a local tile server, or production readiness.
+

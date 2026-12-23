@@ -79,6 +79,11 @@ def make_handler(dist, backend):
             self.send_response(res.status)
             self.send_header("Content-Type", res.getheader("Content-Type", "application/json"))
             self.send_header("Content-Length", str(len(data)))
+            # Preserve the backend's map worker policy and resource headers through the local relay.
+            for name in ("Content-Security-Policy", "X-Content-Type-Options", "Cross-Origin-Resource-Policy", "Cache-Control"):
+                value = res.getheader(name)
+                if value:
+                    self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
