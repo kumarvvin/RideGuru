@@ -206,7 +206,7 @@ COMPONENTS = {
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
-        {"booked_by_name": S, "guest_booking": UUID, "comfort": ref("Comfort"), "flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+        {"booking_ref": {"type": "string", "pattern": "^RB-[0-9A-F]{8}$"}, "booked_by_name": S, "guest_booking": UUID, "comfort": ref("Comfort"), "flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
          "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),

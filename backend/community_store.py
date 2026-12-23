@@ -133,6 +133,49 @@ class _Archive:
                WHERE status='COMPLETED' AND driver IS NOT NULL GROUP BY driver""")}
         return {"riders": riders, "drivers": drivers}
 
+    # ---- #134: the operations workbench searches history in the database, a page at a time ----
+    ARCHIVE_FILTERS = {
+        "ids": lambda v: ("ride_id IN (%s)" % ",".join("?" * len(v)), list(v)),
+        "id_prefix": lambda v: ("ride_id >= ? AND ride_id < ?", [v, v + "."]),   # an 8-hex booking reference
+        "person": lambda v: ("(passenger IN (%s) OR driver IN (%s))" % (",".join("?" * len(v)), ",".join("?" * len(v))), list(v) * 2),
+        "status": lambda v: ("status IN (%s)" % ",".join("?" * len(v)), list(v)),
+        # Times are stored with the offset they were booked in: compare instants, not text.
+        "since": lambda v: ("julianday(pickup_at) >= julianday(?)", [v]),
+        "before": lambda v: ("julianday(pickup_at) < julianday(?)", [v]),
+        "vehicle": lambda v: ("json_extract(ride,'$.vehicle') = ?", [v]),
+        "airport": lambda v: ("json_extract(ride,'$.airport') = ?", [v]),
+        "profile": lambda v: ("IFNULL(json_extract(ride,'$.trip_profile.kind'),'PERSONAL') = ?", [v]),
+    }
+
+    def _where(self, filters):
+        conds, args = [], []
+        for name, value in filters.items():
+            cond, more = self.ARCHIVE_FILTERS[name](value)
+            conds.append(cond)
+            args += more
+        return (" WHERE " + " AND ".join(conds) if conds else ""), args
+
+    def search(self, filters, newest_first, limit):
+        """(total, [(ride_id, pickup_at)] of the first `limit` in pickup order) for these filters."""
+        where, args = self._where(filters)
+        total = self.db.execute("SELECT count(*) FROM ride_archive" + where, args).fetchone()[0]
+        order = " ORDER BY julianday(pickup_at) DESC, ride_id DESC" if newest_first else " ORDER BY julianday(pickup_at), ride_id"
+        keys = self.db.execute("SELECT ride_id, pickup_at FROM ride_archive" + where + order + " LIMIT ?", args + [int(limit)]).fetchall()
+        return total, [tuple(k) for k in keys]
+
+    def window_counts(self, since, before):
+        return dict(self.db.execute("SELECT status, count(*) FROM ride_archive WHERE julianday(pickup_at) >= julianday(?) "
+                                    "AND julianday(pickup_at) < julianday(?) GROUP BY status",
+                                    (since, before)))
+
+    def people_index(self):
+        """Everyone who appears in history: {id: (rides, completed, cancelled, last pickup)} for riders, and driver ids."""
+        riders = {p: (n, c or 0, x or 0, last) for p, n, c, x, last in self.db.execute(
+            """SELECT passenger, count(*), SUM(status='COMPLETED'), SUM(status IN ('CANCELLED','EXPIRED')), MAX(pickup_at)
+               FROM ride_archive GROUP BY passenger""")}
+        drivers = {d for (d,) in self.db.execute("SELECT DISTINCT driver FROM ride_archive WHERE driver IS NOT NULL")}
+        return riders, drivers
+
     def money(self):
         q = lambda sql: self.db.execute("SELECT " + sql + " FROM ride_archive WHERE status='COMPLETED'").fetchone()[0] or 0
         return {

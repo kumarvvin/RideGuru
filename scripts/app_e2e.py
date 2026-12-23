@@ -2816,6 +2816,91 @@ def guest_booking(browser, log):
         log("rider A proposed; rider B accepted and shared on the web; rider A sees it on the phone; nothing booked before consent")
 
 
+def ops_workbench(browser, log):
+    """#134: the operations workbench. Dashboard counts open filtered rides; search by booking reference;
+    filters; the ride panel by keyboard with its recovery state; riders with no trips; Spanish; tablet width; CSV."""
+    with server(pilot=False) as base:
+        pickup = datetime.now(timezone.utc) + timedelta(hours=3)
+        for n, rider in enumerate(("rider-a", "rider-a")):
+            demo_post(base, rider, "/itineraries", {"request_id": f"ops-itin-00{n}", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                      "pickup_at": (pickup + timedelta(hours=n)).isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        rides = demo_get(base, "rider-a", "/requests")
+        ref = rides[0]["booking_ref"]
+        check(re.fullmatch(r"RB-[0-9A-F]{8}", ref or ""), "the rider's ride has a booking reference: " + str(ref))
+        context = browser.new_context(viewport={"width": 1280, "height": 860}, accept_downloads=True)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("localStorage.setItem('rg.staff', 'staff-ops'); localStorage.setItem('rg.lang', 'en')")
+        page.goto(base + "/admin")
+        page.wait_for_selector("[data-dashboard='today']", timeout=8000)
+        tiles = page.locator("[data-ride-tiles]").inner_text()
+        check("Waiting for a driver" in tiles and "Late to start" in tiles, "the dashboard shows the ride queues: " + tiles[:200])
+        check(page.locator("[data-as-of]").count() == 1, "the dashboard says when it was updated")
+        page.click("[data-window='last_7d']")
+        page.wait_for_selector("[data-dashboard='last_7d']", timeout=5000)
+        page.click("[data-tile-flag='unassigned']")
+        page.wait_for_selector("[data-rides]", timeout=5000)
+        check(page.locator("#ride-flag").input_value() == "unassigned" and page.locator("tr[data-ride]").count() == 2,
+              "the Waiting tile opens the rides waiting for a driver")
+        page.click("[data-clear]")
+        page.wait_for_selector("[data-rides]", timeout=5000)
+        page.fill("#ride-search", ref.lower())
+        page.keyboard.press("Enter")
+        time.sleep(1.0)
+        check(page.locator("tr[data-ride]").count() == 1 and page.locator(f"[data-ref='{ref}']").count() == 1, "search by reference finds one ride")
+        page.select_option("#ride-status", "COMPLETED")
+        time.sleep(1.0)
+        check("No rides match these filters." in page.inner_text("main"), "a filter with no match says so")
+        page.click("[data-clear]")
+        time.sleep(1.0)
+        row = page.locator(f"tr[data-ride='{rides[0]['id']}']")
+        row.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(f"[data-drawer-ref='{ref}']", timeout=5000)
+        check(page.evaluate("document.activeElement.id") == "drawer-close", "the panel takes focus")
+        page.keyboard.press("Escape")
+        time.sleep(0.3)
+        check(page.locator("#drawer").is_hidden() and page.evaluate("document.activeElement.dataset.ride") == rides[0]["id"],
+              "Escape closes the panel and focus goes back to the row")
+        with page.expect_download() as got:
+            page.click("[data-export]")
+        csv = Path(got.value.path()).read_text()
+        check(csv.startswith("booking_ref,pickup_at,status") and ref in csv and len(csv.splitlines()) == 3
+              and (rides[0].get("pickup_point") or {}).get("label", "@@") not in csv, "the CSV has the page's rows and no pickup address: " + csv[:400])
+
+        page.click('nav button[data-section="people"]')
+        page.wait_for_selector("[data-riders]", timeout=5000)
+        people = page.inner_text("main")
+        check("No trips yet" in people and "Has ridden" in people, "riders with and without trips are listed: " + people[:300])
+        page.click("[data-kind='driver']")
+        page.wait_for_selector("[data-drivers]", timeout=5000)
+        page.fill("#people-search", "driver-unv")
+        page.keyboard.press("Enter")
+        time.sleep(1.0)
+        check(page.locator("tr[data-person]").count() == 1 and "Held" in page.inner_text("main"), "the unverified driver shows as held")
+
+        page.select_option("#lang-pick", "es")
+        time.sleep(1.2)
+        check("Pasajeros y conductores" in page.inner_text("main") and "Retenido" in page.inner_text("main"), "the console in Spanish: " + page.inner_text("main")[:200])
+        page.click('nav button[data-section="rides"]')
+        page.wait_for_selector("[data-rides]", timeout=5000)
+        check("Recogida desde" in page.inner_text("main") and "Esperando conductor" in page.inner_text("main"), "rides in Spanish")
+        if os.environ.get("RIDEGURU_E2E_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["RIDEGURU_E2E_SHOTS"]) / "ops-workbench-es.png"))
+        page.select_option("#lang-pick", "en")
+        time.sleep(1.0)
+
+        page.set_viewport_size({"width": 820, "height": 1100})
+        time.sleep(0.6)
+        check(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "tablet width: the page doesn't scroll sideways")
+        if os.environ.get("RIDEGURU_E2E_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["RIDEGURU_E2E_SHOTS"]) / "ops-workbench-tablet.png"))
+        check(not errors, errors)
+        context.close()
+        log("dashboard tile -> filtered rides; search by reference; filters; keyboard panel; CSV; people; Spanish; tablet")
+
+
 JOURNEYS = {
     "mobile_tips": mobile_tips,
     "tips": tips,
@@ -2843,6 +2928,7 @@ JOURNEYS = {
     "delete_account": delete_account,
     "street_map": street_map,
     "admin_team": admin_team,
+    "ops_workbench": ops_workbench,
     "guest_booking": guest_booking,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,

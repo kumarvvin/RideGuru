@@ -125,6 +125,7 @@ export function ReceiptButton({ r }: { r: R }) {
       <Sheet title={r.journey ? "Invoice" : "Receipt"} visible={open} onClose={() => setOpen(false)}>
         <View testID="receipt" style={{ gap: 4 }}>
           {r.journey ? <Text testID="invoice-number" style={{ fontWeight: "800", color: C.ink }}>{"Invoice " + r.journey.invoice_number}</Text> : null}
+          {r.booking_ref ? <Text testID="booking-ref" style={{ color: C.muted, fontSize: 13 }}>{"Booking " + r.booking_ref}</Text> : null}
           <Text style={{ fontWeight: "700", color: C.ink }}>{routeText(r)}</Text>
           {r.journey ? <Muted small>{`Picked up ${when(r.journey.picked_up_at)} · ${r.journey.ride_minutes} min in the car`}</Muted> : null}
           {r.trip_profile?.profile === "BUSINESS" ? <Muted small testID="receipt-business">{"Business ride · " + r.trip_profile.company +

@@ -2995,6 +2995,10 @@
    [
     "^Pickup set by pin: (.+)\\. Check it's the right spot: the driver comes here\\.$",
     "Recogida fijada con el pin: {1}. Comprueba que es el lugar correcto: el conductor viene aquí."
+   ],
+   [
+    "^Booking (RB-[0-9A-F]{8})$",
+    "Reserva {1}"
    ]
   ]
  }
