@@ -57,7 +57,8 @@ export function setMapMode(mode: MapMode) {
   try { globalThis.localStorage?.setItem(MAP_PREF, mode); } catch { /* memory only */ }
 }
 export function streetMapOn(): boolean {
-  return mapMode() === "on" && !(globalThis.navigator as { webdriver?: boolean } | undefined)?.webdriver;
+  const v = mapMode();
+  return v === "on" && !(globalThis.navigator as { webdriver?: boolean } | undefined)?.webdriver;
 }
 export function setStreetMap(on: boolean) { setMapMode(on ? "on" : "off"); }
 export function roadShape(value: unknown): LatLon[] | null {
