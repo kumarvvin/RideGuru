@@ -106,11 +106,17 @@ class PostgresReservations:
                 cur.execute("INSERT INTO schema_migration(name,sha256) VALUES (%s,%s)",
                             (p.name, expected[p.name]))
 
+    def _authorize_actor(self, cur, actor, command):
+        # P1a accepts trusted fixture actors only. Session-bound adapters override
+        # this inside the transaction, including before a replay is returned.
+        pass
+
     def _command(self, actor, command, key, payload, action):
         actor, key = identifier(actor), identifier(key)
         digest = fingerprint(payload)
         try:
             with self.transaction() as cur:
+                self._authorize_actor(cur, actor, command)
                 cur.execute("""INSERT INTO command_receipt(actor_id,command,idempotency_key,payload_sha256)
                     VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING actor_id""",
                             (actor,command,key,digest))
@@ -291,6 +297,7 @@ class PostgresReservations:
     def history(self, rider, limit=20, before=None):
         rider, limit = identifier(rider), bounded(limit,1,100)
         with self.transaction() as cur:
+            self._authorize_actor(cur, rider, "history")
             cur.execute("SELECT 1 FROM rider WHERE id=%s", (rider,))
             if cur.fetchone() is None:
                 raise ReservationError("NOT_FOUND")
