@@ -128,6 +128,12 @@ class NoArchive:
     def money(self):
         return {}
 
+    def completed_between(self, day_from, day_to):
+        return []
+
+    def entities_for(self, bucket, ride_ids):
+        return []
+
     def search(self, filters, newest_first, limit):
         return 0, []
 
@@ -236,13 +242,14 @@ from .guest_bookings import GuestBookings  # noqa: E402
 from .staff_team import StaffTeam  # noqa: E402
 from .ops_workbench import OpsWorkbench, booking_ref  # noqa: E402
 from .case_queue import CaseQueue  # noqa: E402
+from .finance_reconcile import FinanceReconcile  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQueue, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQueue, FinanceReconcile, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -257,6 +264,7 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQ
         self._staff_requests={}
         self._case_assignments={}
         self._case_work={}
+        self._finance_reviews={}
         self._guest_bookings={}
         self._businesses={}
         self._customers={}
