@@ -3,6 +3,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import os
+from dataclasses import replace
+import time
+import secrets
 from pathlib import Path
 import shutil
 import tempfile
@@ -11,6 +14,8 @@ import unittest
 from uuid import uuid4
 
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
+from backend.postgres_trip_start import (PostgresTripStart, TestAuthorizationEvidence,
+                                         TestPaymentEvidenceStore)
 from backend.postgres_pilot_accounts import PostgresPilotAccounts, _SessionReservations
 from backend import pilot_accounts
 from backend.postgres_reservations import (PostgresReservations, ReservationError,
@@ -112,7 +117,7 @@ class PostgresReservationTests(unittest.TestCase):
     def test_migration_repeat_checksum_drift(self):
         self.db.migrate()
         with self.db.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],3)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],4)
         with tempfile.TemporaryDirectory() as d:
             for migration in MIGRATIONS.glob("*.sql"):
                 shutil.copy(migration, Path(d)/migration.name)
@@ -138,7 +143,7 @@ class PostgresReservationTests(unittest.TestCase):
         old.migrate()
         self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
         with old.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 3)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 4)
 
     def authenticated(self):
         facade = PostgresPilotAccounts(self.connect, self.schema)
@@ -524,6 +529,265 @@ class PostgresReservationTests(unittest.TestCase):
         self.assertEqual(self.counts()[:4],(1,1,4,4))
         with self.db.transaction() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM synthetic_assignment_snapshot").fetchone()[0],1)
+
+
+    def start_fixture(self, *, future_seconds=3, duration_seconds=3600):
+        _, _, members = self.authenticated()
+        rider, other, driver, d2 = [members[name][1] for name in
+            ("rider_one","rider_two","driver_one","driver_two")]
+        secret = secrets.token_bytes(32)
+        api = PostgresTripStart(self.connect,self.schema,pickup_key=secret)
+        now = datetime.now(timezone.utc)
+        with self.db.transaction() as c:
+            c.execute("UPDATE driver SET available_from=%s", (now-timedelta(hours=1),))
+        start = datetime.now(timezone.utc)+timedelta(seconds=future_seconds)
+        end = start+timedelta(seconds=duration_seconds)
+        ride, offer = self.ride_offer(start=start,end=end)
+        held = api.reserve(rider,uid(),ride,1,offer)
+        vehicle=uid()
+        with self.db.transaction() as c:
+            c.execute("INSERT INTO synthetic_vehicle VALUES (%s,%s,4,true,%s)",
+                      (vehicle,self.driver,end+timedelta(hours=1)))
+        api.assign(driver,uid(),ride,2,vehicle)
+        self.assert_error("STALE_RIDE",lambda:api.start_ride(driver,uid(),ride,3,"000000"))
+        self.assert_error("STALE_RIDE",lambda:api.issue_pickup_pin(rider,uid(),ride,3))
+        api.arrive(driver,uid(),ride,3)
+        evidence=TestAuthorizationEvidence(held["reservation_id"],uid(),held["fare_cents"],"USD",end+timedelta(hours=1))
+        return api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence
+
+    def wait_pickup(self, start):
+        time.sleep(max(0,(start-datetime.now(timezone.utc)).total_seconds())+.08)
+
+    def test_pickup_start_authority_payment_and_replay(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture(future_seconds=5)
+        pay = TestPaymentEvidenceStore(self.connect,self.schema)
+        issue_key = uid()
+        self.assert_error("FORBIDDEN", lambda: api.issue_pickup_pin(driver,issue_key,ride,4))
+        self.assert_error("NOT_FOUND", lambda: api.issue_pickup_pin(other,issue_key,ride,4))
+        issued = api.issue_pickup_pin(rider,issue_key,ride,4)
+        pin = issued["pin"]
+        self.assertRegex(pin,r"^[0-9]{6}$")
+        second = PostgresTripStart(self.connect,self.schema,pickup_key=secret)
+        self.assertEqual(issued, second.issue_pickup_pin(rider,issue_key,ride,4))
+        self.assert_error("PIN_ALREADY_ISSUED", lambda: api.issue_pickup_pin(rider,uid(),ride,4))
+        self.assert_error("PICKUP_WINDOW", lambda: api.start_ride(driver,uid(),ride,4,pin))
+        self.wait_pickup(start)
+        self.assert_error("PAYMENT_REQUIRED", lambda: api.start_ride(driver,uid(),ride,4,pin))
+        for wrong in (replace(evidence, fare_cents=evidence.fare_cents+1),
+                      replace(evidence, currency="EUR"), replace(evidence,reservation_id=uid())):
+            self.assert_error("PAYMENT_MISMATCH", lambda: pay.record(ride,wrong))
+        self.assert_error("PAYMENT_EXPIRED", lambda: pay.record(ride,replace(evidence,valid_until=end-timedelta(seconds=1))))
+        self.assert_error("INVALID_PAYMENT_EVIDENCE", lambda: pay.record(ride,{"authorized": True}))
+        recorded = pay.record(ride,evidence)
+        self.assertEqual(pay.record(ride,evidence),recorded)
+        self.assert_error("PAYMENT_EVIDENCE_CONFLICT", lambda: pay.record(ride,replace(evidence,provider_reference=uid())))
+        self.assert_error("FORBIDDEN", lambda: api.start_ride(rider,uid(),ride,4,pin))
+        self.assert_error("NOT_FOUND", lambda: api.start_ride(d2,uid(),ride,4,pin))
+        self.assert_error("STALE_RIDE", lambda: api.start_ride(driver,uid(),ride,3,pin))
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET ready=false WHERE id=%s",(vehicle,))
+        self.assert_error("VEHICLE_INELIGIBLE", lambda: api.start_ride(driver,uid(),ride,4,pin))
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET ready=true WHERE id=%s",(vehicle,))
+            c.execute("UPDATE driver SET eligible=false WHERE id=%s",(self.driver,))
+        self.assert_error("DRIVER_INELIGIBLE", lambda: api.start_ride(driver,uid(),ride,4,pin))
+        with self.db.transaction() as c:
+            c.execute("UPDATE driver SET eligible=true WHERE id=%s",(self.driver,))
+        key = uid()
+        result = api.start_ride(driver,key,ride,4,pin)
+        self.assertEqual(result["status"],"IN_PROGRESS_TEST")
+        self.assertEqual(second.start_ride(driver,key,ride,4,pin),result)
+        self.assert_error("STALE_RIDE", lambda: second.start_ride(driver,uid(),ride,4,pin))
+        self.assert_error("STALE_RIDE", lambda: api.release_assignment(driver,uid(),ride,5))
+        self.assert_error("STALE_RIDE", lambda: api.cancel_assignment(rider,uid(),ride,5))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM pickup_pin WHERE consumed_at IS NOT NULL").fetchone()[0],1)
+            receipt = c.execute("SELECT payload_sha256,response FROM command_receipt WHERE command='start_ride'").fetchone()
+            self.assertNotEqual(receipt[0],fingerprint([ride,4,pin]))
+            self.assertNotIn("pin",receipt[1])
+            self.assertNotIn("pin",c.execute("SELECT response FROM command_receipt WHERE command='issue_pickup_pin'").fetchone()[0])
+            self.assertEqual(c.execute("SELECT count(*) FROM audit_event WHERE kind='IN_PROGRESS_TEST'").fetchone()[0],1)
+        self.assertEqual(self.counts()[1],1)
+        api.logout(driver)
+        self.assert_error("UNAUTHENTICATED", lambda: second.start_ride(driver,key,ride,4,pin))
+
+    def test_pickup_pin_wrong_attempts_are_durable_and_bounded(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture()
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        bad="000000" if pin!="000000" else "111111"
+        TestPaymentEvidenceStore(self.connect,self.schema).record(ride,evidence)
+        self.wait_pickup(start)
+        key=uid()
+        result=api.start_ride(driver,key,ride,4,bad)
+        self.assertEqual(result["status"],"PIN_DENIED")
+        second=PostgresTripStart(self.connect,self.schema,pickup_key=secret)
+        self.assertEqual(second.start_ride(driver,key,ride,4,bad),result)
+        self.assert_error("IDEMPOTENCY_MISMATCH",lambda:second.start_ride(driver,key,ride,4,pin))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT attempts FROM pickup_pin").fetchone()[0],1)
+        for _ in range(4):
+            self.assertEqual(api.start_ride(driver,uid(),ride,4,bad)["status"],"PIN_DENIED")
+        self.assert_error("PIN_LOCKED", lambda: second.start_ride(driver,uid(),ride,4,pin))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT attempts FROM pickup_pin").fetchone()[0],5)
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],0)
+
+    def test_pickup_expiry_and_release_revoke(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture()
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        pay=TestPaymentEvidenceStore(self.connect,self.schema)
+        pay.record(ride,evidence)
+        self.wait_pickup(start)
+        with self.db.transaction() as c:
+            c.execute("UPDATE pickup_pin SET expires_at=issued_at+interval '1 microsecond'")
+        self.assert_error("PIN_UNAVAILABLE", lambda: api.start_ride(driver,uid(),ride,4,pin))
+        self.assertEqual(api.release_assignment(driver,uid(),ride,4)["status"],"REQUESTED")
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT status FROM test_payment_authorization").fetchone()[0],"VOID_REQUIRED")
+            self.assertTrue(c.execute("SELECT revoked_at IS NOT NULL FROM pickup_pin").fetchone()[0])
+        self.assert_error("STALE_RIDE", lambda: pay.record(ride,evidence))
+        self.assert_error("NOT_FOUND", lambda: api.start_ride(driver,uid(),ride,4,pin))
+
+    def test_start_cancel_race_and_rollback(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture()
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        TestPaymentEvidenceStore(self.connect,self.schema).record(ride,evidence)
+        self.wait_pickup(start)
+        key=uid()
+        before=self.counts()
+        with self.db.transaction() as c:
+            c.execute("""CREATE FUNCTION deny_start_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
+                       BEGIN RAISE EXCEPTION 'test rollback'; END; $$""")
+            c.execute("CREATE TRIGGER deny_outbox BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION deny_start_outbox()")
+        import psycopg
+        with self.assertRaises(psycopg.errors.RaiseException):
+            api.start_ride(driver,key,ride,4,pin)
+        self.assertEqual(before,self.counts())
+        with self.db.transaction() as c:
+            self.assertFalse(c.execute("SELECT consumed_at IS NOT NULL FROM pickup_pin").fetchone()[0])
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],0)
+            c.execute("DROP TRIGGER deny_outbox ON outbox")
+        second=PostgresTripStart(self.connect,self.schema,pickup_key=secret)
+        a,b=self.parallel(lambda:api.start_ride(driver,key,ride,4,pin),lambda:second.cancel_assignment(rider,uid(),ride,4))
+        self.assertEqual(sum(isinstance(x,dict) for x in (a,b)),1)
+        with self.db.transaction() as c:
+            if isinstance(a,dict):
+                self.assertEqual(a["status"],"IN_PROGRESS_TEST")
+                self.assertEqual(c.execute("SELECT status FROM test_payment_authorization").fetchone()[0],"AUTHORIZED_TEST")
+                self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
+            else:
+                self.assertEqual(b["status"],"CANCELED")
+                self.assertEqual(c.execute("SELECT status FROM test_payment_authorization").fetchone()[0],"VOID_REQUIRED")
+                self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],0)
+
+    def test_two_concurrent_starts(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture()
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        TestPaymentEvidenceStore(self.connect,self.schema).record(ride,evidence)
+        self.wait_pickup(start)
+        second=PostgresTripStart(self.connect,self.schema,pickup_key=secret)
+        results=self.parallel(lambda:api.start_ride(driver,uid(),ride,4,pin),
+                              lambda:second.start_ride(driver,uid(),ride,4,pin))
+        self.assertEqual(sum(isinstance(x,dict) for x in results),1)
+        self.assertIn("STALE_RIDE",results)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
+
+    def test_old_authorization_cannot_fund_new_reservation(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture(future_seconds=8)
+        pay=TestPaymentEvidenceStore(self.connect,self.schema)
+        pay.record(ride,evidence)
+        api.issue_pickup_pin(rider,uid(),ride,4)
+        api.release_assignment(driver,uid(),ride,4)
+        self.invite(ride,self.driver2,5)
+        offer=api.offer(d2,uid(),ride,5,7500)["offer_id"]
+        held=api.reserve(rider,uid(),ride,5,offer)
+        second_car=uid()
+        with self.db.transaction() as c:
+            c.execute("INSERT INTO synthetic_vehicle VALUES (%s,%s,4,true,%s)",
+                      (second_car,self.driver2,end+timedelta(hours=1)))
+        api.assign(d2,uid(),ride,6,second_car)
+        api.arrive(d2,uid(),ride,7)
+        self.assert_error("PAYMENT_MISMATCH",lambda:pay.record(ride,evidence))
+        self.assert_error("PAYMENT_EVIDENCE_CONFLICT",lambda:pay.record(ride,replace(evidence,reservation_id=held["reservation_id"])))
+        pin=api.issue_pickup_pin(rider,uid(),ride,8)["pin"]
+        self.wait_pickup(start)
+        self.assert_error("PAYMENT_REQUIRED",lambda:api.start_ride(d2,uid(),ride,8,pin))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT status FROM test_payment_authorization").fetchone()[0],"VOID_REQUIRED")
+
+    def test_start_rechecks_payment_expiry(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture()
+        TestPaymentEvidenceStore(self.connect,self.schema).record(ride,evidence)
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        self.wait_pickup(start)
+        # Trusted fixture simulates shortened/expired provider authorization.
+        with self.db.transaction() as c:
+            c.execute("UPDATE test_payment_authorization SET valid_until=recorded_at+interval '1 microsecond'")
+        self.assert_error("PAYMENT_REQUIRED",lambda:api.start_ride(driver,uid(),ride,4,pin))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],0)
+            self.assertFalse(c.execute("SELECT consumed_at IS NOT NULL FROM pickup_pin").fetchone()[0])
+
+    def test_driver_cannot_start_second_ride_while_first_is_underway(self):
+        api, secret, rider, other, driver, d2, ride, vehicle, start, end, evidence = self.start_fixture(future_seconds=4,duration_seconds=5)
+        pay=TestPaymentEvidenceStore(self.connect,self.schema)
+        pay.record(ride,evidence)
+        pin=api.issue_pickup_pin(rider,uid(),ride,4)["pin"]
+        next_start=end+timedelta(seconds=1)
+        next_end=next_start+timedelta(minutes=15)
+        next_ride,offer=self.ride_offer(rider=self.other,start=next_start,end=next_end)
+        next_hold=api.reserve(other,uid(),next_ride,1,offer)
+        api.assign(driver,uid(),next_ride,2,vehicle)
+        api.arrive(driver,uid(),next_ride,3)
+        next_pin=api.issue_pickup_pin(other,uid(),next_ride,4)["pin"]
+        pay.record(next_ride,TestAuthorizationEvidence(next_hold["reservation_id"],uid(),next_hold["fare_cents"],"USD",next_end+timedelta(minutes=5)))
+        self.wait_pickup(start)
+        self.assertEqual(api.start_ride(driver,uid(),ride,4,pin)["status"],"IN_PROGRESS_TEST")
+        self.wait_pickup(next_start)
+        self.assert_error("DRIVER_ALREADY_STARTED",lambda:api.start_ride(driver,uid(),next_ride,4,next_pin))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
+
+    def test_upgrade_003_preserves_arrived_hold(self):
+        schema="rg_test_"+uuid4().hex
+        old=PostgresReservations(self.connect,schema)
+        def cleanup():
+            with old.transaction(setup=True) as c:
+                c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        self.addCleanup(cleanup)
+        with tempfile.TemporaryDirectory() as folder:
+            for migration in sorted(MIGRATIONS.glob("*.sql"))[:3]:
+                shutil.copy(migration,Path(folder)/migration.name)
+            old.migrate(Path(folder))
+        with old.transaction() as c:
+            c.execute("INSERT INTO rider VALUES (%s)",(self.rider,))
+            c.execute("INSERT INTO driver VALUES (%s,true,%s,%s,%s,4)",
+                      (self.driver,self.end+timedelta(hours=1),self.start-timedelta(hours=1),self.end+timedelta(hours=1)))
+            vehicle=uid()
+            c.execute("INSERT INTO synthetic_vehicle VALUES (%s,%s,4,true,%s)",(vehicle,self.driver,self.end+timedelta(hours=1)))
+        api=PostgresPilotLifecycle(self.connect,schema)
+        api.provision_test_account("test_rider","synthetic-testing-passphrase","passenger",self.rider)
+        api.provision_test_account("test_driver","synthetic-testing-passphrase","driver",self.driver)
+        rider=api.login("test_rider","synthetic-testing-passphrase")["token"]
+        driver=api.login("test_driver","synthetic-testing-passphrase")["token"]
+        ride=api.request(rider,uid(),self.start,self.end,2)["ride_id"]
+        with old.transaction() as c:
+            c.execute("INSERT INTO invitation VALUES (%s,1,%s,clock_timestamp()+interval '10 minutes')",(ride,self.driver))
+        offer=api.offer(driver,uid(),ride,1,7500)["offer_id"]
+        held=api.reserve(rider,uid(),ride,1,offer)
+        api.assign(driver,uid(),ride,2,vehicle)
+        api.arrive(driver,uid(),ride,3)
+        before=api.assignment(rider,ride)
+        old.migrate()
+        self.assertEqual(api.assignment(rider,ride),before)
+        self.assertEqual(before["reservation_id"],held["reservation_id"])
+        self.assertEqual(before["status"],"ARRIVED_TEST")
+        with old.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM pickup_pin").fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT count(*) FROM test_payment_authorization").fetchone()[0],0)
+        self.assertEqual(api.cancel_assignment(rider,uid(),ride,4)["status"],"CANCELED")
 
 
 if __name__=="__main__":
