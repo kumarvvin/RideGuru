@@ -63,8 +63,11 @@ class PostgresReservations:
 
     @contextmanager
     def transaction(self, setup=False):
-        # connect() must supply a fresh, non-autocommit connection.
-        with self.connect() as conn:
+        # connect() must supply a fresh, dedicated, non-autocommit connection.
+        # A future pool needs its own checkout/return lifecycle.
+        conn = self.connect()
+        committed = False
+        try:
             if conn.autocommit:
                 raise RuntimeError("Transactions required")
             with conn.cursor() as cur:
@@ -74,6 +77,27 @@ class PostgresReservations:
                 if not setup:
                     cur.execute(f'SET LOCAL search_path TO "{self.schema}", public')
                 yield cur
+            conn.commit()
+            committed = True
+        except BaseException:
+            # Rollback may itself fail on a broken connection. Do not replace
+            # the original exception or emit raw database diagnostics.
+            try:
+                if not conn.closed and not conn.autocommit:
+                    conn.rollback()
+            except BaseException:
+                pass
+            raise
+        finally:
+            # psycopg's connection context manager may skip close() when
+            # commit raises (e.g. a deferred constraint violation).
+            try:
+                if not conn.closed:
+                    conn.close()
+            except BaseException:
+                if committed:
+                    raise
+                # Preserve the original body/commit error.
 
     def migrate(self, directory=MIGRATIONS):
         migrations = sorted(Path(directory).glob("*.sql"))
