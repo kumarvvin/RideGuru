@@ -1897,7 +1897,45 @@
    "Default. Nothing is loaded from anywhere.": "Predeterminado. No se carga nada de ningún sitio.",
    "MapLibre, from RideGuru's own server. Synthetic test streets for now, not real streets. Nothing is sent to other sites.": "MapLibre, desde el propio servidor de RideGuru. Por ahora, calles de prueba sintéticas, no reales. No se envía nada a otros sitios.",
    "OpenStreetMap pictures on": "Imágenes de OpenStreetMap activadas",
-   "This browser can't draw the street map; showing the plain drawing.": "Este navegador no puede dibujar el mapa de calles; se muestra el dibujo simple."
+   "This browser can't draw the street map; showing the plain drawing.": "Este navegador no puede dibujar el mapa de calles; se muestra el dibujo simple.",
+   "Help requests": "Solicitudes de ayuda",
+   "Reports and requests you've sent us. Test version: replies come from our test team.": "Reportes y solicitudes que nos enviaste. Versión de prueba: las respuestas vienen de nuestro equipo de prueba.",
+   "Received": "Recibida",
+   "Being worked on": "En proceso",
+   "Waiting for you": "Esperando tu respuesta",
+   "With our safety team": "Con nuestro equipo de seguridad",
+   "With our finance team": "Con nuestro equipo de finanzas",
+   "Closed": "Cerrada",
+   "I still need help": "Todavía necesito ayuda",
+   "I don't need help any more": "Ya no necesito ayuda",
+   "I still need help.": "Todavía necesito ayuda.",
+   "I don't need help with this any more.": "Ya no necesito ayuda con esto.",
+   "Nothing here. If something goes wrong on a ride, open Help on that ride.": "No hay nada aquí. Si algo sale mal en un viaje, abre Ayuda en ese viaje.",
+   "Couldn't load your requests. Try again soon.": "No pudimos cargar tus solicitudes. Inténtalo de nuevo pronto.",
+   "Sent. We'll update you here.": "Enviado. Te avisaremos aquí.",
+   "Reply below so we can keep going.": "Responde abajo para que podamos continuar.",
+   "Our safety team is reviewing this. You don't need to do anything.": "Nuestro equipo de seguridad lo está revisando. No necesitas hacer nada.",
+   "Our finance team is reviewing this. You don't need to do anything.": "Nuestro equipo de finanzas lo está revisando. No necesitas hacer nada.",
+   "Someone is working on this. We'll update you here.": "Alguien está trabajando en esto. Te avisaremos aquí.",
+   "We have your request. Someone will pick it up soon.": "Recibimos tu solicitud. Alguien la tomará pronto.",
+   "Can you tell us a bit more? Reply in the app when you're ready.": "¿Puedes contarnos un poco más? Responde en la app cuando puedas.",
+   "We're looking into this and will update you here.": "Lo estamos revisando y te avisaremos aquí.",
+   "We're checking with the other person about the item.": "Estamos consultando con la otra persona sobre el objeto.",
+   "A specialist team is reviewing this now.": "Un equipo especializado lo está revisando ahora.",
+   "We reviewed your report and finished our checks.": "Revisamos tu reporte y terminamos nuestras verificaciones.",
+   "This matched another report, and we handled them together.": "Coincidía con otro reporte y los atendimos juntos.",
+   "We couldn't find the item.": "No pudimos encontrar el objeto.",
+   "This has to be arranged outside the app. We've sent the next steps.": "Esto debe coordinarse fuera de la app. Te enviamos los siguientes pasos.",
+   "We sent you the information you needed.": "Te enviamos la información que necesitabas.",
+   "Our finance team took this over.": "Nuestro equipo de finanzas se hizo cargo.",
+   "Our dispatch team took this over.": "Nuestro equipo de despacho se hizo cargo.",
+   "No action was needed.": "No hizo falta ninguna acción.",
+   "You withdrew this request.": "Retiraste esta solicitud.",
+   "This alert is closed.": "Esta alerta está cerrada.",
+   "Withdraw this request": "Retirar esta solicitud",
+   "Reopen this request": "Reabrir esta solicitud",
+   "Withdrawn. You can reopen it once.": "Retirada. Puedes reabrirla una vez.",
+   "Reopened. We'll pick it up again.": "Reabierta. La retomaremos."
   },
   "patterns": [
    [
@@ -2999,6 +3037,22 @@
    [
     "^Booking (RB-[0-9A-F]{8})$",
     "Reserva {1}"
+   ],
+   [
+    "^Safety report · (CS-[0-9A-F]{8})$",
+    "Reporte de seguridad · {1}"
+   ],
+   [
+    "^SOS alert · (CS-[0-9A-F]{8})$",
+    "Alerta SOS · {1}"
+   ],
+   [
+    "^Help request · (CS-[0-9A-F]{8})$",
+    "Solicitud de ayuda · {1}"
+   ],
+   [
+    "^Booking (RB-[0-9A-F]{8}) · (.+)$",
+    "Reserva {1} · {2}"
    ]
   ]
  }

@@ -2816,6 +2816,104 @@ def guest_booking(browser, log):
         log("rider A proposed; rider B accepted and shared on the web; rider A sees it on the phone; nothing booked before consent")
 
 
+def case_queue(browser, log):
+    """#135: one case queue. A rider's report shows in Unassigned with a count; safety claims it, asks for details
+    (waiting on the rider); the rider sees the case reference and message on the web and replies on the phone;
+    support can read it but not work it; safety starts the review and closes it; the rider sees why it closed."""
+    with server(pilot=False) as base, mobile_app(base) as url:
+        pickup = datetime.now(timezone.utc) + timedelta(hours=3)
+        demo_post(base, "rider-a", "/itineraries", {"request_id": "case-itin-001", "origin_id": "v1-katy-0", "destination_id": "v1-iah-0",
+                  "pickup_at": pickup.isoformat(), "return_at": None, "vehicle": "SEDAN", "seats": 1, "bags": 1})
+        ride = demo_get(base, "rider-a", "/requests")[0]
+        report = demo_post(base, "rider-a", f"/requests/{ride['id']}/safety-report", {"request_id": "case-report-001", "category": "OTHER"})
+        ref = "CS-" + report["id"][:8].upper()
+        context = browser.new_context(viewport={"width": 1280, "height": 860})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("localStorage.setItem('rg.staff', 'staff-safety'); localStorage.setItem('rg.lang', 'en')")
+        page.goto(base + "/admin")
+        page.click('nav button[data-section="cases"]')
+        page.wait_for_selector("[data-case-tabs]", timeout=8000)
+        check(page.locator("[data-case-count='UNASSIGNED']").inner_text() == "1" and page.locator(f"[data-case-row='{ref}']").count() == 1,
+              "the report is in Unassigned with a count of 1")
+        check("not an emergency service" in page.inner_text("main"), "the queue says SOS here is not an emergency service")
+        page.locator(f"[data-case-row='{ref}']").click()
+        page.wait_for_selector(f"[data-case-ref='{ref}']", timeout=5000)
+        page.click("[data-case-claim]")
+        page.wait_for_selector("[data-case-message]", timeout=5000)
+        time.sleep(0.6)
+        page.select_option("#case-template", "NEED_DETAILS")
+        page.check("#case-wait")
+        page.click("[data-case-message]")
+        time.sleep(1.2)
+        check("Can you tell us a bit more?" in page.inner_text("#drawer"), "the message shows in the panel")
+        page.fill("#case-note", "Synthetic note, call 713 555 0100")
+        page.click("[data-case-add-note]")
+        time.sleep(1.2)
+        check("[removed]" in page.inner_text("#drawer") and "555 0100" not in page.inner_text("#drawer"), "a phone number in a note is removed")
+        page.keyboard.press("Escape")
+        time.sleep(0.4)
+        check(page.locator("[data-case-count='WAITING']").inner_text() == "1" and page.locator("[data-case-count='UNASSIGNED']").inner_text() == "0",
+              "the case moved to Waiting on reporter; the counts follow")
+
+        web = Screen(browser, base, "case-web")
+        web.tab("Account")
+        row = web.page.locator(f"[data-case-row='{ref}']")
+        row.wait_for(timeout=5000)
+        text = row.inner_text()
+        check("Waiting for you" in text and "Can you tell us a bit more?" in text and "Synthetic note" not in text and "staff-safety" not in text,
+              "the rider sees the reference, status and message, never the staff note: " + text[:300])
+
+        phone = Phone(browser, url, "case-phone")
+        phone.tab("Account")
+        time.sleep(1.0)
+        check(ref in phone.text() and "Waiting for you" in phone.text(), "the phone shows the same case: " + phone.text()[:300])
+        phone.page.get_by_test_id("case-reply-STILL_NEED_HELP").click()
+        time.sleep(1.5)
+        check("Being worked on" in phone.text() and "I still need help." in phone.text(), "the rider replied on the phone: " + phone.text()[:400])
+
+        support = context.new_page()
+        support.add_init_script("localStorage.setItem('rg.staff', 'staff-support'); localStorage.setItem('rg.lang', 'en')")
+        support.goto(base + "/admin")
+        support.click('nav button[data-section="cases"]')
+        support.wait_for_selector("[data-case-tabs]", timeout=8000)
+        support.click("[data-case-tab='ASSIGNED']")
+        support.wait_for_selector(f"[data-case-row='{ref}']", timeout=5000)
+        support.locator(f"[data-case-row='{ref}']").click()
+        support.wait_for_selector("[data-case-readonly]", timeout=5000)
+        check(support.locator("[data-case-actions]").count() == 0 and support.locator("[data-case-note]").count() == 0,
+              "support can read the safety report but not work it or see notes")
+
+        page.click("[data-case-tab='ASSIGNED']")
+        page.wait_for_selector(f"[data-case-row='{ref}']", timeout=5000)
+        page.locator(f"[data-case-row='{ref}']").click()
+        page.wait_for_selector("[data-case-decide='ACKNOWLEDGE']", timeout=5000)
+        page.click("[data-case-decide='ACKNOWLEDGE'] button")
+        page.wait_for_selector("[data-case-decide='RESOLVE']", timeout=5000)
+        page.click("[data-case-decide='RESOLVE'] button")
+        time.sleep(1.2)
+        check(page.locator("[data-case-actions]").count() == 0 and "Closed" in page.inner_text("#drawer"), "the case is closed")
+        history = page.inner_text("[data-case-history]")
+        check("claim" in history and "message" in history and int(page.locator("[data-case-history]").get_attribute("data-case-history")) >= 5,
+              "the history has the claim, the message and the decision: " + history[:400])
+        page.keyboard.press("Escape")
+        page.click("[data-case-tab='RESOLVED']")
+        page.wait_for_selector(f"[data-case-row='{ref}']", timeout=5000)
+        web.tab("Trips")
+        web.tab("Account")
+        web.page.locator(f"[data-case-row='{ref}'] [data-case-closure]").wait_for(timeout=5000)
+        check("We reviewed your report and finished our checks." in web.page.locator(f"[data-case-row='{ref}']").inner_text(),
+              "the rider sees why it closed")
+        if os.environ.get("RIDEGURU_E2E_SHOTS"):
+            page.locator(f"[data-case-row='{ref}']").click()
+            time.sleep(1.0)
+            page.screenshot(path=str(Path(os.environ["RIDEGURU_E2E_SHOTS"]) / "case-queue.png"))
+        check(not errors and not web.errors and not phone.errors, errors + web.errors + phone.errors)
+        log("report in Unassigned; claimed, messaged and noted (number removed); rider saw it on the web and replied on the phone; "
+            "support read-only; reviewed and closed; the rider saw the closure")
+
+
 def ops_workbench(browser, log):
     """#134: the operations workbench. Dashboard counts open filtered rides; search by booking reference;
     filters; the ride panel by keyboard with its recovery state; riders with no trips; Spanish; tablet width; CSV."""
@@ -2844,10 +2942,18 @@ def ops_workbench(browser, log):
         check(page.locator("#ride-flag").input_value() == "unassigned" and page.locator("tr[data-ride]").count() == 2,
               "the Waiting tile opens the rides waiting for a driver")
         page.click("[data-clear]")
+        # The table is already on the page; wait for Clear's redraw so it can't wipe what is typed next.
+        for _ in range(50):
+            if page.locator("#ride-flag").count() and page.locator("#ride-flag").input_value() == "":
+                break
+            time.sleep(0.1)
         page.wait_for_selector("[data-rides]", timeout=5000)
         page.fill("#ride-search", ref.lower())
         page.keyboard.press("Enter")
-        time.sleep(1.0)
+        for _ in range(50):      # wait for the search, not a fixed time: slower under a full run
+            if page.locator("tr[data-ride]").count() == 1:
+                break
+            time.sleep(0.1)
         check(page.locator("tr[data-ride]").count() == 1 and page.locator(f"[data-ref='{ref}']").count() == 1, "search by reference finds one ride")
         page.select_option("#ride-status", "COMPLETED")
         time.sleep(1.0)
@@ -2929,6 +3035,7 @@ JOURNEYS = {
     "street_map": street_map,
     "admin_team": admin_team,
     "ops_workbench": ops_workbench,
+    "case_queue": case_queue,
     "guest_booking": guest_booking,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,

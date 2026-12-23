@@ -235,13 +235,14 @@ from .staff_console import StaffConsole  # noqa: E402
 from .guest_bookings import GuestBookings  # noqa: E402
 from .staff_team import StaffTeam  # noqa: E402
 from .ops_workbench import OpsWorkbench, booking_ref  # noqa: E402
+from .case_queue import CaseQueue  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQueue, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -255,6 +256,7 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, Staff
         self._staff={}
         self._staff_requests={}
         self._case_assignments={}
+        self._case_work={}
         self._guest_bookings={}
         self._businesses={}
         self._customers={}
@@ -1481,6 +1483,10 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, Staff
                 m=re.fullmatch(r"/requests/([a-f0-9-]{36})/sos",path)
                 if m and method=="POST":return self.raise_sos(uid,role,m.group(1),body)
                 if path=="/sos" and method=="GET":return 200,self.my_alerts(uid)
+                # #135: the reporter's own cases, with status, next step and RideGuru's messages.
+                if path=="/my-cases" and method=="GET":return 200,self.my_cases(uid)
+                m=re.fullmatch(r"/my-cases/([a-f0-9-]{36})/reply",path)
+                if m and method=="POST":return 200,self.reply_case(uid,m.group(1),body)
                 m=re.fullmatch(r"/sos/([a-f0-9-]{36})/safe",path)
                 if m and method=="POST":return 200,self.mark_safe(uid,m.group(1),body)
             case_match=re.fullmatch(r"/safety-cases/([a-f0-9-]{36})/decision",path)

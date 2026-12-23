@@ -294,7 +294,7 @@ class StaffTeam:
             return bool(c) and c["status"] != "RESOLVED"
         if kind == "sos":
             a = getattr(self, "_sos_alerts", {}).get(cid)
-            return bool(a) and a.get("status") == "OPEN"
+            return bool(a) and a.get("status") == "ACTIVE"
         c = getattr(self, "_support_cases", {}).get(cid)
         return bool(c) and c.get("status") not in ("RESOLVED", "WITHDRAWN", "CLOSED")
 

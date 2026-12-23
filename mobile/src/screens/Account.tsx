@@ -14,6 +14,7 @@ import { getLang, setLang, type Lang } from "../i18n";
 import { AppCtx } from "../app-context";
 import { TravelCard } from "./Travel";
 import { EmergencyCard } from "./Emergency";
+import { CasesCard } from "./Cases";
 import { ProviderButtons, SignInMethods } from "./ProviderSignIn";
 
 export function defaultBaseUrl() {
@@ -90,6 +91,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
         <Segmented label="Mode" value={conn.mode} onChange={setMode}
           options={[["demo", "Quick demo"], ["pilot", "Test accounts"]]} />
       </Card> : null}
+      {signedIn ? <CasesCard /> : null}
       {signedIn ? <EmergencyCard /> : null}
       {signedIn && !(conn.mode === "demo" ? conn.actor.startsWith("driver") : conn.session?.account.role === "driver") ? <BlockedCard /> : null}
       {signedIn ? <TravelCard /> : null}
