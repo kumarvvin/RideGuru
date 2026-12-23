@@ -150,7 +150,7 @@ class _StartCommands(_LifecycleCommands):
                 raise ReservationError("PICKUP_WINDOW")
             self._driver(cur, actor, row[3], row[4], row[5])
             self._vehicle(cur, snap[0], actor, row)
-            cur.execute("SELECT 1 FROM trip_start WHERE driver_id=%s", (actor,))
+            cur.execute("SELECT 1 FROM active_driver_trip WHERE driver_id=%s", (actor,))
             if cur.fetchone() is not None:
                 raise ReservationError("DRIVER_ALREADY_STARTED")
             cur.execute("""SELECT 1 FROM test_payment_authorization WHERE reservation_id=%s
