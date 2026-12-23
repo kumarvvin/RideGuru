@@ -1960,6 +1960,88 @@ def mobile_pay_options(browser, log):
         log("phone: bookings-only driver collected cash at drop-off; the rider saw the confirmation")
 
 
+def admin_team(browser, log):
+    """#137: invite a staff account, it accepts; an elevated role waits for a second admin; suspension stops access."""
+    with server(pilot=False) as base:
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("dialog", lambda d: d.accept())
+        page.goto(base + "/admin")
+        page.wait_for_selector("#staff-pick")
+
+        def be(staff):
+            page.select_option("#staff-pick", staff)
+            time.sleep(1.2)
+
+        def team(tab="members"):
+            page.click('nav button[data-section="team"]')
+            time.sleep(1.0)
+            page.click(f'[data-team-tab="{tab}"]')
+            time.sleep(1.0)
+
+        def toast():
+            box = page.locator("#toast")
+            return box.inner_text() if box.is_visible() else ""
+
+        be("staff-new")
+        check("Join the team" in page.inner_text("main") and "No team role yet" in page.inner_text("main"), "a new staff account sees no console")
+        be("staff-admin")
+        team()
+        check(page.locator("[data-invite]").get_attribute("data-invite") == "1", "one staff account can be invited")
+        card = page.locator("[data-invite]")
+        card.locator("select").nth(1).select_option("SUPPORT")
+        card.locator("input").fill("Weekend support cover")
+        card.get_by_role("button", name="Send invitation").click()
+        time.sleep(1.0)
+        check("Invitation sent" in toast(), "invite sent: " + toast())
+        be("staff-new")
+        page.locator("[data-my-invite]").get_by_role("button", name="Accept").click()
+        time.sleep(1.4)
+        check("Support agent" in page.inner_text("aside"), "the new member is now support: " + page.inner_text("aside")[:80])
+
+        be("staff-admin")
+        team()
+        row = page.locator('tr[data-member="staff-ops"]')
+        row.locator("select").first.select_option("TREASURER")
+        row.locator('input[placeholder="Reason"]').fill("Month-end help")
+        row.get_by_role("button", name="Change role").click()
+        time.sleep(1.0)
+        check("second admin" in toast(), "elevated role waits: " + toast())
+        team("requests")
+        check("Needs a second admin" in page.inner_text("main") and "A different admin decides this" in page.inner_text("main"), "the asker can't approve")
+        be("reviewer")
+        team("requests")
+        req = page.locator("tr[data-request]").first
+        req.locator("input").fill("Checked with the board")
+        req.get_by_role("button", name="Approve").click()
+        time.sleep(1.0)
+        be("staff-ops")
+        check("Treasurer" in page.inner_text("aside"), "approved role applied")
+
+        be("staff-admin")
+        team()
+        row = page.locator('tr[data-member="staff-support"]')
+        row.locator('input[placeholder="Reason"]').fill("Account review")
+        row.get_by_role("button", name="Suspend").click()
+        time.sleep(1.0)
+        check("Suspended" in page.locator('tr[data-member="staff-support"]').inner_text(), "suspended in the roster")
+        be("staff-support")
+        check("suspended" in page.inner_text("main"), "a suspended member is refused: " + page.inner_text("main")[:100])
+        be("staff-auditor")
+        page.click('nav button[data-section="audit"]')
+        time.sleep(1.0)
+        page.select_option('select[aria-label="Kind of change"]', "team.")
+        time.sleep(1.0)
+        check(page.locator("[data-audit]").count() == 1 and "Account review" in page.inner_text("main"), "the auditor sees the team history")
+        team("permissions")
+        check(page.locator("[data-permissions]").count() == 1, "permission matrix shown")
+        check(not errors, errors)
+        context.close()
+        log("invite accepted, elevated role approved by a second admin, suspension enforced, history in the audit log")
+
+
 def admin_console(browser, log):
     """Co-op team console: each role sees its own sections, safety closes a report, an admin changes a role, the auditor reads the log."""
     with server(pilot=False) as base:
@@ -2014,20 +2096,20 @@ def admin_console(browser, log):
         be("staff-admin")
         section("team")
         row = page.locator('tr[data-member="staff-support"]')
-        row.locator("select").select_option("TREASURER")
-        row.locator("input").fill("Month-end cover")
-        row.get_by_role("button", name="Save").click()
+        row.locator("select").first.select_option("MEMBERSHIP")
+        row.locator('input[placeholder="Reason"]').fill("Month-end cover")
+        row.get_by_role("button", name="Change role").click()
         time.sleep(1.2)
-        check("Role changed" in toast() and "Treasurer" in page.locator('tr[data-member="staff-support"]').inner_text(), toast())
+        check("Role changed" in toast() and "Membership" in page.locator('tr[data-member="staff-support"]').inner_text(), toast())
 
         be("staff-auditor")
         check("team" in nav() and "audit" in nav(), f"auditor sections: {nav()}")
         section("audit")
         text = page.inner_text("main")
-        check(page.locator("[data-audit]").get_attribute("data-audit") == "3" and "Month-end cover" in text and "SUPPORT → TREASURER" in text,
+        check(page.locator("[data-audit]").get_attribute("data-audit") == "3" and "Month-end cover" in text and "SUPPORT → MEMBERSHIP" in text,
               "the auditor sees every change: " + str(page.locator("[data-audit]").get_attribute("data-audit")) + " " + text.replace("\n", " / ")[:700])
         section("team")
-        check(page.get_by_role("button", name="Save").count() == 0, "the auditor can't change roles")
+        check(page.get_by_role("button", name="Change role").count() == 0, "the auditor can't change roles")
         check(not errors, errors)
         context.close()
         log("support read a ride, safety closed the report, an admin changed a role, the auditor saw all 3 changes")
@@ -2573,6 +2655,7 @@ JOURNEYS = {
     "block_driver": block_driver,
     "tolls": tolls,
     "delete_account": delete_account,
+    "admin_team": admin_team,
     "guest_booking": guest_booking,
     "provider_sign_in": provider_sign_in,
     "mobile_provider_sign_in": mobile_provider_sign_in,

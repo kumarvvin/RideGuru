@@ -70,6 +70,8 @@ DEMO_ACTORS = {
     "staff-treasurer": ("staff-treasurer", "reviewer"),
     "staff-membership": ("staff-membership", "reviewer"),
     "staff-auditor": ("staff-auditor", "reviewer"),
+    # A staff account that isn't on the team yet: invite it from Team (#137).
+    "staff-new": ("staff-new", "reviewer"),
 }
 
 def synthetic_profile(now):
@@ -222,13 +224,14 @@ from .payment_choice import PaymentChoice  # noqa: E402
 from .tips import Tips  # noqa: E402
 from .staff_console import StaffConsole  # noqa: E402
 from .guest_bookings import GuestBookings  # noqa: E402
+from .staff_team import StaffTeam  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, GuestBookings, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, GuestBookings, StaffTeam, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -240,6 +243,8 @@ class CommunityMarket(DriverToday, GuestBookings, StaffConsole, DriverBusiness, 
         self._empty_legs={}
         self._pay_settings={}
         self._staff={}
+        self._staff_requests={}
+        self._case_assignments={}
         self._guest_bookings={}
         self._businesses={}
         self._customers={}
@@ -432,8 +437,42 @@ class CommunityMarket(DriverToday, GuestBookings, StaffConsole, DriverBusiness, 
             if o["status"] in ("OFFERED","REVIEW_REQUIRED") and not self._invites[o["invitation"]]["active"]:
                 o["status"]="CLOSED"
 
+    def _set_dispatch_proximity(self, observations=None):
+        """Trusted local simulator only; not an API route or persisted setting.
+
+        Replace/clear the snapshot atomically. In the absence of explicit
+        independently consented synthetic observations, ordinary dispatch runs.
+        """
+        from .dispatch_proximity import DispatchProximity
+        with self._lock:
+            self._dispatch_proximity = None
+            self._dispatch_proximity_result = None
+            if observations is not None:
+                try:
+                    self._dispatch_proximity = DispatchProximity(
+                        observations, now=self.clock(), availability=self._availability)
+                except Exception:
+                    # Optional fixture/index boundary only. Never retain an old snapshot
+                    # if replacement fails; authoritative dispatch checks run independently.
+                    pass
+
     def _invitation_candidates(self, ride, round_number):
-        candidates=[d for d in sorted(self._profiles) if self._available(d,ride)]
+        drivers = sorted(self._profiles)
+        proximity = getattr(self, "_dispatch_proximity", None)
+        if proximity is not None:
+            result = proximity.partition(ride, now=self.clock(), driver_ids=drivers,
+                                         availability=self._availability)
+            # Proximity candidates are evaluated first, but no geographical
+            # exclusion: check every residual driver to preserve future bookings,
+            # preferred/owned clients and drivers without fresh location consent.
+            near = set(result.near)
+            drivers = list(result.near) + [d for d in drivers if d not in near]
+            # Internal anonymous diagnostics only; never persisted or returned via API.
+            self._dispatch_proximity_result = {
+                "source": result.source, "nearby_count": len(result.near),
+                "examined": result.examined}
+        # Keep the original sorted order for business and fair invitation rules.
+        candidates = sorted(d for d in drivers if self._available(d, ride))
         return self._business_candidates(ride, round_number, candidates)
 
     def _invite(self, ride, reset=True):
@@ -446,8 +485,8 @@ class CommunityMarket(DriverToday, GuestBookings, StaffConsole, DriverBusiness, 
         # A replacement needs a separate review flow; fail closed in this slice.
         if ride["status"]=="RECOVERY_PENDING" and ride["locked_pricing"]["driver_fare_cents"]<REVIEW_UNDER:
             return
-        # Real dispatch must use indexed, consented availability and location scope.
-        # Synthetic drivers are Houston-local and available unless schedule conflicts.
+        # Optional synthetic proximity partition never excludes a driver.
+        # The existing eligibility, business scope and fair ordering remain authoritative.
         candidates=self._invitation_candidates(ride,self._dispatch_state[rid]["rounds"])
         # Prefer not-yet-invited eligible drivers. Stable per-request hash ordering
         # avoids repeatedly excluding higher-sorted account IDs. No price or
@@ -1360,11 +1399,19 @@ class CommunityMarket(DriverToday, GuestBookings, StaffConsole, DriverBusiness, 
                 p=own["pricing"] if own else breakdown(hypothetical,x["airport"],fair_fares.suggested_fare(x),self._collection_for(uid,x))
                 certainty="OWN_OFFER_PENDING" if own else "HYPOTHETICAL_FARE"
             payout=p["driver_payout_cents"]
+            # Do not turn a hypothetical price outside existing booking rules
+            # into a multi-ride recommendation. Preserve original preview data.
+            multi_eligible = certainty != "HYPOTHETICAL_FARE" or (
+                p["driver_fare_cents"] <= fair_fares.max_fare(fair_fares.suggested_fare(x))
+                and x.get("book_now_fare_cents") in (None,p["driver_fare_cents"]))
             seen.add(x["id"])
             candidates.append({"ride":x,"certainty":certainty,"payout":payout,"fare":p["driver_fare_cents"],"collection":p.get("collection"),
-                               "invitation_id":iid,"expires_at":inv["expires_at"].isoformat()})
+                               "invitation_id":iid,"expires_at":inv["expires_at"].isoformat(),"multi_eligible":multi_eligible})
+        from .schedule_policy import derive_schedule_policy
         return return_advisory(anchor=r,now=now,destination=destination,deadline=deadline,max_wait=max_wait,
-                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix)
+                               min_value=min_value,cost_rate=cost,time_rate=time_value,itinerary=itinerary,candidates=candidates,matrix=matrix,
+                               schedule_policy_factory=lambda ready: derive_schedule_policy(
+                                   self,uid,r,now=now,ready=ready,deadline=deadline))
 
     def dispatch(self,method,path,actor,body):
         # Team members go through the admin console's permission gate and audit log.
