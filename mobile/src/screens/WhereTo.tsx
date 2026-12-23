@@ -5,12 +5,14 @@
 // button). Mirrors renderWhereTo in web/app.html; prices come from POST /quotes.
 import React, { useEffect, useRef, useState } from "react";
 import { businessOf, useTravel } from "./Travel";
-import { Pressable, TextInput, View } from "react-native";
+import { Platform, Pressable, TextInput, View } from "react-native";
 import type { components } from "../api/schema";
 import { useApp, useLoad } from "../app-context";
 import { VEHICLE_NAMES, clock, count, maxBags, miles, money, shortLabel } from "../format";
 import { Banner, Button, C, Card, H1, H2, Muted, Row, Segmented, Stepper, StickyBar, Text, s as ui , Field } from "../ui";
 import { TripMap } from "./Tracking";
+import { LocalStreetMap } from "./LocalStreetMap";
+import { mapMode, setMapMode, roadShape, POINTS, type LatLon } from "../geo";
 import { Icon } from "../icons";
 import { ShareChoice, type Fallback, type ShareStops } from "./Sharing";
 import { PayChoice, type PayWith } from "./Pay";
@@ -112,6 +114,7 @@ function availWords(o: { drivers_available?: number; pickup_eta_min?: number | n
 }
 
 export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
+  const [, refreshMapMode] = useState(0);
   const { data: travel } = useTravel();
   const biz = businessOf(travel);
   const [profileChoice, setProfile] = useState<"PERSONAL" | "BUSINESS" | null>(null);
@@ -265,6 +268,13 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     return (
       <View style={{ gap: 14 }}>
         <H1>Where to?</H1>
+        {Platform.OS === "web" ? (mapMode() === "local" ? (
+          <View style={{ height: 230, borderRadius: 14, overflow: "hidden", backgroundColor: C.surface }}>
+            <Muted small>Local map preview unavailable if WebGL or map assets are blocked.</Muted>
+            <LocalStreetMap enabled model={{ from: pickup ? [pickup.lat, pickup.lon] : (POINTS.Katy as LatLon), fromLabel: pickup ? shortLabel(pickup.label) : "Test area: Katy" }} />
+            <Text style={{ position: "absolute", top: 8, left: 8, backgroundColor: C.bg, padding: 5, fontSize: 12, color: C.ink }}>{pickup ? "Pickup area" : "Test area · Katy"}</Text>
+          </View>
+        ) : <Button kind="ghost" testID="show-local-map" label="Show street map on this device" onPress={() => { setMapMode("local"); refreshMapMode(v => v + 1); }} />) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 6, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: "#2a3650" }}>
           <Pressable testID="where-open" accessibilityRole="button" accessibilityLabel="Where to?" onPress={open}
             style={{ flex: 1, minHeight: 50, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14 }}>
@@ -423,7 +433,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
   return (
     <View style={{ gap: 12 }}>
       <View>
-        <TripMap from={from} to={to} />
+        <TripMap from={from} to={to} marks={{ shape: quote?.distance_source === "ROAD" ? roadShape(quote.route_shape) : null }} />
         <Pressable accessibilityRole="button" accessibilityLabel="Change places" onPress={() => { setDropoff(null); setSearching(true); }}
           style={{ position: "absolute", top: 10, left: 10, width: 40, height: 40, borderRadius: 14, backgroundColor: "rgba(17,24,39,0.92)", borderWidth: 1, borderColor: "#2a3650", alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: C.white, fontSize: 22 }}>‹</Text>
@@ -516,3 +526,4 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
     </View>
   );
 }
+

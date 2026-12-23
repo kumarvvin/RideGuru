@@ -8,7 +8,7 @@ import type { components } from "../api/schema";
 
 type PhoneChallenge = components["schemas"]["PhoneChallenge"];
 import { Banner, Button, Card, Choices, Field, H1, H2, Muted, Segmented } from "../ui";
-import { setStreetMap, streetMapOn } from "../geo";
+import { mapMode, setMapMode, type MapMode } from "../geo";
 import { getLang, setLang, type Lang } from "../i18n";
 import { AppCtx } from "../app-context";
 import { TravelCard } from "./Travel";
@@ -31,7 +31,7 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
   const [code, setCode] = useState("");
   const [challenge, setChallenge] = useState<PhoneChallenge | null>(null);
   const [phoneRole, setPhoneRole] = useState<"rider" | "driver">("rider");
-  const [street, setStreet] = useState(streetMapOn());
+  const [street, setStreet] = useState<MapMode>(mapMode());
   const signedIn = !!useContext(AppCtx);
 
   const setMode = (mode: Mode) => onChange({ ...conn, mode, baseUrl, session: null });
@@ -99,9 +99,9 @@ export function AccountScreen({ conn, onChange }: { conn: Connection; onChange: 
       </Card>
       <Card>
         <H2>Street map</H2>
-        <Segmented label="Street map" value={street ? "on" : "off"} onChange={(v) => { setStreetMap(v === "on"); setStreet(v === "on"); }}
-          options={[["off", "Off"], ["on", "On"]]} />
-        <Muted small>Loads map pictures from OpenStreetMap, which then sees the area of your trips.</Muted>
+        <Segmented label="Street map" value={street} onChange={(v: MapMode) => { setMapMode(v); setStreet(v); }}
+          options={Platform.OS === "web" ? [["off", "Drawing"], ["local", "Local map"], ["on", "OSM pictures"]] : [["off", "Off"], ["on", "On"]]} />
+        <Muted small>Local map uses synthetic test streets or a configured local tile server. OSM pictures share the trip area with OpenStreetMap.</Muted>
       </Card>
       {conn.mode === "demo" ? (
         <Card>

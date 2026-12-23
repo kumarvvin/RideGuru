@@ -43,21 +43,26 @@ export function estimateTo(point: LatLon, target: LatLon) {
 // Street map tiles are off until the person turns them on: tile requests tell
 // OpenStreetMap which part of the city a trip is in.
 const MAP_PREF = "rg.mobile.map";
-let mapMemory = false;
-export function streetMapOn(): boolean {
+export type MapMode = "off" | "local" | "on";
+let modeMemory: MapMode = "off";
+export function mapMode(): MapMode {
   try {
-    const v = globalThis.localStorage?.getItem(MAP_PREF);
-    if (v !== undefined && v !== null) return v === "on" && !(globalThis.navigator as { webdriver?: boolean } | undefined)?.webdriver;
-  } catch {
-    /* fall back to memory */
-  }
-  return mapMemory;
+    const value = globalThis.localStorage?.getItem(MAP_PREF);
+    if (value === "local" || value === "on" || value === "off") return value;
+  } catch { /* memory only */ }
+  return modeMemory;
 }
-export function setStreetMap(on: boolean) {
-  mapMemory = on;
-  try {
-    globalThis.localStorage?.setItem(MAP_PREF, on ? "on" : "off");
-  } catch {
-    /* memory only */
-  }
+export function setMapMode(mode: MapMode) {
+  modeMemory = mode;
+  try { globalThis.localStorage?.setItem(MAP_PREF, mode); } catch { /* memory only */ }
+}
+export function streetMapOn(): boolean {
+  const v = mapMode();
+  return v === "on" && !(globalThis.navigator as { webdriver?: boolean } | undefined)?.webdriver;
+}
+export function setStreetMap(on: boolean) { setMapMode(on ? "on" : "off"); }
+export function roadShape(value: unknown): LatLon[] | null {
+  return Array.isArray(value) && value.length >= 2 && value.every(p =>
+    Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&
+    Math.abs(p[0]) <= 85 && Math.abs(p[1]) <= 180) ? value as LatLon[] : null;
 }

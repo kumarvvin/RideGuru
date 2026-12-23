@@ -2742,6 +2742,14 @@ def street_map(browser, log):
         phone.page.route("**/geo/reverse?*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PHOTON_REVERSE)))
         phone.be("Rider A")
         phone.tab("Book")
+        # Verify the actual shipped mobile web app, not just the legacy /app.
+        outside = []
+        phone.page.on("request", lambda req: outside.append(req.url)
+                      if req.url.startswith(("http://", "https://")) and not req.url.startswith(url + "/") else None)
+        phone.page.get_by_test_id("show-local-map").click()
+        phone.page.wait_for_selector('[data-testid="local-street-map"][data-map-ready="1"]', timeout=15000)
+        check(phone.page.locator(".maplibregl-canvas").count() == 1, "phone: home street map drawn")
+        check("Synthetic test streets" in phone.text(), "phone: synthetic map attribution")
         phone.page.get_by_test_id("where-open").click()
         time.sleep(0.5)
         phone.page.get_by_test_id("where-pickup").fill("Katy Mi")
@@ -2752,6 +2760,11 @@ def street_map(browser, log):
         time.sleep(0.8)
         phone.page.get_by_text("Bush Intercontinental", exact=False).first.click()
         phone.page.get_by_test_id("where-book").wait_for(timeout=8000)
+        phone.page.wait_for_selector('[data-testid="local-street-map"][data-map-ready="1"]', timeout=15000)
+        check(phone.page.locator('[data-rideguru-marker="pickup"]').count() == 1, "phone: map pickup marker")
+        check(phone.page.locator('[data-rideguru-marker="destination"]').count() == 1, "phone: map destination marker")
+        check(phone.page.get_by_test_id("route-source").inner_text() == "Estimated path, not roads", "phone: route source is honest")
+        check(not outside, "phone: local map made external requests: " + str(outside[:5]))
         first = phone.page.get_by_test_id("book-now-price").first.inner_text()
         phone.page.get_by_test_id("pin-north").click()
         for _ in range(20):

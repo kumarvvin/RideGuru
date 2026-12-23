@@ -156,4 +156,8 @@ def main():
             print("PASS: real Chromium mobile/desktop UI registration, booking, capacity, offer, checkout, renewal, safety review, verified start/completion, ratings, private support, lost-item opt-in/revocation and horizontal overflow checks")
         finally:
             server.terminate();server.wait(timeout=5)
-if __name__=="__main__":main()
+if __name__=="__main__":
+    main()
+    # #86: real vendored MapLibre through the phone web relay, not an optional skip in browser CI.
+    subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_mobile_local_map.py", "-v"],
+                   cwd=ROOT, env={**os.environ,"RIDEGURU_REQUIRE_MAP_BROWSER":"1"}, check=True)
