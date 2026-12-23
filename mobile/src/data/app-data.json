@@ -1851,6 +1851,32 @@
    "A refund request is still open. Wait for it to be decided.": "Hay una solicitud de reembolso abierta. Espera a que se decida.",
    "You have test earnings not yet paid out. Ask for your payout first.": "Tienes ganancias de prueba sin pagar. Pide tu pago primero.",
    "Team accounts are removed by a co-op admin": "Las cuentas del equipo las elimina un administrador de la cooperativa",
+   "Who's riding?": "¿Quién viaja?",
+   "Me": "Yo",
+   "Someone else": "Otra persona",
+   "Their RideGuru username": "Su usuario de RideGuru",
+   "They see this price and accept or decline. Nothing is booked or charged until they accept. They pay, hold the PIN and choose what you see.": "Esa persona ve este precio y acepta o rechaza. No se reserva ni se cobra nada hasta que acepte. Paga, tiene el PIN y elige lo que ves.",
+   "Enter their RideGuru username.": "Escribe su usuario de RideGuru.",
+   "Nothing is booked until they accept.": "No se reserva nada hasta que acepte.",
+   "Rides you arranged": "Viajes que organizaste",
+   "Waiting for an answer": "Esperando respuesta",
+   "Accepted": "Aceptado",
+   "Expired": "Vencido",
+   "Withdrawn. Nothing was booked.": "Retirado. No se reservó nada.",
+   "Accept and request offers": "Aceptar y pedir ofertas",
+   "Declined. Nothing was booked.": "Rechazado. No se reservó nada.",
+   "Accepted. It's your ride now: drivers are sending offers.": "Aceptado. Ahora es tu viaje: los conductores están enviando ofertas.",
+   "They accepted. They chose not to share trip updates.": "Aceptó. Eligió no compartir novedades del viaje.",
+   "They see trip updates.": "Ve las novedades del viaje.",
+   "They don't see trip updates.": "No ve las novedades del viaje.",
+   "Share updates": "Compartir novedades",
+   "Stopped sharing.": "Dejaste de compartir.",
+   "Sharing trip updates.": "Compartiendo novedades del viaje.",
+   "It's your ride: you hold the PIN and choose what they see.": "Es tu viaje: tú tienes el PIN y eliges lo que ve.",
+   "Getting offers": "Recibiendo ofertas",
+   "Driver confirmed": "Conductor confirmado",
+   "No driver found": "No hubo conductor",
+   "Trip over": "Viaje terminado",
    "Estimated path, not roads": "Trayecto estimado, no por calles",
    "Road route": "Ruta por calles",
    "Synthetic test streets, not real streets": "Calles de prueba sintéticas, no reales",
@@ -2921,6 +2947,46 @@
    [
     "^Tip from the rider: (\\$[\\d,.]+)\\. All of it is yours\\.$",
     "Propina del pasajero: {1}. Es toda tuya."
+   ],
+   [
+    "^Sent to (.+)\\.$",
+    "Enviado a {1}."
+   ],
+   [
+    "^Arranged by (.+)\\.$",
+    "Organizado por {1}."
+   ],
+   [
+    "^(.+) arranged a ride for you$",
+    "{1} organizó un viaje para ti"
+   ],
+   [
+    "^Answer by (.+)\\.$",
+    "Responde antes del {1}."
+   ],
+   [
+    "^For (.+)$",
+    "Para {1}"
+   ],
+   [
+    "^Completed$",
+    "Completado"
+   ],
+   [
+    "^About (\\$[0-9.,]+), never more than (\\$[0-9.,]+)\\.$",
+    "Unos {1}, nunca más de {2}."
+   ],
+   [
+    "^You pay, and you choose the driver's offer\\.$",
+    "Tú pagas y eliges la oferta del conductor."
+   ],
+   [
+    "^Share trip updates with (.+) \\(status, driver's first name and car, final total; never your PIN or location\\)$",
+    "Compartir novedades con {1} (estado, nombre y auto del conductor, total final; nunca tu PIN ni tu ubicación)"
+   ],
+   [
+    "^Note for the driver: (.+)$",
+    "Nota para el conductor: {1}"
    ],
    [
     "^Pin near (.+)$",

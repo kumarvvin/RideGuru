@@ -91,6 +91,16 @@ COMPONENTS = {
     "SavedPlace": obj({"id": UUID, "kind": enum("HOME", "WORK", "OTHER"), "name": S,
                        "point": obj({"lat": {"type": "number"}, "lon": {"type": "number"}, "label": S}),
                        "pickup_note": nullable(S), "version": INT, "updated_at": TIME}),
+    "GuestBooking": obj({"id": UUID, "you_are": enum("BOOKER", "TRAVELER"), "status": enum("PENDING", "ACCEPTED", "DECLINED", "REVOKED", "EXPIRED"),
+                         "version": INT, "booker_name": S, "traveler_name": S, "pickup_at": TIME, "return_at": nullable(TIME),
+                         "vehicle": VEHICLE, "seats": INT, "bags": INT, "pickup_label": nullable(S), "dropoff_label": nullable(S),
+                         "price_shown": obj({"vehicle": VEHICLE, "name": S, "suggested_total_cents": INT, "max_total_cents": INT, "round_trip": BOOL}),
+                         "expires_at": TIME, "created_at": TIME, "decided_at": nullable(TIME), "share_updates": BOOL,
+                         "ride_ids": array(UUID),
+                         "rides": array(obj({"status": S, "total_cents": nullable(INT)},
+                                            {"ride_id": UUID, "pickup_at": TIME, "driver_first_name": S, "car": nullable(S)}))},
+                        {"pickup_note": nullable(S), "synthetic": BOOL}),
+    "GuestBookings": obj({"sent": array(ref("GuestBooking")), "received": array(ref("GuestBooking"))}),
     "SavedPlaces": obj({"places": array(ref("SavedPlace")), "max": INT}, {"synthetic": BOOL}),
     "Account": obj({"id": S, "username": S, "role": enum("passenger", "driver", "reviewer"), "synthetic": BOOL},
                    {"display_name": nullable(S)}),
@@ -196,7 +206,7 @@ COMPONENTS = {
     "Ride": obj(
         {"id": UUID, "status": S, "version": INT, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
          "pickup_at": TIME, "vehicle": VEHICLE, "seats": INT, "bags": INT, "zone": S},
-        {"comfort": ref("Comfort"), "flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
+        {"booked_by_name": S, "guest_booking": UUID, "comfort": ref("Comfort"), "flight": ref("Flight"), "flight_ready_at": TIME, "airport": nullable(S), "destination_zone": S, "distance_miles10": INT, "duration_min": INT,
          "dispatch_status": S, "driver": S, "driver_stage": nullable(S), "passenger_stage": nullable(S),
          "confirmed_pickup_at": TIME, "pickup_change_pending": BOOL, "locked_pricing": ref("Pricing"),
          "pin_status": nullable(S), "pin_expires_at": nullable(TIME),
@@ -377,6 +387,21 @@ OPS = [
           "pickup_note": nullable(S)}, extra=False),
      obj({"id": UUID, "ride_ids": array(UUID)})),
     ("GET", "/requests", R, BOTH, "The rider's rides", None, RIDES),
+    ("GET", "/guest-bookings", R, BOTH, "Rides arranged for someone else (sent) and for you (received)", None, ref("GuestBookings")),
+    ("POST", "/guest-bookings", R, BOTH, "Arrange a ride for another adult with their own rider account. Nothing is requested from drivers until they accept",
+     obj({"request_id": KEY, "traveler": S,
+          "itinerary": obj({"pickup_at": TIME, "return_at": nullable(TIME), "vehicle": VEHICLE, "seats": {"type": "integer", "minimum": 1},
+                            "bags": {"type": "integer", "minimum": 0}, "origin": POINT, "destination": POINT},
+                           {"experience": ref("Experience"), "price_mode": enum("OFFERS", "BOOK_NOW"), "comfort": ref("Comfort"),
+                            "pickup_note": nullable(S)}, extra=False)}, extra=False), ref("GuestBooking")),
+    ("POST", "/guest-bookings/{id}/answer", R, BOTH, "The traveler accepts (the ride becomes theirs) or declines",
+     obj({"request_id": KEY, "expected_version": INT, "accept": BOOL},
+         {"share_updates": BOOL, "pay_with": PAY_WITH,
+          "trip_profile": obj({"profile": enum("PERSONAL", "BUSINESS"), "purpose": nullable(S)}, extra=False)}, extra=False), ref("GuestBooking")),
+    ("POST", "/guest-bookings/{id}/revoke", R, BOTH, "The booker withdraws it before it's accepted",
+     obj({"request_id": KEY, "expected_version": INT}, extra=False), ref("GuestBooking")),
+    ("POST", "/guest-bookings/{id}/sharing", R, BOTH, "The traveler starts or stops sharing trip updates with the booker",
+     obj({"request_id": KEY, "expected_version": INT, "share_updates": BOOL}, extra=False), ref("GuestBooking")),
     ("GET", "/requests/{id}/offers", R, BOTH, "Private driver offers for one ride", None, array(ref("Offer"))),
     ("POST", "/requests/{id}/accept", R, BOTH, "Accept an offer (demo; signed-in mode pays through checkout first)",
      obj({"offer_id": UUID}), RIDE),
@@ -635,7 +660,7 @@ def operation_id(method, path):
 
 
 # Writes that answer 201 Created the first time (a retry with the same key may answer 200).
-CREATED = {("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos"), ("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange")}
+CREATED = {("POST", "/guest-bookings"), ("POST", "/emergency-contacts"), ("POST", "/requests/{id}/sos"), ("POST", "/saved-places"), ("POST", "/auth/register"), ("POST", "/auth/phone/start"), ("POST", "/itineraries"), ("POST", "/invitations/{id}/bid"), ("POST", "/invitations/{id}/return-offer"), ("POST", "/requests/{id}/safety-report"), ("POST", "/requests/{id}/feedback"), ("POST", "/requests/{id}/support"), ("POST", "/requests/{id}/messages"), ("POST", "/requests/{id}/share"), ("POST", "/onboarding"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/exchange")}
 PUBLIC = {("GET", "/geo/api/"), ("GET", "/geo/reverse"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/phone/start"), ("POST", "/auth/phone/verify"), ("GET", "/auth/providers"), ("POST", "/auth/provider/start"), ("POST", "/auth/provider/synthetic"), ("POST", "/auth/provider/exchange")}
 
 # Path ids that aren't UUIDs.

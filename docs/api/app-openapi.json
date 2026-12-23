@@ -3012,6 +3012,518 @@
         }
       }
     },
+    "/guest-bookings": {
+      "get": {
+        "operationId": "getGuestBookings",
+        "summary": "Rides arranged for someone else (sent) and for you (received)",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBookings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postGuestBookings",
+        "summary": "Arrange a ride for another adult with their own rider account. Nothing is requested from drivers until they accept",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "traveler": {
+                    "type": "string"
+                  },
+                  "itinerary": {
+                    "type": "object",
+                    "properties": {
+                      "pickup_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "return_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "vehicle": {
+                        "type": "string",
+                        "enum": [
+                          "SEDAN",
+                          "COMFORT",
+                          "XL",
+                          "SUV",
+                          "PREMIUM"
+                        ]
+                      },
+                      "seats": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "bags": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "origin": {
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number",
+                            "minimum": -90,
+                            "maximum": 90
+                          },
+                          "lon": {
+                            "type": "number",
+                            "minimum": -180,
+                            "maximum": 180
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 160
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "lat",
+                          "lon"
+                        ]
+                      },
+                      "destination": {
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number",
+                            "minimum": -90,
+                            "maximum": 90
+                          },
+                          "lon": {
+                            "type": "number",
+                            "minimum": -180,
+                            "maximum": 180
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 160
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "lat",
+                          "lon"
+                        ]
+                      },
+                      "experience": {
+                        "$ref": "#/components/schemas/Experience"
+                      },
+                      "price_mode": {
+                        "type": "string",
+                        "enum": [
+                          "OFFERS",
+                          "BOOK_NOW"
+                        ]
+                      },
+                      "comfort": {
+                        "$ref": "#/components/schemas/Comfort"
+                      },
+                      "pickup_note": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "pickup_at",
+                      "return_at",
+                      "vehicle",
+                      "seats",
+                      "bags",
+                      "origin",
+                      "destination"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "traveler",
+                  "itinerary"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBooking"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/guest-bookings/{id}/answer": {
+      "post": {
+        "operationId": "postGuestBookingsByIdAnswer",
+        "summary": "The traveler accepts (the ride becomes theirs) or declines",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  },
+                  "accept": {
+                    "type": "boolean"
+                  },
+                  "share_updates": {
+                    "type": "boolean"
+                  },
+                  "pay_with": {
+                    "type": "string",
+                    "enum": [
+                      "IN_APP",
+                      "DIRECT",
+                      "EITHER"
+                    ]
+                  },
+                  "trip_profile": {
+                    "type": "object",
+                    "properties": {
+                      "profile": {
+                        "type": "string",
+                        "enum": [
+                          "PERSONAL",
+                          "BUSINESS"
+                        ]
+                      },
+                      "purpose": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "profile",
+                      "purpose"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "accept"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBooking"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/guest-bookings/{id}/revoke": {
+      "post": {
+        "operationId": "postGuestBookingsByIdRevoke",
+        "summary": "The booker withdraws it before it's accepted",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBooking"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/guest-bookings/{id}/sharing": {
+      "post": {
+        "operationId": "postGuestBookingsByIdSharing",
+        "summary": "The traveler starts or stops sharing trip updates with the booker",
+        "x-roles": [
+          "rider"
+        ],
+        "x-modes": [
+          "demo",
+          "pilot"
+        ],
+        "security": [
+          {
+            "demoActor": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,80}$",
+                    "description": "Idempotency key. Repeat it to retry safely; reuse with different fields is refused (409)."
+                  },
+                  "expected_version": {
+                    "type": "integer"
+                  },
+                  "share_updates": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "request_id",
+                  "expected_version",
+                  "share_updates"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBooking"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/invitations": {
       "get": {
         "operationId": "getInvitations",
@@ -11079,6 +11591,261 @@
           "updated_at"
         ]
       },
+      "GuestBooking": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "you_are": {
+            "type": "string",
+            "enum": [
+              "BOOKER",
+              "TRAVELER"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ACCEPTED",
+              "DECLINED",
+              "REVOKED",
+              "EXPIRED"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "booker_name": {
+            "type": "string"
+          },
+          "traveler_name": {
+            "type": "string"
+          },
+          "pickup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "return_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vehicle": {
+            "type": "string",
+            "enum": [
+              "SEDAN",
+              "COMFORT",
+              "XL",
+              "SUV",
+              "PREMIUM"
+            ]
+          },
+          "seats": {
+            "type": "integer"
+          },
+          "bags": {
+            "type": "integer"
+          },
+          "pickup_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dropoff_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_shown": {
+            "type": "object",
+            "properties": {
+              "vehicle": {
+                "type": "string",
+                "enum": [
+                  "SEDAN",
+                  "COMFORT",
+                  "XL",
+                  "SUV",
+                  "PREMIUM"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "suggested_total_cents": {
+                "type": "integer"
+              },
+              "max_total_cents": {
+                "type": "integer"
+              },
+              "round_trip": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": true,
+            "required": [
+              "vehicle",
+              "name",
+              "suggested_total_cents",
+              "max_total_cents",
+              "round_trip"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "share_updates": {
+            "type": "boolean"
+          },
+          "ride_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "rides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "total_cents": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "ride_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "pickup_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "driver_first_name": {
+                  "type": "string"
+                },
+                "car": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "status",
+                "total_cents"
+              ]
+            }
+          },
+          "pickup_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "you_are",
+          "status",
+          "version",
+          "booker_name",
+          "traveler_name",
+          "pickup_at",
+          "return_at",
+          "vehicle",
+          "seats",
+          "bags",
+          "pickup_label",
+          "dropoff_label",
+          "price_shown",
+          "expires_at",
+          "created_at",
+          "decided_at",
+          "share_updates",
+          "ride_ids",
+          "rides"
+        ]
+      },
+      "GuestBookings": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestBooking"
+            }
+          },
+          "received": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestBooking"
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "sent",
+          "received"
+        ]
+      },
       "SavedPlaces": {
         "type": "object",
         "properties": {
@@ -13297,6 +14064,13 @@
           },
           "zone": {
             "type": "string"
+          },
+          "booked_by_name": {
+            "type": "string"
+          },
+          "guest_booking": {
+            "type": "string",
+            "format": "uuid"
           },
           "comfort": {
             "$ref": "#/components/schemas/Comfort"
