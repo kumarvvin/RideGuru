@@ -73,15 +73,19 @@ class MobileMap(unittest.TestCase):
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
+            if os.environ.get("RIDEGURU_REQUIRE_MAP_BROWSER") == "1":
+                self.fail("Required Playwright not installed")
             self.skipTest("Playwright not installed")
         browser_path = shutil.which("chromium") or shutil.which("google-chrome")
         with sync_playwright() as p:
             options = {"args": ["--no-sandbox", "--enable-unsafe-swiftshader"]}
-            if browser_path:
+            if not Path(p.chromium.executable_path).is_file() and browser_path:
                 options["executable_path"] = browser_path
             try:
                 browser = p.chromium.launch(**options)
             except Exception as exc:
+                if os.environ.get("RIDEGURU_REQUIRE_MAP_BROWSER") == "1":
+                    self.fail(f"Required Chromium unavailable: {exc}")
                 self.skipTest("Chromium executable unavailable in this environment")
             page = browser.new_page(viewport={"width": 800, "height": 600})
             outside = []
