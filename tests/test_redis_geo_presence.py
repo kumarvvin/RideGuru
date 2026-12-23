@@ -1,0 +1,293 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Local-only integration: launch disposable Redis/Valkey on a private loopback port."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+import os
+import secrets
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from backend.h3_candidates import CandidateIndex, Observation
+from backend.redis_geo_presence import RedisGeoPresence
+from backend.navigation_policy import map_budget, synthetic_navigation_url
+
+BIN = os.environ.get("RIDEGURU_TEST_REDIS_BIN")
+REQUIRED = os.environ.get("RIDEGURU_REQUIRE_REDIS_TESTS") == "1"
+
+
+def observation(driver, scope, lat=29.76, lon=-95.37, offset=-1, consent=120):
+    now = datetime.now(timezone.utc)
+    return Observation(driver, scope, lat, lon, now+timedelta(seconds=offset),
+                       now+timedelta(seconds=consent), True)
+
+
+class GeoBoundaryTests(unittest.TestCase):
+    def test_namespace_and_validation(self):
+        for bad in ("production", "rg_test_", "rg_test_a}:other", None):
+            with self.assertRaises(ValueError):
+                RedisGeoPresence(None, scope=bad)
+        adapter=RedisGeoPresence(None,scope="rg_test_geo")
+        with self.assertRaises(ValueError):
+            adapter.update(observation("driver","rg_test_other"),version=1,authorize=lambda *_:True)
+        for value in (90, float("nan"), True):
+            with self.assertRaises(ValueError):
+                adapter.update(observation("driver",adapter.scope,lat=value),
+                               version=1,authorize=lambda *_:True)
+        with self.assertRaises(ValueError):
+            adapter.nearby(lat=29,lon=-95,radius_m=5000,limit=0,authorize=lambda *_:True)
+        with self.assertRaises(ValueError):
+            adapter.remove("driver",version=2**53)
+
+    def test_cache_and_authority_outage(self):
+        adapter=RedisGeoPresence(None,scope="rg_test_offline")
+        self.assertEqual(adapter.update(observation("driver",adapter.scope),version=1,
+                                       authorize=lambda *_:True),"UNAVAILABLE")
+        self.assertEqual(adapter.remove("driver",version=2),"UNAVAILABLE")
+        result=adapter.nearby(lat=29,lon=-95,radius_m=5000,limit=2,authorize=lambda *_:True)
+        self.assertEqual((result.drivers,result.source,result.truncated),((),"REDIS_UNAVAILABLE",True))
+
+    def test_phase_cost_policy_and_consent(self):
+        self.assertTrue(map_budget("AVAILABLE").discover)
+        self.assertTrue(map_budget("ASSIGNED").pickup_tracking)
+        self.assertFalse(map_budget("ASSIGNED").discover)
+        underway=map_budget("IN_PROGRESS")
+        self.assertFalse(underway.discover or underway.pickup_tracking or underway.route_refresh)
+        self.assertTrue(underway.ride_safety_only)
+        self.assertTrue(map_budget("UNKNOWN").ride_safety_only)
+        self.assertFalse(map_budget("COMPLETED").external_navigation)
+        for phase in ("AVAILABLE","COMPLETED","CANCELLED","UNKNOWN"):
+            self.assertIsNone(synthetic_navigation_url(phase=phase,actor_role="driver",
+                authorized_stop="IAH",external_consent=True))
+        for role,stop,consent in (("passenger","IAH",True),("driver","unapproved address",True),
+                                  ("driver","IAH",False)):
+            self.assertIsNone(synthetic_navigation_url(phase="IN_PROGRESS",actor_role=role,
+                authorized_stop=stop,external_consent=consent))
+        first=synthetic_navigation_url(phase="ASSIGNED",actor_role="driver",
+                                       authorized_stop="IAH",external_consent=True)
+        changed=synthetic_navigation_url(phase="IN_PROGRESS",actor_role="driver",
+                                         authorized_stop="HOU",external_consent=True)
+        p=urlsplit(first)
+        q=parse_qs(p.query)
+        self.assertEqual((p.scheme,p.hostname,p.path),("https","www.google.com","/maps/dir/"))
+        self.assertEqual(q["api"],["1"])
+        self.assertEqual(q["dir_action"],["navigate"])
+        self.assertNotEqual(q["destination"],parse_qs(urlsplit(changed).query)["destination"])
+        self.assertNotIn("key",q)
+
+
+@unittest.skipUnless(BIN or REQUIRED, "Dedicated local Redis-compatible test binary not configured")
+class GeoServiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not BIN:
+            raise RuntimeError("Real Redis tests required; configure local server binary")
+        import redis
+        cls.folder=tempfile.TemporaryDirectory(prefix="rg-geo-")
+        cls.addClassCleanup(cls.folder.cleanup)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1",0))
+            port=listener.getsockname()[1]
+        password=secrets.token_hex(32)
+        # Loopback only, random password and private throwaway directory. Never
+        # connect to a configured/shared/live server or persist Redis data.
+        cls.server=subprocess.Popen([BIN,"--bind","127.0.0.1","--port",str(port),
+            "--protected-mode","yes","--requirepass",password,"--save","",
+            "--appendonly","no","--dir",cls.folder.name],
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        def stop():
+            if cls.server.poll() is None:
+                cls.server.terminate()
+                try: cls.server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    cls.server.kill(); cls.server.wait(timeout=5)
+        cls.addClassCleanup(stop)
+        cls.client=redis.Redis(host="127.0.0.1",port=port,password=password,
+                               socket_timeout=2,socket_connect_timeout=2)
+        cls.addClassCleanup(cls.client.close)
+        for _ in range(100):
+            if cls.server.poll() is not None:
+                raise RuntimeError("Local Redis-compatible server exited")
+            try:
+                if cls.client.ping(): break
+            except redis.RedisError:
+                time.sleep(.04)
+        else:
+            raise RuntimeError("Local Redis-compatible server not ready")
+
+    def setUp(self):
+        self.geo=RedisGeoPresence(self.client,scope="rg_test_"+uuid4().hex)
+        self.authority={}
+        self.auth=lambda driver,version:self.authority.get(driver)==version
+
+    def put(self,driver,version=1,**kw):
+        self.authority[driver]=version
+        row=observation(driver,self.geo.scope,**kw)
+        return row,self.geo.update(row,version=version,authorize=self.auth)
+
+    def nearby(self,limit=20,authorize=None):
+        return self.geo.nearby(lat=29.76,lon=-95.37,radius_m=3000,limit=limit,
+                               authorize=authorize or self.auth)
+
+    def test_nearest_baseline_and_scope(self):
+        rows=[]
+        for driver,lat,lon in (("near",29.76,-95.37),("second",29.765,-95.37),
+                               ("third",29.77,-95.37),("far",30.0,-95.37)):
+            row,status=self.put(driver,lat=lat,lon=lon)
+            self.assertEqual(status,"UPDATED"); rows.append(row)
+        now=datetime.now(timezone.utc)
+        baseline=CandidateIndex(rows,scope=self.geo.scope,now=now,enabled=False)
+        expected=baseline.query(scope=self.geo.scope,lat=29.76,lon=-95.37,
+            radius_m=3000,now=now,authorize=lambda name:name in self.authority)
+        self.assertEqual(set(self.nearby().drivers),set(expected.drivers))
+        self.assertEqual(self.nearby().drivers,("near","second","third"))
+        self.assertEqual(self.nearby(limit=1).drivers,("near",))
+        self.assertTrue(self.nearby(limit=1).truncated)
+        foreign=RedisGeoPresence(self.client,scope="rg_test_"+uuid4().hex)
+        isolated=foreign.nearby(lat=29.76,lon=-95.37,radius_m=3000,
+            limit=10,authorize=lambda *_:True)
+        self.assertEqual((isolated.drivers,isolated.source),((),"REDIS_UNAVAILABLE"))
+
+    def test_h3_and_redis_agree_on_interior_fixture(self):
+        try:
+            import h3
+        except ImportError:
+            if REQUIRED:
+                self.fail("Install pinned h3 comparison dependency for mandatory tests")
+            self.skipTest("Optional H3 comparison dependency absent")
+        rows=[]
+        for name,lat,lon in (("near",29.76,-95.37),("east",29.76,-95.35),
+                             ("south",29.744,-95.37),("far",29.93,-95.37)):
+            row,status=self.put(name,lat=lat,lon=lon)
+            self.assertEqual(status,"UPDATED"); rows.append(row)
+        now=datetime.now(timezone.utc)
+        h3_index=CandidateIndex(rows,scope=self.geo.scope,now=now,enabled=True,adapter=h3)
+        h3_result=h3_index.query(scope=self.geo.scope,lat=29.76,lon=-95.37,
+            radius_m=3000,now=now,authorize=lambda name:name in self.authority)
+        self.assertEqual(h3_result.source,"H3")
+        self.assertEqual(set(h3_result.drivers),set(self.nearby().drivers))
+
+    def test_atomic_assignment_races_delayed_location(self):
+        self.put("racing",version=1,offset=-3)
+        delayed=observation("racing",self.geo.scope,offset=-1)
+        barrier=threading.Barrier(2)
+        def update():
+            barrier.wait(timeout=3)
+            return self.geo.update(delayed,version=1,authorize=lambda *_:True)
+        def assign():
+            barrier.wait(timeout=3)
+            return self.geo.remove("racing",version=2)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a,b=pool.submit(update),pool.submit(assign)
+            self.assertIn(a.result(timeout=5),("UPDATED","STALE"))
+            self.assertEqual(b.result(timeout=5),"REMOVED")
+        self.assertIsNone(self.client.zscore(self.geo.keys[0],"racing"))
+        self.assertEqual(self.nearby(authorize=lambda *_:True).drivers,())
+
+    def test_bound_capacity_and_watermark_cleanup(self):
+        # Inject bounded synthetic metadata fixtures in this disposable Redis
+        # namespace to exercise the real Lua limit and cleanup, no live data.
+        now=int(time.time()*1000)
+        ids={f"fixture_{i}":f"1:{now}:0" for i in range(10000)}
+        self.client.hset(self.geo.keys[2],mapping=ids)
+        self.client.zadd(self.geo.keys[3],{key:now+120000 for key in ids})
+        self.assertEqual(self.put("extra")[1],"CAPACITY")
+        self.client.zadd(self.geo.keys[3],{"fixture_0":now-1})
+        self.assertEqual(self.put("extra")[1],"UPDATED")
+        self.assertEqual(self.client.hlen(self.geo.keys[2]),10000)
+
+    def test_out_of_order_revocation_and_reentry(self):
+        first,status=self.put("driver",offset=-3)
+        self.assertEqual(status,"UPDATED")
+        self.assertEqual(self.geo.update(first,version=1,authorize=self.auth),"STALE")
+        old=observation("driver",self.geo.scope,offset=-6)
+        self.assertEqual(self.geo.update(old,version=1,authorize=self.auth),"STALE")
+        # Assignment invalidates available presence. Delayed old event cannot
+        # restore it, even if the cache still has the same availability epoch.
+        self.assertEqual(self.geo.remove("driver",version=2),"REMOVED")
+        self.assertEqual(self.geo.update(first,version=1,authorize=lambda *_:True),"STALE")
+        self.assertEqual(self.geo.update(observation("driver",self.geo.scope),
+            version=2,authorize=lambda *_:True),"STALE")
+        self.assertEqual(self.nearby().drivers,())
+        self.assertEqual(self.put("driver",version=3)[1],"UPDATED")
+        self.assertEqual(self.geo.remove("driver",version=2),"STALE")
+        self.assertEqual(self.nearby().drivers,("driver",))
+        # Authority revoked before a cache cleanup: read fails closed immediately.
+        self.authority.clear()
+        self.assertEqual(self.nearby().drivers,())
+        self.assertEqual(self.geo.update(observation("driver",self.geo.scope),
+                                        version=3,authorize=self.auth),"NOT_AUTHORIZED")
+
+    def test_real_expiry_and_bounded_watermark(self):
+        _,status=self.put("expire",consent=.8)
+        self.assertEqual(status,"UPDATED")
+        self.assertEqual(self.nearby().drivers,("expire",))
+        for key in self.geo.keys:
+            self.assertGreater(self.client.pttl(key),0)
+            self.assertLessEqual(self.client.pttl(key),300_000)
+        time.sleep(.9)
+        self.assertEqual(self.nearby().drivers,())
+        self.assertIsNone(self.client.zscore(self.geo.keys[0],"expire"))
+        self.assertIsNotNone(self.client.hget(self.geo.keys[2],"expire"))
+        self.assertEqual(self.put("stale",offset=-70)[1],"EXPIRED")
+        self.assertEqual(self.put("future",offset=30)[1],"EXPIRED")
+
+    def test_authority_error_never_partial_and_restart_empty(self):
+        self.put("first"); self.put("second",lat=29.761)
+        def fail(driver,version):
+            if driver=="second": raise RuntimeError("authority down")
+            return True
+        r=self.nearby(authorize=fail)
+        self.assertEqual((r.drivers,r.source),((),"REDIS_UNAVAILABLE"))
+        # Simulate eviction/cache restart in our private namespace only.
+        self.client.delete(self.geo.keys[0])
+        partially_evicted=self.nearby()
+        self.assertEqual((partially_evicted.drivers,partially_evicted.source),
+                         ((),"REDIS_UNAVAILABLE"))
+        self.client.delete(*self.geo.keys)
+        missing=self.nearby()
+        self.assertEqual((missing.drivers,missing.source),((),"REDIS_UNAVAILABLE"))
+        self.authority.clear()
+        self.assertEqual(self.geo.update(observation("first",self.geo.scope),
+            version=1,authorize=self.auth),"NOT_AUTHORIZED")
+
+    def test_synthetic_workload_and_phase_operation_budget(self):
+        start=time.perf_counter()
+        before=self.client.info("commandstats").get("cmdstat_eval",{}).get("calls",0)
+        for i in range(1000):
+            lat=29.70+(i%40)*.004
+            lon=-95.45+(i//40)*.004
+            self.assertEqual(self.put("sim_"+str(i),lat=lat,lon=lon)[1],"UPDATED")
+        samples=[]
+        for i in range(2000):
+            t=time.perf_counter()
+            r=self.geo.nearby(lat=29.70+(i%40)*.004,lon=-95.45+(i%25)*.004,
+                              radius_m=3000,limit=12,authorize=self.auth)
+            samples.append((time.perf_counter()-t)*1000)
+            self.assertEqual(r.source,"REDIS_GEO")
+            self.assertLessEqual(len(r.drivers),12)
+        after=self.client.info("commandstats").get("cmdstat_eval",{}).get("calls",0)
+        self.assertEqual(after-before,3000)
+        self.assertEqual(self.client.zcard(self.geo.keys[0]),1000)
+        # Assignment/removal is one script, then no discovery/route polling
+        # in the synthetic IN_PROGRESS policy (actual app wiring pending).
+        self.authority.pop("sim_0")
+        self.assertEqual(self.geo.remove("sim_0",version=2),"REMOVED")
+        before_trip=self.client.info("commandstats").get("cmdstat_eval",{}).get("calls",0)
+        policy=map_budget("IN_PROGRESS")
+        for _ in range(30):
+            if policy.discover: self.nearby()
+            self.assertFalse(policy.route_refresh)
+        after_trip=self.client.info("commandstats").get("cmdstat_eval",{}).get("calls",0)
+        self.assertEqual(after_trip-before_trip,0)
+        self.assertIsNone(self.client.zscore(self.geo.keys[0],"sim_0"))
+        p95=sorted(samples)[int(len(samples)*.95)-1]
+        print(f"\nSynthetic Redis workload: 1000 writes + 2000 sequential queries; "
+              f"3000 EVAL calls, p95 query {p95:.3f} ms, elapsed {time.perf_counter()-start:.2f}s; "
+              f"server used_memory={self.client.info('memory')['used_memory']} bytes; "
+              "not concurrent end-to-end capacity.",flush=True)

@@ -1,0 +1,2 @@
+# Optional isolated synthetic Redis-compatible presence integration.
+redis==5.2.1
