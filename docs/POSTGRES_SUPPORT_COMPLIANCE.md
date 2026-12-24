@@ -18,8 +18,9 @@ This change builds on #190 (staff sign-in and roles). The branch is stacked on #
 
 ## Migration
 
-The file is `006_support_compliance.sql` on this branch. The agreed number is **009**, after Codex's 005 and
-006, #190's 007 and #189's 008. It is renamed before review.
+The file is `007_support_compliance.sql` on this branch. The agreed number is **009**, after Codex's 005 (on
+main) and 006 (#186), #190's 007 and #189's 008. The runner needs contiguous numbers, so it is renamed once
+those are on main.
 
 | Table | Purpose |
 |---|---|
