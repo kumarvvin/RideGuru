@@ -15,19 +15,20 @@ from .app import Problem
 from .community_market import fields, new_id, request_id
 
 READ = frozenset({"rides.read", "people.read", "cases.read", "payments.read", "ops.read", "finance.read", "drivers.read"})
-ALL = READ | {"drivers.verify", "cases.decide", "support.decide", "dispatch.run", "recovery.act", "offers.review", "finance.decide", "staff.manage", "audit.read"}
+ALL = READ | {"drivers.verify", "cases.decide", "support.decide", "dispatch.run", "recovery.act", "offers.review", "finance.decide", "staff.manage", "audit.read",
+             "policy.propose", "policy.publish"}
 
 # Role -> (title, what the role is for, capabilities).
 STAFF_ROLES = {
     "LEAD": ("Operations lead", "Everything, including the older operations console.", ALL),
-    "ADMIN": ("Co-op admin", "Manages who is on the team and what each person can do. Reads everything.",
-              READ | {"staff.manage", "audit.read"}),
+    "ADMIN": ("Co-op admin", "Manages who is on the team and what each person can do, and approves service rule changes. Reads everything.",
+              READ | {"staff.manage", "audit.read", "policy.publish"}),
     "SUPPORT": ("Support agent", "Looks up rides, riders, drivers and payments to answer questions.",
                 frozenset({"rides.read", "people.read", "cases.read", "payments.read", "support.decide"})),
     "SAFETY": ("Safety reviewer", "Reviews safety reports and closes them.",
                frozenset({"rides.read", "people.read", "cases.read", "cases.decide", "support.decide"})),
-    "OPERATIONS": ("Dispatch and operations", "Keeps rides moving: dispatch, recovery and offer review.",
-                   frozenset({"rides.read", "people.read", "ops.read", "dispatch.run", "recovery.act", "offers.review"})),
+    "OPERATIONS": ("Dispatch and operations", "Keeps rides moving: dispatch, recovery, offer review, and drafting service rule changes.",
+                   frozenset({"rides.read", "people.read", "ops.read", "dispatch.run", "recovery.act", "offers.review", "policy.propose"})),
     "MEMBERSHIP": ("Membership", "Checks new drivers' documents and decides the cases the automatic checks can't.",
                    frozenset({"rides.read", "people.read", "drivers.read", "drivers.verify"})),
     "TREASURER": ("Treasurer", "Watches the money: in-app payments, card fees and what drivers owe the co-op.",
@@ -99,6 +100,11 @@ ADMIN_ROUTES = (
     ("GET", "/admin/audit-log", "audit.read"), ("POST", "/admin/cases/{kind}/{id}/assign", "cases.decide"),
     ("GET", "/admin/verifications", "drivers.read"), ("POST", "/admin/verifications/{id}/decision", "drivers.verify"),
     ("GET", "/admin/vehicles", "drivers.read"), ("POST", "/admin/vehicles/{id}/decision", "drivers.verify"),
+    ("GET", "/admin/service-policy", None), ("GET", "/admin/service-policy/{id}/preview", None),
+    ("POST", "/admin/service-policy/drafts", "policy.propose"), ("POST", "/admin/service-policy/{id}/edit", "policy.propose"),
+    ("POST", "/admin/service-policy/{id}/submit", "policy.propose"), ("POST", "/admin/service-policy/{id}/review", "policy.publish"),
+    ("POST", "/admin/service-policy/{id}/withdraw", "policy.propose"),   # the author, before review
+    ("POST", "/admin/service-policy/{id}/withdraw", "policy.publish"),   # a publisher, before an approved version's time
 )
 AUDIT_LIMIT = 2000
 REASON_MAX = 200
@@ -287,6 +293,19 @@ class StaffConsole:
         if m and method == "POST":
             self._need(uid, "finance.decide")
             return 200, self.review_finance_exception(uid, m.group(1), m.group(2), body)
+        # #140: versioned service rules. Any team member reads them; drafting and approving need their own capability.
+        if path == "/admin/service-policy" and method == "GET":
+            return 200, self.service_policy(uid, query)
+        if path == "/admin/service-policy/drafts" and method == "POST":
+            return 201, self.draft_service_policy(uid, body)
+        m = re.fullmatch(rf"/admin/service-policy/({UUID})/preview", path)
+        if m and method == "GET":
+            return 200, self.preview_service_policy(uid, m.group(1), query)
+        m = re.fullmatch(rf"/admin/service-policy/({UUID})/(edit|submit|review|withdraw)", path)
+        if m and method == "POST":
+            fn = {"edit": self.edit_service_policy, "submit": self.submit_service_policy,
+                  "review": self.review_service_policy, "withdraw": self.withdraw_service_policy}[m.group(2)]
+            return 200, fn(uid, m.group(1), body)
         if path == "/admin/case-queue" and method == "GET":
             if not ({"cases.read", "finance.decide"} & self.staff_caps(uid)):
                 raise Problem(403, "Your team role can't do this. Ask a co-op admin.")

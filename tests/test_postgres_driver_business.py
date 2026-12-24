@@ -29,12 +29,13 @@ class DriverBusinessTests(base.PostgresReservationTests):
             fn()
         self.assertEqual(e.exception.code, expected)
 
-    def guarded(self, reason, fn):
-        """A guard on Codex's tables refused: SQLSTATE RGB01 with the reason."""
+    def guarded(self, reason, fn, state=None):
+        """A guard on Codex's tables refused: RG001 for dispatch guards, RGB01 for the hold rules."""
+        state = state or ("RGB01" if reason in ("OUTSIDE_WORKING_HOURS", "BUFFER", "DAILY_LIMIT") else "RG001")
         import psycopg
         with self.assertRaises(psycopg.Error) as e:
             fn()
-        self.assertEqual((e.exception.sqlstate, e.exception.diag.message_primary), ("RGB01", reason))
+        self.assertEqual((e.exception.sqlstate, e.exception.diag.message_primary), (state, reason))
 
     def tamper(self, sql, args=()):
         with self.db.transaction() as c:

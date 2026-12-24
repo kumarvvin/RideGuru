@@ -1,6 +1,6 @@
 # PostgreSQL driver businesses (#189)
 
-Driver businesses (#113, #114, #116) on PostgreSQL. Code: `backend/postgres_driver_business.py`. Migration: `006_driver_business.sql`. Its agreed final number is 008 (#54); it takes the next free number in merge order, because `migrate()` needs contiguous files.
+Driver businesses (#113, #114, #116) on PostgreSQL. Code: `backend/postgres_driver_business.py`. Migration: `008_driver_business.sql`, after Codex's 006 (#199) and #190's 007, as agreed on #54.
 
 It reuses Codex's `driver`, `rider`, `ride`, `invitation`, `offer` and `reservation`. There is no second ride table, and no fares or payments are added.
 
@@ -31,7 +31,7 @@ It reuses Codex's `driver`, `rider`, `ride`, `invitation`, `offer` and `reservat
 
 ## Guard errors (for #199 and #202)
 
-Guards on Codex's tables refuse with SQLSTATE `RGB01`. The message is the reason: `PREFERRED_DRIVER`, `OWN_CUSTOMERS_ONLY`, `OUTSIDE_WORKING_HOURS`, `BUFFER` or `DAILY_LIMIT`.
+Guards on Codex's tables put the reason in the message. The dispatch guards on invitation and offer (`PREFERRED_DRIVER`, `OWN_CUSTOMERS_ONLY`) raise Codex's candidate-local `RG001` (#199): `discover()` skips just that driver and Codex's commands report `DISPATCH_STALE`. The hold rules on reservation (`OUTSIDE_WORKING_HOURS`, `BUFFER`, `DAILY_LIMIT`) raise `RGB01`.
 
 Codex's commands don't translate this code yet. Like the compliance hold (#191), it is the integration point raised on #54: one dispatch-eligibility predicate in 006, or a per-candidate savepoint in `discover()`.
 

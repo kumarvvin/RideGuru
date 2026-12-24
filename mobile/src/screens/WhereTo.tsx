@@ -484,6 +484,7 @@ export function WhereTo({ onTestPlaces }: { onTestPlaces: () => void }) {
           </Pressable>
         );
       })}
+      {(quote?.unavailable_classes ?? []).map((u) => <Muted small key={u.vehicle} testID={"car-off-" + u.vehicle}>{u.reason}</Muted>)}
       {pick ? (
         <>
           <Segmented label="How to book" value={how} onChange={setMode}

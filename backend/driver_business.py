@@ -495,6 +495,7 @@ class DriverBusiness:
                  "rate_card_version": rate_cards.current(self.clock())["version"]}
         suggested = fair_fares.suggested_fare(probe)
         fare = suggested if body["fare_cents"] is None else integer(body["fare_cents"], 1000, fair_fares.max_fare(suggested), "fare")
+        self.check_new_booking(trip, vehicle, pickup)   # #140: areas and car types in service now
         reason = self._owner_unavailable(driver, probe)
         if reason:
             raise Problem(409, reason)

@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
--- #189: driver businesses (#113, #114, #116) in PostgreSQL. Agreed final number 008 (#54);
--- it takes the next free number in merge order because migrate() needs contiguous files.
+-- #189: driver businesses (#113, #114, #116) in PostgreSQL. Migration 008, after Codex's 006
+-- (#199 dispatch presence) and #190's 007 (staff access), as agreed on #54.
 --
 -- Reuses Codex's driver, rider, ride, invitation and reservation. There is no second ride
 -- table: a confirmed owner proposal becomes an ordinary REQUESTED ride with an ONLY
@@ -166,9 +166,10 @@ BEGIN
 END;
 $$;
 
--- Guards on Codex's tables (#54: one rejection code, RGB01, with the reason as the message).
--- An ONLY ride is never offered to another driver; a FIRST ride only once its window passed;
--- an OWN_ONLY owner gets only their own customers' rides.
+-- Guards on Codex's tables (#54). An ONLY ride is never offered to another driver; a FIRST ride
+-- only once its window passed; an OWN_ONLY owner gets only their own customers' rides. These
+-- raise Codex's candidate-local RG001 (#199), so discover() skips just that driver and Codex's
+-- commands report DISPATCH_STALE; the reason is the message.
 CREATE FUNCTION enforce_driver_preference() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     pref ride_driver_preference;
@@ -176,11 +177,11 @@ BEGIN
     SELECT * INTO pref FROM ride_driver_preference WHERE ride_id = NEW.ride_id;
     IF FOUND AND pref.driver_id <> NEW.driver_id
        AND (pref.policy = 'ONLY' OR clock_timestamp() < pref.first_until) THEN
-        RAISE EXCEPTION 'PREFERRED_DRIVER' USING ERRCODE = 'RGB01';
+        RAISE EXCEPTION 'PREFERRED_DRIVER' USING ERRCODE = 'RG001';
     END IF;
     IF pref.driver_id IS DISTINCT FROM NEW.driver_id AND EXISTS (
             SELECT 1 FROM driver_business WHERE driver_id = NEW.driver_id AND marketplace = 'OWN_ONLY') THEN
-        RAISE EXCEPTION 'OWN_CUSTOMERS_ONLY' USING ERRCODE = 'RGB01';
+        RAISE EXCEPTION 'OWN_CUSTOMERS_ONLY' USING ERRCODE = 'RG001';
     END IF;
     RETURN NEW;
 END;
@@ -190,6 +191,7 @@ CREATE TRIGGER driver_preference_invitation BEFORE INSERT ON invitation
 CREATE TRIGGER driver_preference_offer BEFORE INSERT ON offer
     FOR EACH ROW EXECUTE FUNCTION enforce_driver_preference();
 
+-- The owner's hours, buffer and daily limit at hold time refuse with RGB01 and the reason.
 CREATE FUNCTION enforce_business_rules() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     reason text;
