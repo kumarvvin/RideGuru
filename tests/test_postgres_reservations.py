@@ -117,7 +117,7 @@ class PostgresReservationTests(unittest.TestCase):
     def test_migration_repeat_checksum_drift(self):
         self.db.migrate()
         with self.db.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],4)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],len(list(MIGRATIONS.glob("*.sql"))))
         with tempfile.TemporaryDirectory() as d:
             for migration in MIGRATIONS.glob("*.sql"):
                 shutil.copy(migration, Path(d)/migration.name)
@@ -143,7 +143,7 @@ class PostgresReservationTests(unittest.TestCase):
         old.migrate()
         self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
         with old.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 4)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], len(list(MIGRATIONS.glob("*.sql"))))
 
     def authenticated(self):
         facade = PostgresPilotAccounts(self.connect, self.schema)
