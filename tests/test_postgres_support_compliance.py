@@ -90,9 +90,16 @@ class SupportComplianceTests(unittest.TestCase):
         self.assertEqual(e.exception.code, expected)
 
     def held(self, fn):
-        with self.assertRaises(self.psycopg.errors.RaiseException) as e:
+        """Refused for a hold: RG001 (Codex's candidate-local dispatch code, #199) from SQL, which
+        Codex's commands report as DISPATCH_STALE."""
+        try:
             fn()
-        self.assertIn("COMPLIANCE_HOLD", str(e.exception))
+        except ReservationError as e:
+            self.assertEqual(e.code, "DISPATCH_STALE")
+        except self.psycopg.Error as e:
+            self.assertEqual((e.sqlstate, e.diag.message_primary), ("RG001", "COMPLIANCE_HOLD"))
+        else:
+            self.fail("not refused for the hold")
 
     def ride(self, rider=None, shift=0):
         r = self.db.request(rider or self.rider, uid(), self.start + timedelta(hours=shift),
@@ -300,8 +307,8 @@ class SupportComplianceTests(unittest.TestCase):
                 gate.wait(timeout=5)
                 try:
                     return self.life.assign(self.t["driver_one"], uid(), ride, 2, self.vehicle)["status"]
-                except Exception as e:
-                    return type(e).__name__
+                except ReservationError as e:
+                    return e.code
 
             def hold():
                 gate.wait(timeout=5)
@@ -313,7 +320,7 @@ class SupportComplianceTests(unittest.TestCase):
                 placed = c.execute("SELECT placed_at FROM compliance_hold WHERE id=%s", (h,)).fetchone()[0]
                 row = c.execute("SELECT assigned_at FROM synthetic_assignment_snapshot WHERE ride_id=%s", (ride,)).fetchone()
             if row is None:
-                self.assertEqual(a, "RaiseException")
+                self.assertEqual(a, "DISPATCH_STALE")
             else:
                 self.assertEqual(a, "ASSIGNED_TEST")
                 self.assertLess(row[0], placed, "an assignment can only exist if it committed before the hold")

@@ -18,9 +18,9 @@ This change builds on #190 (staff sign-in and roles). The branch is stacked on #
 
 ## Migration
 
-The file is `007_support_compliance.sql` on this branch. The agreed number is **009**, after Codex's 005 (on
-main) and 006 (#186), #190's 007 and #189's 008. The runner needs contiguous numbers, so it is renamed once
-those are on main.
+The file is `008_support_compliance.sql` on this branch, after Codex's 006 (#199) and #190's 007. The agreed number is **009**; if #189 (008) merges first, this is renamed to 009 then.
+
+**Dispatch (#199).** This migration replaces Codex's `driver_dispatch_blocked(driver, vehicle)` with the real rule. A NULL vehicle checks driver-wide holds; a vehicle checks driver-wide holds and holds on that car, so a held car doesn't stop dispatch with another eligible car. Placing a hold also revokes the driver's discovery epoch, under the driver lock, so a cached Redis entry is never authorized again and the driver must go online again after the hold is lifted. The hold guards on invitation, offer, reservation and assignment raise `RG001` (message `COMPLIANCE_HOLD`), Codex's candidate-local code: `discover()` skips just that driver, and Codex's commands report `DISPATCH_STALE`. `tests/test_pg_redis_compliance.py` runs Codex's own hold tests against these real holds.
 
 | Table | Purpose |
 |---|---|

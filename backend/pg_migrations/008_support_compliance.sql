@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
--- #191 support cases and compliance holds (Claude). Agreed number 009 (after Codex's 005/006,
--- #190's 007 and #189's 008); renamed before review. Synthetic test schemas only.
+-- #191 support cases and compliance holds (Claude). Agreed number 009 (after Codex's 006 #199,
+-- #190's 007 and #189's 008); 008 on this branch until #189 lands. Synthetic test schemas only.
 
 -- One case per report. Its queue state is computed from the facts, in #135's order.
 CREATE TABLE support_case (
@@ -110,7 +110,7 @@ BEGIN
     PERFORM 1 FROM driver WHERE id = NEW.driver_id FOR SHARE;
     IF EXISTS (SELECT 1 FROM active_compliance_hold h WHERE h.driver_id = NEW.driver_id
                AND (h.vehicle_id IS NULL OR h.vehicle_id = vehicle)) THEN
-        RAISE EXCEPTION 'COMPLIANCE_HOLD' USING ERRCODE = 'P0001';
+        RAISE EXCEPTION 'COMPLIANCE_HOLD' USING ERRCODE = 'RG001';
     END IF;
     RETURN NEW;
 END;
@@ -123,3 +123,26 @@ CREATE TRIGGER compliance_hold_reservation BEFORE INSERT ON reservation
     FOR EACH ROW EXECUTE FUNCTION enforce_compliance_hold();
 CREATE TRIGGER compliance_hold_assignment BEFORE INSERT ON synthetic_assignment_snapshot
     FOR EACH ROW EXECUTE FUNCTION enforce_compliance_hold();
+
+-- Dispatch (#199, migration 006): holds block discovery through Codex's agreed predicate.
+-- A NULL vehicle checks driver-wide holds; a concrete vehicle checks driver-wide holds and
+-- holds on that vehicle, so a held car doesn't stop dispatch with another eligible car.
+CREATE OR REPLACE FUNCTION driver_dispatch_blocked(did uuid, vid uuid)
+RETURNS boolean LANGUAGE sql VOLATILE AS $$
+    SELECT EXISTS (SELECT 1 FROM active_compliance_hold h WHERE h.driver_id = did
+                   AND (h.vehicle_id IS NULL OR h.vehicle_id = vid))
+$$;
+
+-- Placing a hold revokes the driver's discovery authority in the same transaction, under the
+-- driver row lock that discovery and hold placement both take. A cached Redis entry then
+-- carries a stale epoch and is never authorized; the driver must go online again.
+CREATE FUNCTION revoke_discovery_on_hold() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM 1 FROM driver WHERE id = NEW.driver_id FOR UPDATE;
+    UPDATE driver_discovery SET epoch = epoch + 1, consent_until = NULL, online_until = NULL
+        WHERE driver_id = NEW.driver_id;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER revoke_discovery_on_hold AFTER INSERT ON compliance_hold
+    FOR EACH ROW EXECUTE FUNCTION revoke_discovery_on_hold();
