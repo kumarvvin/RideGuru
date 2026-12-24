@@ -302,9 +302,9 @@ class StaffAccessTests(unittest.TestCase):
                 c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
         self.addCleanup(cleanup)
         with tempfile.TemporaryDirectory() as folder:
-            for p in sorted(MIGRATIONS.glob("*.sql")):
-                if "staff_access" not in p.name:
-                    shutil.copy(p, Path(folder) / p.name)
+            chain = sorted(MIGRATIONS.glob("*.sql"))
+            for p in chain[:[c.name for c in chain].index(next(c.name for c in chain if "staff_access" in c.name))]:
+                shutil.copy(p, Path(folder) / p.name)
             old.migrate(Path(folder))
         rider = uid()
         with old.transaction() as c:
