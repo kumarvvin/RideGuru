@@ -193,6 +193,67 @@ class DriverBusinessTests(base.PostgresReservationTests):
                                                       "workdays": [d for d in range(7) if d != weekday]})
         self.assertEqual(reason(ride, self.driver), ("OUTSIDE_WORKING_HOURS", True))
 
+    def test_confirmed_proposal_books_through_canonical_ride_creation(self):
+        """#207: confirmation uses Codex's _create_ride; one ride, one audit event, one outbox row."""
+        from backend.postgres_staff_access import PostgresStaffAccess
+        from backend.postgres_support_compliance import PostgresSupportCompliance
+        self.open_business()
+        self.customer()
+        p = self.propose()
+        before = [self.count(f"SELECT count(*) FROM {t}") for t in ("ride", "audit_event", "outbox")]
+        key = uid()
+        confirmed = self.biz.answer(self.t_rider, key, p["proposal_id"], 1, True)
+        self.assertEqual(confirmed["status"], "CONFIRMED")
+        ride = confirmed["ride_id"]
+        # A duplicate confirmation (same key) returns the same answer and books nothing more.
+        self.assertEqual(self.biz.answer(self.t_rider, key, p["proposal_id"], 1, True), {**confirmed, "replayed": True})
+        self.code("STALE_VERSION", lambda: self.biz.answer(self.t_rider, uid(), p["proposal_id"], 1, True))
+        self.code("NOT_OPEN", lambda: self.biz.answer(self.t_rider, uid(), p["proposal_id"], 2, True))
+        after = [self.count(f"SELECT count(*) FROM {t}") for t in ("ride", "audit_event", "outbox")]
+        self.assertEqual([a - b for a, b in zip(after, before)], [1, 1, 1])
+        with self.db.transaction() as c:
+            row = c.execute("""SELECT r.rider_id::text, r.status, r.version, r.seats,
+                                      r.window_start = q.window_start AND r.window_end = q.window_end
+                               FROM ride r JOIN business_proposal q ON q.ride_id = r.id WHERE r.id=%s""",
+                            (ride,)).fetchone()
+            events = c.execute("""SELECT e.ride_version, e.actor_id::text, e.kind, count(o.event_id)
+                                  FROM audit_event e LEFT JOIN outbox o ON o.event_id = e.id
+                                  WHERE e.ride_id=%s GROUP BY e.id""", (ride,)).fetchall()
+        self.assertEqual(row, (self.rider, "REQUESTED", 1, 2, True))
+        self.assertEqual(events, [(1, self.rider, "REQUESTED", 1)])
+        # Preferred driver: the ride is the owner's alone.
+        self.guarded("PREFERRED_DRIVER", lambda: self.invite(ride, self.driver2))
+        # An expired offer can't be held; a live one can.
+        self.invite(ride, self.driver)
+        offer = self.db.offer(self.driver, uid(), ride, 1, 6800)["offer_id"]
+        self.tamper("UPDATE offer SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (offer,))
+        self.code("OFFER_EXPIRED", lambda: self.db.reserve(self.rider, uid(), ride, 1, offer))
+        self.tamper("UPDATE offer SET expires_at=clock_timestamp()+interval '10 minutes' WHERE id=%s", (offer,))
+        self.assertEqual(self.db.reserve(self.rider, uid(), ride, 1, offer)["status"], "RESERVED_TEST")
+        # A second hold overlapping the owner's booked ride is refused by the buffer rule.
+        market = self.db.request(self.other, uid(), self.start + timedelta(minutes=30),
+                                 self.start + timedelta(minutes=90), 2)["ride_id"]
+        self.invite(market, self.driver)
+        market_offer = self.db.offer(self.driver, uid(), market, 1, 5000)["offer_id"]
+        self.code("BUFFER", lambda: self.db.reserve(self.other, uid(), market, 1, market_offer))
+        self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
+        # Business rules: a proposal that would break the owner's buffer isn't even made.
+        self.code("BUFFER", lambda: self.propose(offset=timedelta(minutes=70)))
+        # Compliance: while a driver-wide hold is active nothing is proposed or booked; lifting it allows it.
+        q = self.propose(offset=timedelta(hours=6))
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        staff.provision_test_member("membership_one", "synthetic-testing-passphrase", "MEMBERSHIP")
+        st = staff.login("membership_one", "synthetic-testing-passphrase")["token"]
+        support = PostgresSupportCompliance(self.connect, self.schema)
+        hold = support.place_hold(st, uid(), self.driver, "INSURANCE_LAPSE")
+        rides = self.count("SELECT count(*) FROM ride")
+        self.code("DRIVER_INELIGIBLE", lambda: self.biz.answer(self.t_rider, uid(), q["proposal_id"], 1, True))
+        self.code("DRIVER_INELIGIBLE", lambda: self.propose(offset=timedelta(hours=9)))
+        self.assertEqual(self.count("SELECT count(*) FROM ride"), rides)
+        self.assertEqual(self.count("SELECT status FROM business_proposal WHERE id=%s", (q["proposal_id"],)), "PROPOSED")
+        support.lift_hold(st, uid(), hold["hold_id"], "Insurance renewed (synthetic)")
+        self.assertEqual(self.biz.answer(self.t_rider, uid(), q["proposal_id"], 1, True)["status"], "CONFIRMED")
+
     def test_proposal_confirms_once_and_races_make_one_ride(self):
         self.open_business()
         self.customer()

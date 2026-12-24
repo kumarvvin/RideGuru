@@ -164,6 +164,15 @@ class PostgresDriverBusiness:
         return cur.fetchone()
 
     @staticmethod
+    def _not_held(cur, driver):
+        """Refuse while a driver-wide compliance hold is active (#199's predicate, #191's rule).
+        Locks the driver row first, the order hold placement and reserve use."""
+        cur.execute("SELECT 1 FROM driver WHERE id=%s FOR SHARE", (driver,))
+        cur.execute("SELECT driver_dispatch_blocked(%s, NULL::uuid) IS NOT FALSE", (driver,))
+        if cur.fetchone()[0]:
+            raise ReservationError("DRIVER_INELIGIBLE")
+
+    @staticmethod
     def _now(cur):
         cur.execute("SELECT clock_timestamp()")
         return cur.fetchone()[0]
@@ -366,6 +375,7 @@ class PostgresDriverBusiness:
             raise ReservationError("INVALID_WINDOW")
 
         def action(cur, driver):
+            self._not_held(cur, driver)
             b = self._business(cur, driver, lock=True)
             if b is None:
                 raise ReservationError("BUSINESS_REQUIRED")
@@ -436,6 +446,7 @@ class PostgresDriverBusiness:
                                WHERE id=%s""", (proposal,))
                 self._event(cur, driver, rider, "PROPOSAL_DECLINED", proposal)
                 return self._public(self._proposal(cur, proposal, owner=False))
+            self._not_held(cur, driver)                 # a driver-wide compliance hold (#191) refuses
             self._business(cur, driver, lock=True)     # serializes every commitment for this owner
             cur.execute("SELECT business_conflict(%s, NULL, %s, %s)", (driver, p["window_start"], p["window_end"]))
             reason = cur.fetchone()[0]

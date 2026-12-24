@@ -112,7 +112,7 @@ class RealBusinessDispatchTests(dispatch.CombinedDispatchTests):
         self.assert_invited(ride, eligible, "SCHEDULED_DB")
 
     def test_scheduled_preselection_does_not_invert_reserve_lock_order(self):
-        # Actual 011 may take business FOR SHARE during the scheduled scan.
+        # The advisory scan must not take business FOR SHARE.
         # Force the scan to finish while a canonical reserve locks the same
         # driver, then let both proceed. Non-overlapping rides must both succeed.
         self.configure(self.driver)
