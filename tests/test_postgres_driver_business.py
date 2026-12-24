@@ -5,8 +5,6 @@ from datetime import timedelta
 import threading
 import unittest
 
-import psycopg
-
 import test_postgres_reservations as base
 from backend.postgres_driver_business import JOIN_TRIES_PER_HOUR, PostgresDriverBusiness
 from backend.postgres_reservations import ReservationError
@@ -33,6 +31,7 @@ class DriverBusinessTests(base.PostgresReservationTests):
 
     def guarded(self, reason, fn):
         """A guard on Codex's tables refused: SQLSTATE RGB01 with the reason."""
+        import psycopg
         with self.assertRaises(psycopg.Error) as e:
             fn()
         self.assertEqual((e.exception.sqlstate, e.exception.diag.message_primary), ("RGB01", reason))
@@ -271,6 +270,7 @@ class DriverBusinessTests(base.PostgresReservationTests):
         self.assertEqual(self.biz.customers(self.t_driver2)["customers"], [])
 
     def test_business_events_are_append_only(self):
+        import psycopg
         self.open_business()
         for sql in ("UPDATE business_event SET kind='X_Y_Z'", "DELETE FROM business_event"):
             with self.assertRaises(psycopg.errors.CheckViolation):
