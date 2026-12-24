@@ -1,6 +1,6 @@
 # PostgreSQL finance reconciliation (#192)
 
-This is the #136 money view for staff, computed from Codex's PostgreSQL records for ride completion and capture (#181). It is read only and adds **no ledger**. Code: `backend/postgres_finance_reconcile.py`. Migration: `007_finance_review.sql`, which holds reviews only. Its agreed final number is 010 (#54); it takes the next free number in merge order, because `migrate()` needs contiguous files.
+This is the #136 money view for staff, computed from Codex's PostgreSQL records for ride completion and capture (#181). It is read only and adds **no ledger**. Code: `backend/postgres_finance_reconcile.py`. Migration: `010_finance_review.sql`, which holds reviews only, following `009_support_compliance.sql` in the contiguous migration inventory (#54).
 
 ## Where each number comes from
 
