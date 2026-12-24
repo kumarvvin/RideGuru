@@ -4,11 +4,16 @@
 No stand-in predicate: the actual numbered migrations and authenticated business
 and compliance services must supply the dispatch authority.
 """
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Event
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 import unittest
 
 import test_pg_redis_dispatch as dispatch
 from backend.postgres_driver_business import PostgresDriverBusiness
+from backend.postgres_reservations import PostgresReservations
 from backend.postgres_staff_access import PostgresStaffAccess
 from backend.postgres_support_compliance import PostgresSupportCompliance
 
@@ -105,6 +110,67 @@ class RealBusinessDispatchTests(dispatch.CombinedDispatchTests):
         out = self.discover(ride, limit=1)
         self.assertEqual((out["source"], out["created"]), ("SCHEDULED_DB", 1))
         self.assert_invited(ride, eligible, "SCHEDULED_DB")
+
+    def test_scheduled_preselection_does_not_invert_reserve_lock_order(self):
+        # Actual 011 may take business FOR SHARE during the scheduled scan.
+        # Force the scan to finish while a canonical reserve locks the same
+        # driver, then let both proceed. Non-overlapping rides must both succeed.
+        self.configure(self.driver)
+        chicago = ZoneInfo("America/Chicago")
+        start = (datetime.now(chicago) + timedelta(days=1)).replace(
+            hour=10, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        competing = start + timedelta(hours=3)
+        with self.db.transaction() as c:
+            until = competing + timedelta(hours=3)
+            c.execute("UPDATE driver SET verified_until=%s,available_until=%s WHERE id=%s",
+                      (until,until,self.driver))
+            c.execute("UPDATE synthetic_vehicle SET verified_until=%s WHERE driver_id=%s",
+                      (until,self.driver))
+            c.execute("UPDATE driver SET eligible=false WHERE id=%s",(self.driver2,))
+        self.cache.fail = True
+        other = self.request("SCHEDULED",start=competing,actor=self.other)
+        self.assertEqual(self.discover(other,actor=self.other,limit=1)["created"],1)
+        offer = self.offer(other,self.driver)
+        ride = self.request("SCHEDULED",start=start)
+
+        selected, driver_locked = Event(), Event()
+        scheduled = self.dispatch._scheduled
+        lock_driver = PostgresReservations._driver
+
+        def pause_after_selection(cur,row,rid,limit,business):
+            result = scheduled(cur,row,rid,limit,business)
+            if rid == ride:
+                self.assertEqual(result[0],[self.driver])
+                selected.set()
+                if not driver_locked.wait(5):
+                    raise AssertionError("Reserve did not acquire the driver lock")
+            return result
+
+        def after_driver_lock(cur,driver,*args):
+            result = lock_driver(cur,driver,*args)
+            if str(driver) == self.driver:
+                driver_locked.set()
+            return result
+
+        def reserve_other():
+            if not selected.wait(5):
+                raise AssertionError("Scheduled preselection did not finish")
+            return self.api.reserve(self.tokens[self.other],uid(),other,1,offer)
+
+        with patch.object(self.dispatch,"_scheduled",side_effect=pause_after_selection), \
+             patch.object(PostgresReservations,"_driver",staticmethod(after_driver_lock)), \
+             ThreadPoolExecutor(max_workers=2) as pool:
+            selection = pool.submit(self.discover,ride,limit=1)
+            booking = pool.submit(reserve_other)
+            result = selection.result(timeout=20)
+            held = booking.result(timeout=20)
+        self.assertEqual((result["source"],result["created"]),("SCHEDULED_DB",1))
+        self.assertEqual(held["status"],"RESERVED_TEST")
+        self.assert_invited(ride,self.driver,"SCHEDULED_DB")
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM reservation WHERE ride_id=%s AND status='HELD_TEST'",
+                                       (other,)).fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM reservation WHERE ride_id=%s",(ride,)).fetchone()[0],0)
 
     def test_real_preference_changes_between_geo_and_locked_insert(self):
         self.configure(self.driver2)
