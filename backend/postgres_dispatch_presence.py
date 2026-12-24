@@ -254,6 +254,27 @@ class PostgresDispatchPresence:
                                    authorize=lambda driver,epoch:authority.get(driver)==epoch)
             source,leases,truncated=found.source,found.leases[:limit],found.truncated or len(found.leases)>limit
 
+        # Scheduled business preselection is a hint, like the nearby SQL
+        # authority snapshot. Migration 011 may take business FOR SHARE
+        # while screening candidates. Release those locks before acquiring
+        # any driver row lock: reserve locks driver then business, not the
+        # reverse. This adds a transaction only to scheduled fallback, not
+        # nearby discovery, and performs no additional Redis queries.
+        scheduled = None
+        if not leases and mode=="SCHEDULED":
+            with self._transaction() as cur:
+                row=self._ride(cur,token,ride)
+                PostgresReservations._version(row,version,"REQUESTED")
+                cur.execute("SELECT clock_timestamp()")
+                now=cur.fetchone()[0]
+                if row[3]<=now:
+                    return self._result("PICKUP_WINDOW_CLOSED")
+                if row[3]>=now+SCHEDULED_LEAD:
+                    scheduled=self._scheduled(cur,row,ride,limit,self._business_enabled(cur))
+
+        # Never treat the preselected IDs as authority. Session, ride
+        # version, window and lead time must still be valid under the
+        # final ride lock, and every candidate is rechecked below.
         with self._transaction() as cur:
             row=self._ride(cur,token,ride)
             PostgresReservations._version(row,version,"REQUESTED")
@@ -262,8 +283,8 @@ class PostgresDispatchPresence:
             if row[3]<=now:
                 return self._result("PICKUP_WINDOW_CLOSED")
             business=self._business_enabled(cur)
-            if not leases and mode=="SCHEDULED" and row[3]>=now+SCHEDULED_LEAD:
-                drivers,more=self._scheduled(cur,row,ride,limit,business)
+            if scheduled is not None and row[3]>=now+SCHEDULED_LEAD:
+                drivers,more=scheduled
                 candidates=[(d,None,min(now+timedelta(minutes=5),row[3])) for d in drivers]
                 source,truncated="SCHEDULED_DB",more
             else:

@@ -60,6 +60,15 @@ a preferred driver beyond the bound is not fabricated or replaced by a
 nonpreferred driver. Only an explicitly permitted scheduled search can fall
 back to database availability. Direct targeted Redis queries or H3 cell
 partitioning at larger scale need separate measured implementation and scope.
+Scheduled fallback preselects candidates in a short PostgreSQL snapshot
+transaction distinct from the final invitation transaction. This releases
+any business-policy share locks before the final ride → driver → business
+lock order. A simultaneous reserve for a non-overlapping appointment must
+be able to commit without deadlocking scheduled selection. The final
+transaction independently checks session, ride version, pickup lead time,
+each candidate and all durable guards. A stale candidate is never invited
+merely because it was preselected. The extra PostgreSQL transaction is
+restricted to scheduled fallback; no extra Redis or routing calls.
 No Redis work after a hold; no GPS coordinates stored in PostgreSQL.
 
 Only the explicit RGB01 business-reason allowlist is candidate-local
