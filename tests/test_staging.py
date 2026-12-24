@@ -157,6 +157,37 @@ class HTTPTests(unittest.TestCase):
         self.server.config = Config(self.port,"https-proxy","preview.example.test",ipaddress.ip_network("10.9.0.0/24"))
         self.expect(c,"/admin/overview",status=403,headers={"X-Forwarded-Proto":"https"})
 
+    def test_railway_edge_proxy(self):
+        """#200: values measured on Railway. The edge connects from 100.64.0.x and adds X-Forwarded-Host."""
+        base={"STAGING_MODE":"https-proxy","STAGING_HOST":"preview.example.test",
+              "STAGING_RELEASE_APPROVED":"reviewed-protected-preview","PORT":"8080"}
+        self.assertEqual(str(Config.load({**base,"STAGING_PROXY_CIDR":"100.64.0.0/24"}).proxy),"100.64.0.0/24")
+        for cidr in ("100.64.0.0/9","100.64.0.0/16","100.128.0.0/24","8.8.8.0/24","0.0.0.0/0","2606:4700::/64"):
+            with self.assertRaises(ValueError, msg=cidr):
+                Config.load({**base,"STAGING_PROXY_CIDR":cidr})
+        with self.assertRaises(ValueError):
+            Config.load({k:v for k,v in base.items() if k!="STAGING_RELEASE_APPROVED"}|{"STAGING_PROXY_CIDR":"100.64.0.0/24"})
+        self.server.config = Config(self.port,"https-proxy","preview.example.test",ipaddress.ip_network("127.0.0.1/32"))
+        c=Client("preview.example.test",self.port)
+        edge={"X-Forwarded-Proto":"https","X-Forwarded-For":"203.0.113.7","X-Real-Ip":"203.0.113.7"}
+        self.expect(c,"/health",headers={**edge,"X-Forwarded-Host":"preview.example.test"})
+        self.expect(c,"/health",status=403,headers={**edge,"X-Forwarded-Host":"other.example.test"})
+        self.expect(c,"/health",status=403,headers={**edge,"X-Forwarded-Host":"preview.example.test","X-Forwarded-Port":"443"})
+        conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+        try:
+            conn.putrequest("GET","/health",skip_host=True)
+            conn.putheader("Host","preview.example.test")
+            for k,v in edge.items():
+                conn.putheader(k,v)
+            conn.putheader("X-Forwarded-Host","preview.example.test")
+            conn.putheader("X-Forwarded-Host","preview.example.test")
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status,403,"two X-Forwarded-Host copies")
+        finally:
+            conn.close()
+        self.server.config = Config(self.port,"https-proxy","preview.example.test",ipaddress.ip_network("10.9.0.0/24"))
+        self.expect(c,"/health",status=403,headers={**edge,"X-Forwarded-Host":"preview.example.test"})
+
     def test_ride_end_to_end(self):
         r,d,a,other=[self.client() for _ in range(4)]
         r.login("test-rider");d.login("test-driver");a.login("test-admin");other.login("test-rider-two")

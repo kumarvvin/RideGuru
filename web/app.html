@@ -4821,13 +4821,14 @@ function renderSignIn() {
       submit.disabled = false;
     }
   });
-  view.replaceChildren(
+  // replaceChildren() would print a null as the text "null" (#200: "nullnull" on the protected site).
+  view.replaceChildren(...[
     h("h1", {}, creating ? "Create a test account" : "Sign in to RideGuru"),
     STAGING ? null : providerButtons(s),
     methods,
     h("div", { class: "banner warn" }, STAGING ? "Protected synthetic preview. Use only the test account assigned to you." : "Test version. Use an invented username and a password you don't use anywhere else."),
     form,
-    h("div", { class: "card" }, languageSetting()));
+    h("div", { class: "card" }, languageSetting())].filter(Boolean));
 }
 
 async function signOut() {
