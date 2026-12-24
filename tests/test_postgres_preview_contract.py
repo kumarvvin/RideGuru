@@ -45,3 +45,14 @@ class PreviewCommandContractTests(unittest.TestCase):
                  "version":1, "offer_id":str(uuid4()), "authorized":True})
         self.err("INVALID_PIN", "start_ride", {"key":str(uuid4()), "ride_id":str(uuid4()),
                  "version":4, "pin":"１２３４５６"})
+
+    def test_capture_is_not_a_client_command_or_field(self):
+        complete = {"key":str(uuid4()), "ride_id":str(uuid4()), "version":5}
+        self.assertEqual(parse_preview_command("complete_ride",complete),
+                         (complete["key"],complete["ride_id"],5))
+        for field,value in (("capture_reference",str(uuid4())),("amount_cents",7500),
+                            ("currency","USD"),("payment_status","CAPTURED_TEST"),
+                            ("captured_at","2030-01-01T18:00:00Z")):
+            self.err("INVALID_FIELDS","complete_ride",{**complete,field:value})
+        for action in ("authorize_test","capture_test","record_payment"):
+            self.err("UNKNOWN_ACTION",action,{})

@@ -7,6 +7,7 @@ request size and session transport before invoking this module. No SQLite path.
 """
 from datetime import datetime, timedelta
 from types import MappingProxyType
+from uuid import NAMESPACE_URL, uuid5
 import re
 
 from .h3_candidates import Observation
@@ -14,7 +15,8 @@ from .local_routing import POINTS
 from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresence
 from .postgres_pilot_accounts import _digest, _principal
 from .postgres_reservations import PostgresReservations, ReservationError, bounded, identifier, instant
-from .postgres_trip_completion import PostgresTripCompletion
+from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
+from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
 from .redis_geo_presence import MAX_VERSION
 
 
@@ -125,15 +127,17 @@ class PostgresProtectedPreview:
         self._db = PostgresReservations(connect, schema)
         self._rides = PostgresTripCompletion(connect, schema, pickup_key=pickup_key)
         self._dispatch = PostgresDispatchPresence(connect, schema, presence)
+        self._authorization = TestPaymentEvidenceStore(connect, schema)
+        self._capture = TestCaptureEvidenceStore(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
-            "reserve": self._rides.reserve, "cancel": self._rides.cancel,
+            "reserve": self._reserve, "cancel": self._rides.cancel,
             "release": self._rides.release, "assign": self._rides.assign,
             "arrive": self._rides.arrive, "release_assignment": self._rides.release_assignment,
             "cancel_assignment": self._rides.cancel_assignment, "assignment": self._rides.assignment,
             "issue_pickup_pin": self._rides.issue_pickup_pin, "start_ride": self._rides.start_ride,
-            "complete_ride": self._rides.complete_ride, "completion_status": self._rides.completion_status,
+            "complete_ride": self._complete, "completion_status": self._rides.completion_status,
             "history": self._rides.history, "set_pickup": self._dispatch.set_pickup,
             "revoke": self._dispatch.revoke, "passenger_ride": self._passenger_ride,
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
@@ -158,6 +162,63 @@ class PostgresProtectedPreview:
         else:
             result = self._commands[action](token, *args)
         return _json_safe(result)
+
+    def _test_reference(self, kind, reservation):
+        # Stable across process restarts and retries, separate from actual
+        # provider references. Never accept these values from a browser.
+        return str(uuid5(NAMESPACE_URL, f"rideguru:protected-preview:{self._db.schema}:{kind}:{reservation}"))
+
+    def _reserve(self, token, key, ride, version, offer):
+        result = self._rides.reserve(token, key, ride, version, offer)
+        reservation = result["reservation_id"]
+        reference = self._test_reference("authorization", reservation)
+        # The canonical reservation command committed already. Read only its
+        # immutable held terms, not client fields or a newer reservation.
+        with self._db.transaction() as cur:
+            cur.execute("""SELECT r.window_end, r.fare_cents, r.status,
+                        a.provider_reference, a.fare_cents, a.currency, a.valid_until, a.status
+                        FROM reservation r LEFT JOIN test_payment_authorization a
+                        ON a.reservation_id=r.id WHERE r.id=%s AND r.ride_id=%s""",
+                        (reservation, ride))
+            row = cur.fetchone()
+        if row is None or row[1] != result["fare_cents"]:
+            return {**result, "payment_status": "UNCONFIRMED_TEST"}
+        expiry = row[0] + timedelta(hours=1)
+        if row[7] is not None:
+            # Historical receipt: report the current evidence state instead
+            # of reauthorizing an expired, voided or completed reservation.
+            if (str(row[3]), row[4], row[5], row[6]) != (reference, row[1], "USD", expiry):
+                return {**result, "payment_status": "UNCONFIRMED_TEST"}
+            return {**result, "payment_status": row[7]}
+        if row[2] != "HELD_TEST":
+            return {**result, "payment_status": "UNCONFIRMED_TEST"}
+        try:
+            pay = self._authorization.record(ride, TestAuthorizationEvidence(
+                reservation, reference, row[1], "USD", expiry))
+        except ReservationError:
+            # The ride remains reserved. No invented authorization; replay
+            # the same reservation key to retry the isolated evidence step.
+            return {**result, "payment_status": "UNCONFIRMED_TEST"}
+        return {**result, "payment_status": pay["status"]}
+
+    def _complete(self, token, key, ride, version):
+        result = self._rides.complete_ride(token, key, ride, version)
+        if result["payment_status"] != "CAPTURE_REQUIRED":
+            return result  # Never turn an expired authorization into capture.
+        reservation = result["reservation_id"]
+        # The committed completion timestamp is a stable *simulated* capture
+        # instant. The canonical store validates the authorization/amount,
+        # completion time and exact replay, and writes the balanced journal.
+        try:
+            captured = self._capture.record(ride, TestCaptureEvidence(
+                reservation, self._test_reference("authorization", reservation),
+                self._test_reference("capture", reservation), result["fare_cents"],
+                result["currency"], _when(result["completed_at"])))
+        except ReservationError:
+            # Completion is durable independently of payment. Retry the same
+            # completion key; completion_status reads the actual SQL status.
+            return {**result, "payment_status": "UNCONFIRMED_TEST"}
+        return {**result, "payment_status": captured["payment_status"]}
 
     def _publish_catalog(self, token, location, epoch):
         # Only server catalog coordinates and a server-derived driver/lease.
