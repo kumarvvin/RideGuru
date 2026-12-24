@@ -44,8 +44,16 @@ class Quotes:
         now_ride = body["pickup_at"] is None
         when = dt(body["pickup_at"]) if not now_ride else self.clock() + timedelta(minutes=NOW_PICKUP_MIN)
         card = rate_cards.current(self.clock())
-        options = []
+        # #140: an area that isn't offered refuses the quote; a car type that isn't offered is listed, not priced.
+        service_version = self.check_new_booking(trip, None, when)
+        from .service_policy import blocked, CLASS_NAMES as SERVICE_NAMES
+        rules = self.service_rules()["settings"]
+        options, unavailable = [], []
         for vehicle in self.QUOTE_VEHICLES:
+            why = blocked(rules, trip, vehicle)
+            if why:
+                unavailable.append({"vehicle": vehicle, "name": SERVICE_NAMES[vehicle], "reason": why})
+                continue
             probe = {"vehicle": vehicle, "distance_miles10": miles10, "duration_min": minutes,
                      "pickup_at": when.isoformat(), "stops": [], "rate_card_version": card["version"]}
             fare = fair_fares.suggested_fare(probe)
@@ -74,6 +82,7 @@ class Quotes:
                 "distance_miles10": miles10, "duration_min": minutes,
                 "book_now_available": self.BOOK_NOW_ALLOWED, "options": options,
                 "rate_card_version": card["version"], "policy_version": POLICY,
+                "service_policy_version": service_version, "unavailable_classes": unavailable,
                 "distance_source": source,
                 "notice": ("Price from the road route; it's fixed once you book." if source == "ROAD"
                            else "Estimate from straight-line distance; the price is fixed once you book.")}

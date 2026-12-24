@@ -61,6 +61,15 @@ Resource assumption for an initial 1â€“4 internal testers: single replica, 0.5â€
 
 Official references: https://docs.railway.com/config-as-code ; https://docs.railway.com/deployments/healthchecks ; https://railway.com/guides/deploy-scale-docker-containers-railway (checked December 22, 2026).
 
+## Railway edge values, measured December 24, 2026 (#200)
+
+These values come from the Railway Test Env, using Railway's own network-flow and HTTP logs and a short probe that logged only peer addresses and header names:
+- **Proxy source address:** Railway's edge proxy reaches the container on IPv4 from `100.64.0.x`. That is shared address space (RFC 6598): not routable from the internet, but Python doesn't count it as "private". Use `STAGING_PROXY_CIDR=100.64.0.0/24`. Railway's network flows show the same connections arriving from IPv6 `fd12:0:8:0::/64`, but the server listens on IPv4, so it sees the `100.64.0.x` address.
+- **Headers:** the edge sends `X-Forwarded-Proto: https`, `X-Forwarded-For`, `X-Real-Ip` and `X-Forwarded-Host`. `X-Forwarded-Host` always equals `Host`, and it is accepted only as one copy naming the configured host. `X-Forwarded-For` and `X-Real-Ip` are never used for identity.
+- **Accepted proxy ranges:** private ranges, and sub-networks of `100.64.0.0/10`, /24 or narrower. Anything wider, or a public range, is still refused at startup.
+- **Railway dashboard:** this works only with the service's own builder set to Dockerfile and its start command set to `python staging.py`. New services ignore `railway.toml`.
+- **If Railway changes these values,** the site fails closed with 403s. Measure again before changing anything.
+
 ## Security boundary and review gates
 
 - Explicit four named synthetic accounts with independently supplied high-entropy passwords, preprovisioned on startup; domain's server-side hashed session store and role/resource checks. Session credential is HttpOnly, SameSite=Strict and Secure with HTTPS. The client receives only an HMAC marker tied to that cookie/process; APIs require both. No public API routes except login and minimal readiness. Public login shells/static synthetic assets contain no user/ride data; admin page and APIs require reviewer identity.

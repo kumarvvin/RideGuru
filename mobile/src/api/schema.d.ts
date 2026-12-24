@@ -2858,6 +2858,15 @@ export interface components {
             duration_traffic_min?: number;
             /** @enum {string} */
             traffic?: "FREE" | "LIGHT" | "HEAVY";
+            service_policy_version?: string;
+            unavailable_classes?: ({
+                /** @enum {string} */
+                vehicle: "SEDAN" | "COMFORT" | "XL" | "SUV" | "PREMIUM";
+                name: string;
+                reason: string;
+            } & {
+                [key: string]: unknown;
+            })[];
         } & {
             [key: string]: unknown;
         };

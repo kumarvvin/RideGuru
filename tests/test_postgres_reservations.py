@@ -33,6 +33,15 @@ def uid():
 
 
 class PostgresBoundaryTests(unittest.TestCase):
+    def test_migration_inventory_is_contiguous(self):
+        names = sorted(p.name for p in MIGRATIONS.glob("*.sql"))
+        self.assertEqual([int(name[:3]) for name in names],
+                         list(range(1, len(names) + 1)))
+        self.assertEqual(names[6:10], [
+            "007_staff_access.sql", "008_driver_business.sql",
+            "009_support_compliance.sql", "010_finance_review.sql",
+        ])
+
     def test_synthetic_schema_only(self):
         for bad in ["public","rideguru","rg_test_","rg_test_x;drop table rider","rg_test_../x"]:
             with self.assertRaises(ValueError):
@@ -159,6 +168,40 @@ class PostgresReservationTests(unittest.TestCase):
         with old.transaction() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],
                              len(list(MIGRATIONS.glob("*.sql"))))
+
+    def test_forward_upgrade_from_driver_business_preserves_history_and_checksums(self):
+        schema = "rg_test_" + uuid4().hex
+        old = PostgresReservations(self.connect, schema)
+
+        def cleanup():
+            with old.transaction(setup=True) as c:
+                c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+
+        self.addCleanup(cleanup)
+        with tempfile.TemporaryDirectory() as folder:
+            prefix = sorted(MIGRATIONS.glob("*.sql"))[:8]
+            for migration in prefix:
+                shutil.copy(migration, Path(folder) / migration.name)
+            old.migrate(Path(folder))
+        with old.transaction() as c:
+            c.execute("INSERT INTO rider(id) VALUES (%s)", (self.rider,))
+        ride = old.request(self.rider, uid(), self.start, self.end, 2)
+        with old.transaction() as c:
+            before = c.execute(
+                "SELECT name, sha256, applied_at FROM schema_migration ORDER BY name"
+            ).fetchall()
+        self.assertEqual(len(before), 8)
+        old.migrate()
+        old.migrate()
+        with old.transaction() as c:
+            after = c.execute(
+                "SELECT name, sha256, applied_at FROM schema_migration ORDER BY name"
+            ).fetchall()
+        self.assertEqual(after[:8], before)
+        self.assertEqual([row[0] for row in after[8:10]],
+                         ["009_support_compliance.sql", "010_finance_review.sql"])
+        self.assertEqual(len(after), len(list(MIGRATIONS.glob("*.sql"))))
+        self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
 
     def authenticated(self):
         facade = PostgresPilotAccounts(self.connect, self.schema)

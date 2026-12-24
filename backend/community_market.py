@@ -243,13 +243,14 @@ from .staff_team import StaffTeam  # noqa: E402
 from .ops_workbench import OpsWorkbench, booking_ref  # noqa: E402
 from .case_queue import CaseQueue  # noqa: E402
 from .finance_reconcile import FinanceReconcile  # noqa: E402
+from .service_policy import ServicePolicy  # noqa: E402
 from .driver_business import DriverBusiness  # noqa: E402
 from .driver_verification import DriverVerification  # noqa: E402
 from .vehicles import DriverVehicles  # noqa: E402
 from .flight_tracking import FlightTracking  # noqa: E402
 
 
-class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQueue, FinanceReconcile, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
+class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQueue, FinanceReconcile, ServicePolicy, StaffConsole, DriverBusiness, DriverVehicles, DriverVerification, FlightTracking, PaymentChoice, Tips, Quotes, EmptyLegs, SharedRides, TripContact, TripShare, PublicLedger, DriverSubscriptions, DriverStatement, TripLive, TravelProfiles, SavedPlaces, PickupNotes, DropoffChange, Emergency, RiderBlocks, RideExtras):
     def __init__(self, clock=lambda: datetime.now(timezone.utc)):
         self.clock=clock
         self._lock=RLock()
@@ -265,6 +266,7 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQ
         self._case_assignments={}
         self._case_work={}
         self._finance_reviews={}
+        self._service_policies={}
         self._guest_bookings={}
         self._businesses={}
         self._customers={}
@@ -696,11 +698,13 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQ
             raise Problem(400,"Pickup must be within the next 30 days")
         if sum(r["passenger"]==passenger and r["status"] in OPEN|ACTIVE for r in self._requests.values())>=MAX_OPEN_PER_RIDER:
             raise Problem(409,f"You have {MAX_OPEN_PER_RIDER} rides open; cancel or finish one first")
+        # #140: the service rules in effect now (areas, car types, booking window, open rides); kept on the ride.
+        service_version=self.check_new_booking(requested,requested.get("vehicle"),pickup,passenger)
         if len(self._requests)>=MAX_REQUESTS:
             raise Problem(409,"Synthetic demo capacity reached; reset synthetic database after stopping server")
         ride={**requested,"id":new_id(),"passenger":passenger,"status":"REQUESTED","version":1,"synthetic":True,
               "created_at":self.clock().isoformat(),
-              "rate_card_version":rate_cards.current(self.clock())["version"]}
+              "rate_card_version":rate_cards.current(self.clock())["version"],"service_policy_version":service_version}
         if ride.get("price_mode")=="BOOK_NOW":
             # Fixed price from the public rate card; the first driver to accept it gets the ride.
             ride["book_now_fare_cents"]=fair_fares.suggested_fare(ride)
@@ -1469,6 +1473,8 @@ class CommunityMarket(DriverToday, GuestBookings, StaffTeam, OpsWorkbench, CaseQ
                 return 200,self.public_ledger()
             if path=="/public/rates" and method=="GET":
                 return 200,rate_cards.public(self.clock())
+            if path=="/public/service-policy" and method=="GET":
+                return 200,self.public_service_policy()
             if path.startswith("/public/trip/") and method=="GET":
                 self._refresh()
                 return self.public_trip(path[len("/public/trip/"):])
