@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Desktop and mobile-viewport smoke against a local protected server; no external resources."""
+import re
 import json
 import os
 from pathlib import Path
@@ -46,11 +47,19 @@ def main():
                     return ctx
                 desktop=context(viewport={"width":1280,"height":900})
                 page=desktop.new_page()
+                stray=re.compile(r"(?<![A-Za-z])(?:null|undefined|NaN)+(?![A-Za-z])")
+                def clean(p,where):
+                    # #200: a null passed to replaceChildren() shows up as the text "null" ("nullnull" on sign-in).
+                    found=stray.findall(p.locator("body").inner_text())
+                    assert not found,where+" shows stray text: "+", ".join(found)
                 page.goto(url+"/app")
+                page.locator("#username").wait_for(timeout=12000)
+                clean(page,"desktop sign-in")
                 page.locator("#username").fill("test-rider")
                 page.locator("#password").fill(passwords["test-rider"])
                 page.locator("form button[type=submit]").click()
                 page.get_by_text("Where to?",exact=False).first.wait_for(timeout=12000)
+                clean(page,"desktop rider home")
                 # Select only catalog places. Stage does not use real addresses.
                 page.locator("[data-where-open]").click()
                 page.locator("#where-pickup").fill("IAH")
@@ -58,6 +67,7 @@ def main():
                 page.locator("#where-dropoff").fill("Katy")
                 page.get_by_role("option").filter(has_text="Demo Plaza").first.click()
                 page.get_by_role("button",name="Get offers",exact=True).first.wait_for(timeout=12000)
+                clean(page,"desktop quote")
                 print("PASS: desktop authenticated rider, fixture place search and quote",flush=True)
                 # A distinct browser context represents the reviewer; no actor switching.
                 admin=context(viewport={"width":1280,"height":900}).new_page()
@@ -65,14 +75,17 @@ def main():
                 admin.locator("form button[type=submit]").click()
                 admin.get_by_role("link",name="Open the admin console").click()
                 admin.get_by_text("Overview",exact=True).first.wait_for(timeout=12000)
+                clean(admin,"admin console")
                 print("PASS: separate desktop reviewer admin console",flush=True)
                 phone=context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True).new_page()
                 phone.goto(url+"/mobile")
                 phone.get_by_text("Test username",exact=True).wait_for(timeout=15000)
+                clean(phone,"phone sign-in")
                 phone.get_by_role("textbox").first.fill("test-driver")
                 phone.locator('input[type="password"]').fill(passwords["test-driver"])
                 phone.get_by_role("button",name="Sign in",exact=True).click()
                 phone.get_by_text("Submit test documents",exact=True).wait_for(timeout=15000)
+                clean(phone,"phone driver onboarding")
                 assert not outside, outside
                 print("PASS: Expo mobile viewport signed-in driver onboarding; no external requests",flush=True)
                 browser.close()
