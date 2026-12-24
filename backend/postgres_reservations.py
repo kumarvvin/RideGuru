@@ -21,6 +21,21 @@ class ReservationError(Exception):
         super().__init__(code)
 
 
+# Explicit domain contract with the driver-business migration (#189).
+# Never return arbitrary database diagnostic text to a caller.
+_BUSINESS_REJECTIONS = frozenset({
+    "PREFERRED_DRIVER", "OWN_CUSTOMERS_ONLY", "OUTSIDE_WORKING_HOURS",
+    "BUFFER", "DAILY_LIMIT",
+})
+
+
+def business_rejection(exc):
+    if getattr(exc,"sqlstate",None)!="RGB01":
+        return None
+    reason = getattr(getattr(exc,"diag",None),"message_primary",None)
+    return reason if reason in _BUSINESS_REJECTIONS else None
+
+
 def identifier(value):
     try:
         return str(UUID(str(value)))
@@ -165,6 +180,8 @@ class PostgresReservations:
             code = getattr(exc, "sqlstate", None)
             if code == "RG001":
                 raise ReservationError("DISPATCH_STALE") from None
+            if code == "RGB01":
+                raise ReservationError(business_rejection(exc) or "BUSINESS_RULES") from None
             if code in ("23P01", "23505"):
                 raise ReservationError("RESERVATION_CONFLICT") from None
             if code in ("40001", "40P01", "55P03", "57014"):
@@ -207,23 +224,39 @@ class PostgresReservations:
         if row is None or not row[0]:
             raise ReservationError("DRIVER_INELIGIBLE")
 
-    def request(self, rider, key, start, end, seats):
+    @staticmethod
+    def _request_window(start, end, seats):
         start, end = instant(start), instant(end)
         seats = bounded(seats,1,6)
         if end <= start or (end-start).total_seconds() > 86400:
             raise ReservationError("INVALID_WINDOW")
+        return start,end,seats
+
+    @staticmethod
+    def _create_ride(cur, rider, start, end, seats):
+        """Internal only: caller owns authorization and command receipt.
+
+        Used inside the caller's existing transaction, including an atomic
+        business proposal confirmation. Never commits or opens a connection.
+        """
+        rider = identifier(rider)
+        start,end,seats = PostgresReservations._request_window(start,end,seats)
+        cur.execute("SELECT 1 FROM rider WHERE id=%s",(rider,))
+        if cur.fetchone() is None:
+            raise ReservationError("NOT_FOUND")
+        cur.execute("SELECT clock_timestamp() < %s",(start,))
+        if not cur.fetchone()[0]:
+            raise ReservationError("INVALID_WINDOW")
+        ride = str(uuid4())
+        cur.execute("""INSERT INTO ride(id,rider_id,service_type,window_start,window_end,seats)
+            VALUES (%s,%s,'AIRPORT_TRANSFER',%s,%s,%s)""",(ride,rider,start,end,seats))
+        PostgresReservations._event(cur,ride,1,rider,"REQUESTED")
+        return {"ride_id":ride,"version":1,"status":"REQUESTED"}
+
+    def request(self, rider, key, start, end, seats):
+        start,end,seats = self._request_window(start,end,seats)
         def action(cur, actor):
-            cur.execute("SELECT 1 FROM rider WHERE id=%s", (actor,))
-            if cur.fetchone() is None:
-                raise ReservationError("NOT_FOUND")
-            cur.execute("SELECT clock_timestamp() < %s", (start,))
-            if not cur.fetchone()[0]:
-                raise ReservationError("INVALID_WINDOW")
-            ride = str(uuid4())
-            cur.execute("""INSERT INTO ride(id,rider_id,service_type,window_start,window_end,seats)
-                VALUES (%s,%s,'AIRPORT_TRANSFER',%s,%s,%s)""", (ride,actor,start,end,seats))
-            self._event(cur,ride,1,actor,"REQUESTED")
-            return {"ride_id":ride,"version":1,"status":"REQUESTED"}
+            return self._create_ride(cur,actor,start,end,seats)
         return self._command(rider,"request",key,[start.isoformat(),end.isoformat(),seats],action)
 
     def offer(self, driver, key, ride, version, fare_cents):
