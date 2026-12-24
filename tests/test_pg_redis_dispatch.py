@@ -215,6 +215,125 @@ class CombinedDispatchTests(unittest.TestCase):
                           (ride,1,self.driver))
         self.assertEqual(exc.exception.sqlstate,"RG001")
 
+    def _install_test_compliance(self):
+        # Disposable-schema stand-in for #191's future predicate. The legacy
+        # trigger deliberately raises P0001, as in the cross-module review.
+        with self.db.transaction() as c:
+            c.execute("CREATE TABLE test_dispatch_block(driver_id uuid NOT NULL, vehicle_id uuid)")
+            c.execute("""CREATE OR REPLACE FUNCTION driver_dispatch_blocked(did uuid,vid uuid)
+                RETURNS boolean LANGUAGE sql VOLATILE AS $$
+                    SELECT EXISTS (SELECT 1 FROM test_dispatch_block b WHERE b.driver_id=did
+                        AND (b.vehicle_id IS NULL OR b.vehicle_id=vid))
+                $$""")
+            c.execute("""CREATE FUNCTION test_compliance_invitation() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF driver_dispatch_blocked(NEW.driver_id,NULL::uuid) THEN
+                        RAISE EXCEPTION 'COMPLIANCE_HOLD';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$""")
+            c.execute("""CREATE TRIGGER test_compliance_hold_invitation BEFORE INSERT ON invitation
+                FOR EACH ROW EXECUTE FUNCTION test_compliance_invitation()""")
+
+    def _block(self, driver, vehicle=None):
+        with self.db.transaction() as c:
+            c.execute("SELECT id FROM driver WHERE id=%s FOR UPDATE",(driver,))
+            c.execute("INSERT INTO test_dispatch_block VALUES (%s,%s)",(driver,vehicle))
+
+    def _invited_drivers(self, ride):
+        with self.db.transaction() as c:
+            return {str(x[0]) for x in c.execute(
+                "SELECT driver_id FROM invitation WHERE ride_id=%s",(ride,)).fetchall()}
+
+    def test_driver_compliance_hold_does_not_poison_discovery(self):
+        self._install_test_compliance()
+        lease,obs=self.publish()
+        self.publish(self.driver2)
+        prior=self.request()
+        self.assertEqual(self.discover(prior)["created"],2)
+        prior_offer=self.offer(prior)
+        ride=self.request()
+        # Hold placement after Redis responds must still be seen in the final
+        # locked database check, even though the old cache epoch survives.
+        self.cache.hook=lambda:self._block(self.driver)
+        self.assertEqual(self.discover(ride)["created"],1)
+        self.assertEqual(self._invited_drivers(ride),{self.driver2})
+        token=self.tokens[self.driver]
+        self.err("DRIVER_INELIGIBLE",lambda:self.dispatch.enable(token,consent_seconds=60,online_seconds=30))
+        self.assertEqual(self.dispatch.publish(token,obs,epoch=lease["epoch"]),"NOT_AUTHORIZED")
+        self.err("DISPATCH_STALE",lambda:self.api.reserve(self.tokens[self.rider],uid(),prior,1,prior_offer))
+        # A later snapshot excludes the held driver even with the cached epoch.
+        later=self.request()
+        self.assertEqual(self.discover(later)["created"],1)
+        self.assertEqual(self._invited_drivers(later),{self.driver2})
+        self.cache.fail=True
+        scheduled=self.request("SCHEDULED")
+        self.assertEqual(self.discover(scheduled)["created"],1)
+        self.assertEqual(self._invited_drivers(scheduled),{self.driver2})
+
+    def test_vehicle_hold_allows_only_unblocked_capable_vehicle(self):
+        self._install_test_compliance()
+        self.publish()
+        self.publish(self.driver2)
+        prior=self.request()
+        self.assertEqual(self.discover(prior)["created"],2)
+        self._block(self.driver,self.vehicle)
+        self.err("DISPATCH_STALE",lambda:self.offer(prior))
+        self.err("DRIVER_INELIGIBLE",lambda:self.dispatch.enable(
+            self.tokens[self.driver],consent_seconds=60,online_seconds=30))
+        ride=self.request()
+        self.assertEqual(self.discover(ride)["created"],1)
+        self.assertEqual(self._invited_drivers(ride),{self.driver2})
+        with self.db.transaction() as c:
+            c.execute("INSERT INTO synthetic_vehicle VALUES (%s,%s,4,true,%s)",
+                      (uid(),self.driver,self.end+timedelta(days=1)))
+        self.publish()
+        later=self.request()
+        self.assertEqual(self.discover(later)["created"],2)
+        self.assertEqual(self._invited_drivers(later),{self.driver,self.driver2})
+
+    def test_candidate_rejection_savepoint_and_unexpected_error_rollback(self):
+        import psycopg
+        self.publish()
+        self.publish(self.driver2)
+        first,last=sorted((self.driver,self.driver2))
+        with self.db.transaction() as c:
+            c.execute("CREATE TABLE test_dispatch_rejection(driver_id uuid, error_code text)")
+            c.execute("INSERT INTO test_dispatch_rejection VALUES (%s,'RG001')",(first,))
+            c.execute("""CREATE FUNCTION test_invitation_rejection() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                DECLARE rejection text;
+                BEGIN
+                    SELECT error_code INTO rejection FROM test_dispatch_rejection
+                        WHERE driver_id=NEW.driver_id;
+                    IF FOUND THEN
+                        RAISE EXCEPTION 'Test invitation rejection' USING ERRCODE=rejection;
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$""")
+            c.execute("""CREATE TRIGGER test_invitation_rejection BEFORE INSERT ON invitation
+                FOR EACH ROW EXECUTE FUNCTION test_invitation_rejection()""")
+        ride=self.request()
+        self.assertEqual(self.discover(ride)["created"],1)
+        self.assertEqual(self._invited_drivers(ride),{last})
+        with self.db.transaction() as c:
+            self.assertEqual([str(x[0]) for x in c.execute(
+                "SELECT driver_id FROM dispatch_invitation_provenance WHERE ride_id=%s",(ride,)).fetchall()],[last])
+            c.execute("UPDATE test_dispatch_rejection SET driver_id=%s,error_code='P0001'",(last,))
+        other=self.request()
+        # First candidate succeeds, second hits an unexpected DB exception.
+        # Neither invitation nor provenance may commit under those conditions.
+        with self.assertRaises(psycopg.Error) as exc:
+            self.discover(other)
+        self.assertEqual(exc.exception.sqlstate,"P0001")
+        self.assertEqual(self.invite_count(other),0)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute(
+                "SELECT count(*) FROM dispatch_invitation_provenance WHERE ride_id=%s",(other,)).fetchone()[0],0)
+
     def test_concurrent_discover_and_hold_authority(self):
         a,b=self.request(),self.request(actor=self.other)
         self.publish()

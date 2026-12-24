@@ -17,6 +17,16 @@ remain unchanged. No external routing or live payments, accounts or GPS.
   capacity, ready vehicle, holds and active trips. Cache I/O is never under
   a PostgreSQL lock. Invitations, offers and holds are guarded in the database;
   the durable provenance records the source and epoch, not coordinates.
+- Migration 006 exposes the volatile SQL predicate
+  `driver_dispatch_blocked(driver_id, vehicle_id)` for the separately
+  reviewed compliance migration (#191). A NULL vehicle checks driver-wide
+  holds; a concrete vehicle checks both scopes. Only an explicit false
+  authorizes a candidate. The default predicate is false until the compliance
+  migration replaces it; that migration must serialize hold changes and
+  revoke discovery authority under the same driver lock. A blocked vehicle
+  does not prevent dispatch using another eligible vehicle. A candidate-local
+  RG001 rejection rolls back only that candidate and its evidence; unexpected
+  database errors still roll back the entire batch.
 - Missing, stale or unavailable Redis is not evidence of proximity. Only
   explicitly scheduled requests at least one hour ahead may use a bounded
   SQL schedule search, separately labeled SCHEDULED_DB. Results are counts

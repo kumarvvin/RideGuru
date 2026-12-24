@@ -54,6 +54,13 @@ CREATE TABLE dispatch_invitation_provenance (
 CREATE TRIGGER immutable_dispatch_provenance BEFORE UPDATE OR DELETE ON dispatch_invitation_provenance
     FOR EACH ROW EXECUTE FUNCTION reject_snapshot_mutation();
 
+-- Extension contract for the separately reviewed compliance migration (#191).
+-- NULL vid checks driver-wide holds; a concrete vid checks both driver-wide
+-- and vehicle-specific holds. VOLATILE reads fresh state after the driver
+-- lock. No compliance data exists in this migration.
+CREATE FUNCTION driver_dispatch_blocked(did uuid, vid uuid)
+RETURNS boolean LANGUAGE sql VOLATILE AS $$ SELECT false $$;
+
 -- All durable revalidation happens with ride then driver locked. Principal
 -- disables lock the same driver, before changing disabled status (see below).
 -- Historical fixture-only rides retain the original transaction contract.
@@ -80,6 +87,7 @@ BEGIN
     checked_at=clock_timestamp();
     IF deadline<=checked_at OR deadline>r.window_start OR r.window_start<=checked_at
         OR NOT d.eligible OR d.verified_until<r.window_end
+        OR driver_dispatch_blocked(did,NULL::uuid) IS NOT FALSE
         OR d.available_from>r.window_start OR d.available_until<r.window_end
         OR d.seat_capacity<r.seats
         OR NOT EXISTS (SELECT 1 FROM pilot_principal WHERE driver_id=did
@@ -91,9 +99,10 @@ BEGIN
         RETURN false;
     END IF;
     -- A capable ready vehicle must exist; lock the eligible vehicle through commit.
-    PERFORM 1 FROM synthetic_vehicle WHERE driver_id=did AND ready
-        AND seat_capacity>=r.seats AND verified_until>=r.window_end
-        ORDER BY id LIMIT 1 FOR SHARE;
+    PERFORM 1 FROM synthetic_vehicle v WHERE v.driver_id=did AND v.ready
+        AND v.seat_capacity>=r.seats AND v.verified_until>=r.window_end
+        AND driver_dispatch_blocked(did,v.id) IS FALSE
+        ORDER BY v.id LIMIT 1 FOR SHARE;
     IF NOT FOUND THEN RETURN false; END IF;
     IF src='REDIS_GEO' THEN
         RETURN d.available_from<=checked_at AND d.available_until>checked_at

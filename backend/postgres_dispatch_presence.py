@@ -87,11 +87,13 @@ class PostgresDispatchPresence:
         row = cur.fetchone()
         if row is None:
             return None
-        cur.execute("""SELECT EXISTS (SELECT 1 FROM synthetic_vehicle WHERE driver_id=%s
-                       AND ready AND verified_until>clock_timestamp())
+        cur.execute("""SELECT driver_dispatch_blocked(%s,NULL::uuid) IS FALSE
+                       AND EXISTS (SELECT 1 FROM synthetic_vehicle v WHERE v.driver_id=%s
+                       AND v.ready AND v.verified_until>clock_timestamp()
+                       AND driver_dispatch_blocked(v.driver_id,v.id) IS FALSE)
                        AND NOT EXISTS (SELECT 1 FROM reservation WHERE driver_id=%s AND status='HELD_TEST')
                        AND NOT EXISTS (SELECT 1 FROM active_driver_trip WHERE driver_id=%s)""",
-                    (driver,driver,driver))
+                    (driver,driver,driver,driver))
         return row if cur.fetchone()[0] else None
 
     def enable(self, token, *, consent_seconds, online_seconds):
@@ -164,10 +166,12 @@ class PostgresDispatchPresence:
                     AND d.eligible AND d.available_from<=clock_timestamp()
                     AND d.available_until>= %s AND d.verified_until>= %s
                     AND d.seat_capacity>= %s
+                    AND driver_dispatch_blocked(d.id,NULL::uuid) IS FALSE
                     AND EXISTS (SELECT 1 FROM pilot_principal x WHERE x.driver_id=d.id
                                 AND x.role='driver' AND NOT x.disabled)
                     AND EXISTS (SELECT 1 FROM synthetic_vehicle v WHERE v.driver_id=d.id AND v.ready
-                                AND v.verified_until>= %s AND v.seat_capacity>= %s)
+                                AND v.verified_until>= %s AND v.seat_capacity>= %s
+                                AND driver_dispatch_blocked(d.id,v.id) IS FALSE)
                     AND NOT EXISTS (SELECT 1 FROM reservation h WHERE h.driver_id=d.id AND h.status='HELD_TEST')
                     AND NOT EXISTS (SELECT 1 FROM active_driver_trip a WHERE a.driver_id=d.id)
                     ORDER BY p.driver_id LIMIT %s""",(row[4],row[4],row[5],row[4],row[5],MAX_MEMBERS+1))
@@ -180,10 +184,12 @@ class PostgresDispatchPresence:
         cur.execute("""SELECT d.id FROM driver d
                     WHERE d.eligible AND d.verified_until>=%s AND d.available_from<=%s
                       AND d.available_until>=%s AND d.seat_capacity>=%s
+                      AND driver_dispatch_blocked(d.id,NULL::uuid) IS FALSE
                       AND EXISTS (SELECT 1 FROM pilot_principal p WHERE p.driver_id=d.id
                                   AND p.role='driver' AND NOT p.disabled)
                       AND EXISTS (SELECT 1 FROM synthetic_vehicle v WHERE v.driver_id=d.id
-                                  AND v.ready AND v.verified_until>=%s AND v.seat_capacity>=%s)
+                                  AND v.ready AND v.verified_until>=%s AND v.seat_capacity>=%s
+                                  AND driver_dispatch_blocked(d.id,v.id) IS FALSE)
                       AND NOT EXISTS (SELECT 1 FROM active_driver_trip a WHERE a.driver_id=d.id)
                       AND NOT EXISTS (SELECT 1 FROM reservation h WHERE h.driver_id=d.id AND h.status='HELD_TEST'
                            AND tstzrange(h.window_start,h.window_end,'[)') && tstzrange(%s,%s,'[)'))
@@ -248,10 +254,22 @@ class PostgresDispatchPresence:
                             (ride,version,driver,source,epoch,deadline))
                 if not cur.fetchone()[0]:
                     continue
-                cur.execute("""INSERT INTO dispatch_invitation_provenance
-                        (ride_id,ride_version,driver_id,source,discovery_epoch) VALUES (%s,%s,%s,%s,%s)""",
-                            (ride,version,driver,source,epoch))
-                cur.execute("""INSERT INTO invitation(ride_id,ride_version,driver_id,expires_at)
-                        VALUES (%s,%s,%s,%s)""",(ride,version,driver,deadline))
+                # A candidate-local authority rejection must not poison the
+                # batch, nor leave its deferred-FK provenance behind. Unexpected
+                # database/integration errors still roll back the entire batch.
+                cur.execute("SAVEPOINT dispatch_candidate")
+                try:
+                    cur.execute("""INSERT INTO dispatch_invitation_provenance
+                            (ride_id,ride_version,driver_id,source,discovery_epoch) VALUES (%s,%s,%s,%s,%s)""",
+                                (ride,version,driver,source,epoch))
+                    cur.execute("""INSERT INTO invitation(ride_id,ride_version,driver_id,expires_at)
+                            VALUES (%s,%s,%s,%s)""",(ride,version,driver,deadline))
+                except Exception as exc:
+                    if getattr(exc,"sqlstate",None)!="RG001":
+                        raise
+                    cur.execute("ROLLBACK TO SAVEPOINT dispatch_candidate")
+                    cur.execute("RELEASE SAVEPOINT dispatch_candidate")
+                    continue
+                cur.execute("RELEASE SAVEPOINT dispatch_candidate")
                 created+=1
         return self._result(source,created,truncated)
