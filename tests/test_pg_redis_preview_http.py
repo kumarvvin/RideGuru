@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Internal composition slice only; actual transport/browser tests will follow."""
+"""Disposable PostgreSQL/Redis composition and actual protected staging HTTP tests."""
 from datetime import datetime, timedelta, timezone
 import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
 from http.client import HTTPConnection
 from threading import Thread
 import secrets
@@ -11,8 +16,8 @@ from unittest.mock import patch
 
 import test_pg_redis_dispatch as dispatch
 from backend.postgres_protected_preview import (PostgresProtectedPreview, PreviewStartupError,
-                                                open_preview_runtime, _pg_parameters, serve_preview_request)
-from staging import Config, Handler, StagingServer
+                                                open_preview_runtime, _pg_parameters)
+from staging import Config, StagingServer
 from backend.redis_geo_presence import RedisGeoPresence
 from test_postgres_preview_contract import preview_env
 from backend.postgres_reservations import ReservationError
@@ -206,14 +211,9 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         env = self._startup_env()
         runtime = open_preview_runtime(env)
         self.addCleanup(runtime.close)
-        # Test harness uses the real existing staging HTTP handler, response,
-        # cookie, Host/Origin and budget code, plus the owned PG-only adapter.
-        # Shared production entrypoint is deliberately not modified yet.
-        class PreviewHandler(Handler):
-            def run_request(self):
-                serve_preview_request(self,runtime)
-        server = StagingServer(Config(0,"local","127.0.0.1"),None,".")
-        server.RequestHandlerClass = PreviewHandler
+        # Actual staging server and handler select the PG-only adapter.
+        # The direct runtime reference allows controlled database/cache faults.
+        server = StagingServer(Config(0,"local","127.0.0.1"),None,".",pg_runtime=runtime)
         host = "127.0.0.1:" + str(server.server_port)
         server.config = Config(server.server_port,"local",host)
         thread = Thread(target=server.serve_forever,daemon=True)
@@ -297,6 +297,97 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(http("/health")[0],200)
         self.assertEqual(run("logout",{},rider)["logged_out"],True)
         self.assertEqual(http("/pg-preview/history",{"limit":1},rider)[0],401)
+
+    def test_actual_staging_entrypoint_profile_restart(self):
+        env = self._startup_env()
+        root = Path(__file__).resolve().parents[1]
+        # Child runs the real entrypoint using only synthetic fixture inputs,
+        # without inheriting other staging/profile/libpq configuration.
+        proc_env = {k:v for k,v in os.environ.items()
+                    if not k.startswith(("STAGING_","PG")) and k not in ("RIDEGURU_MODE","PORT")}
+        proc_env.update(env)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1",0))
+            port = listener.getsockname()[1]
+        host = "127.0.0.1:" + str(port)
+        proc_env.update(PORT=str(port),STAGING_HOST=host)
+        cmd = [sys.executable,str(root/"staging.py")]
+        def stop(proc):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+        def http(path,body=None,session=None):
+            headers={"Host":host}
+            if body is not None:
+                headers.update({"Origin":"http://"+host,"Content-Type":"application/json"})
+            if session:
+                headers.update({"Cookie":session[0],"Authorization":"Bearer "+session[1]})
+            conn=HTTPConnection("127.0.0.1",port,timeout=3)
+            try:
+                conn.request("GET" if body is None else "POST",path,
+                             body=None if body is None else json.dumps(body),headers=headers)
+                response=conn.getresponse()
+                raw=response.read()
+                return response.status,response.getheader("Set-Cookie"),(
+                    json.loads(raw) if response.getheader("Content-Type")=="application/json" else raw)
+            finally:
+                conn.close()
+        def start():
+            proc=subprocess.Popen(cmd,cwd=root,env=proc_env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            self.addCleanup(stop,proc)
+            for _ in range(200):
+                if proc.poll() is not None:
+                    self.fail("Protected PG staging process exited before readiness")
+                try:
+                    if http("/health")[0]==200:
+                        return proc
+                except OSError:
+                    pass
+                time.sleep(.1)
+            self.fail("Protected PG staging process did not become ready")
+        # Missing or mixed profile fails BEFORE it can start SQLite.
+        wrong = dict(proc_env)
+        wrong.pop("STAGING_DATA_PROFILE")
+        for invalid in (wrong,{**proc_env,"RIDEGURU_MODE":"PRODUCTION"},
+                        {**proc_env,"STAGING_PG_SCHEMA":"public"}):
+            result=subprocess.run(cmd,cwd=root,env=invalid,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=10)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b"Staging startup rejected",result.stderr)
+            self.assertNotIn(env["STAGING_PG_PICKUP_KEY"].encode(),result.stderr)
+        first=start()
+        self.assertIn(b"Protected PostgreSQL core test",http("/app")[2])
+        self.assertEqual(http("/admin")[0],403)
+        self.assertEqual(http("/mobile")[0],403)
+        passwords=json.loads(env["STAGING_PG_TEST_PASSWORDS"])
+        def login():
+            status,cookie,body=http("/pg-preview/login",{"username":"rider_one","password":passwords["rider_one"]})
+            self.assertEqual(status,200)
+            self.assertNotIn("token",body)
+            return cookie.split(";")[0],body["csrf"]
+        session=login()
+        body={"key":uid(),"start":self.start.isoformat(),"end":self.end.isoformat(),"seats":2}
+        status,_,made=http("/pg-preview/request",body,session)
+        self.assertEqual(status,200,made)
+        ride=made["ride_id"]
+        with self.db.transaction(setup=True) as c:
+            schema=env["STAGING_PG_SCHEMA"]
+            self.assertEqual(c.execute(f'SELECT count(*) FROM "{schema}".ride WHERE id=%s',(ride,)).fetchone()[0],1)
+        stop(first)
+        restarted=start()
+        # Process-bound CSRF marker is not valid after restart. Fresh login
+        # rotates the durable session; the committed ride remains intact.
+        self.assertEqual(http("/pg-preview/history",{"limit":1},session)[0],401)
+        fresh=login()
+        self.assertEqual(http("/pg-preview/request",body,fresh)[2],made)
+        status,_,history=http("/pg-preview/history",{"limit":1},fresh)
+        self.assertEqual(status,200)
+        self.assertEqual(history[0]["ride_id"],ride)
+        self.assertEqual(http("/health")[0],200)
+        stop(restarted)
 
     def test_login_logout_and_credentials_in_wrong_body_rejected(self):
         preview = PostgresProtectedPreview(self.connect, self.schema, self.geo,

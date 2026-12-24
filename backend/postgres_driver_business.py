@@ -444,12 +444,9 @@ class PostgresDriverBusiness:
                                decided_at=clock_timestamp() WHERE id=%s""", (reason, proposal))
                 self._event(cur, driver, rider, "PROPOSAL_UNAVAILABLE", proposal)
                 return self._public(self._proposal(cur, proposal, owner=False))
-            # The same ride Codex's request command makes (001), plus its REQUESTED event.
-            ride = str(uuid4())
-            cur.execute("""INSERT INTO ride (id, rider_id, service_type, window_start, window_end, seats)
-                           VALUES (%s,%s,'AIRPORT_TRANSFER',%s,%s,%s)""",
-                        (ride, rider, p["window_start"], p["window_end"], p["seats"]))
-            PostgresReservations._event(cur, ride, 1, rider, "REQUESTED")
+            # Codex's canonical ride creation (#207): the same checks and REQUESTED event as request().
+            cur.execute("SELECT window_start, window_end, seats FROM business_proposal WHERE id=%s", (proposal,))
+            ride = PostgresReservations._create_ride(cur, rider, *cur.fetchone())["ride_id"]
             cur.execute("INSERT INTO ride_driver_preference (ride_id, driver_id, policy) VALUES (%s,%s,'ONLY')",
                         (ride, driver))
             cur.execute("""UPDATE business_proposal SET status='CONFIRMED', ride_id=%s, version=version+1,

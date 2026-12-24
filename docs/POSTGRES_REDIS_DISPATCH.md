@@ -40,6 +40,44 @@ remain unchanged. No external routing or live payments, accounts or GPS.
   Redis limits; the SQL snapshot is capped at the Redis namespace member
   limit. Stale cache may remain until TTL; durable guards deny it immediately.
 
+## Business-aware dispatch integration (#207)
+
+The driver-business migration (#189) must define the separate VOLATILE
+`ride_driver_dispatch_blocked(ride_id, driver_id)` boolean predicate: false
+permits consideration; true or NULL blocks it. Unlike the driver/vehicle
+compliance predicate, preference and customer restrictions are ride-specific.
+If neither business table nor the predicate exists, the pre-business test
+profile behaves as before. Partial business inventory fails discovery closed.
+The migration owner must enforce the same business policy in database
+invitation, offer and reservation guards and serialize changes under agreed
+ride → driver → business locks; the adapter is not the durable safety boundary.
+
+A business-enabled query applies the predicate in PostgreSQL before output
+limits, reads it again after locking the ride and driver, and uses a single
+Redis search with the existing 64-result / 256-raw-candidate hard bound.
+If that raw bound is reached, the result remains truncated/possibly incomplete;
+a preferred driver beyond the bound is not fabricated or replaced by a
+nonpreferred driver. Only an explicitly permitted scheduled search can fall
+back to database availability. Direct targeted Redis queries or H3 cell
+partitioning at larger scale need separate measured implementation and scope.
+No Redis work after a hold; no GPS coordinates stored in PostgreSQL.
+
+Only the explicit RGB01 business-reason allowlist is candidate-local
+(PREFERRED_DRIVER, OWN_CUSTOMERS_ONLY, OUTSIDE_WORKING_HOURS, BUFFER,
+DAILY_LIMIT). Provenance and invitation share the candidate savepoint.
+Unknown RGB01 reasons and unexpected SQL errors abort the discovery batch;
+offer/reserve report bounded domain errors and never expose raw diagnostics.
+The private `PostgresReservations._create_ride(cur, rider, start, end, seats)`
+returns the standard request result and emits one REQUESTED event and outbox
+entry inside the caller's existing transaction. Caller owns authentication,
+idempotency, and transaction; a failed confirmation rolls back all of them.
+The public request contract remains unchanged.
+
+Tests in the core stack exercise the SQL integration contract in disposable
+schemas (including a legacy trigger). They are not a substitute for a combined
+run with Claude's actual #189 and #191 migrations and concurrency tests,
+which remain a pre-merge integration gate. No applied migration is modified.
+
 ## Tests and rollout
 
 Use a throwaway PostgreSQL 16 database named rideguru_test on localhost and

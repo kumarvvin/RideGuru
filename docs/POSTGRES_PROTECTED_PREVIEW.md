@@ -9,10 +9,11 @@ Existing SQLite features are not automatically PostgreSQL parity.
 ## Startup contract
 
 The owned open_preview_runtime(env) factory validates startup-only
-configuration and returns a ready composition, with no listener. The actual
-staging entrypoint must select it before SQLite provisioning; that shared-file
-change requires coordination. The owned serve_preview_request(handler, runtime)
-adapter uses the existing staging Handler's Host/Origin checks, budget,
+configuration and returns a ready composition, with no listener. staging.py
+selects this profile before opening any store or binding the HTTP listener;
+SQLite remains the default and rejects mixed PostgreSQL settings. The owned
+serve_preview_request(handler, runtime) adapter uses the existing staging
+Handler's Host/Origin checks, budget,
 cookie and CSRF marker, response headers and positive action/field allowlist.
 It rejects HTTPS-proxy, unknown routes, query strings, oversized/duplicate-key
 JSON, caller identity and payment evidence. No raw session token is returned.
@@ -51,10 +52,12 @@ durable post-hold commands.
 
 ## Workbench
 
-web/postgres-preview.html is a functional workbench for this adapter. It is
-not yet wired into the repository's default entrypoint. When integrated,
-open the local PG profile in separate browser profiles (or regular and
-private windows) and sign into different test accounts.
+web/postgres-preview.html is the workbench served at / and /app by the
+explicit PostgreSQL core-test profile. With the isolated local services and
+environment above, run python staging.py, then open the configured loopback
+origin in separate browser profiles (or regular and private windows). Sign
+into different test accounts. No Expo bundle is needed for this profile;
+the SQLite preview retains its existing locked Expo asset requirement.
 1. Passenger creates a fixture pickup request with a future start.
 2. Driver enables consent and publishes a catalog location. Passenger finds
    drivers. Driver refreshes invitations and selects the ride, sends a fare
@@ -80,10 +83,13 @@ this adapter in this profile; do not expose SQLite routes.
 
 Tests cover strict configuration, real disposable PostgreSQL/Redis fixture
 bootstrap/restart, rejected foreign schema/cache namespace, scoped sessions,
-loopback HTTP with the real staging Handler boundary, synthetic trip
-completion and balanced journal, and no Redis calls post-hold. The HTTP
-test uses a test listener harness, not the existing staging main. Browser
-execution, shared entrypoint and Docker integration, unchanged SQLite
-regression, deployed image validation and separately reviewed Railway release
-remain distinct gates. No production providers or real personal data are
+loopback HTTP with the actual staging server and Handler, synthetic trip
+completion and balanced journal, and no Redis calls post-hold. A separate
+subprocess test starts actual staging.py, checks fail-closed startup,
+workbench and health routes, persistent ride history and same-key replay
+across process restart. Browser execution and Docker/deployed image
+validation remain distinct gates. Docker packaging still needs reviewed
+build-context allowlisting of the pinned PostgreSQL/Redis requirements;
+do not loosen the context allowlist or treat local profile success as
+approval for Railway HTTPS or remote service access. No production providers or real personal data are
 enabled. No Railway operation is authorized by this document.

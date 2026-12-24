@@ -194,8 +194,13 @@ class StagingServer(ThreadingHTTPServer):
     allow_reuse_address = True
     request_queue_size = 32
 
-    def __init__(self, config, market, dist):
+    def __init__(self, config, market, dist, *, pg_runtime=None):
+        # Select the protected store once before binding: a PG profile cannot
+        # expose SQLite routes or enable the separately reviewed HTTPS proxy.
+        if pg_runtime is not None and (market is not None or config.mode not in ("local", "container-local")):
+            raise ValueError("Invalid protected PostgreSQL profile")
         self.config, self.market, self.dist = config, market, Path(dist).resolve()
+        self.pg_runtime = pg_runtime
         self.secret = secrets.token_bytes(32)
         self.slots = BoundedSemaphore(12)
         self.api_budget = Budget(600, 60)
@@ -384,6 +389,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.respond(200, {"type":"FeatureCollection","features":features})
 
     def run_request(self):
+        if self.server.pg_runtime is not None:
+            from backend.postgres_protected_preview import serve_preview_request
+            return serve_preview_request(self, self.server.pg_runtime)
         p = self.validate()
         path = p.path
         get = self.command == "GET"
@@ -452,22 +460,46 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = handle_request
 
+def data_profile(env):
+    # Backward-compatible SQLite default. A mistyped or omitted PG profile
+    # must not accidentally provision or open the ordinary SQLite store.
+    profile = env.get("STAGING_DATA_PROFILE", "sqlite")
+    if profile not in ("sqlite", "postgres-core-test"):
+        raise ValueError("Invalid protected data profile")
+    if profile == "sqlite" and any(key.startswith("STAGING_PG_") for key in env):
+        raise ValueError("Mixed protected data profiles")
+    return profile
+
+
 def main():
     os.umask(0o077)
     config = Config.load(os.environ)
-    passwords = credentials(os.environ)
-    configure_synthetic()
+    profile = data_profile(os.environ)
     dist = ROOT / "mobile" / "dist"
-    if not (dist / "index.html").is_file():
-        raise ValueError("Build locked Expo web assets before starting")
-    market = provision(os.environ.get("STAGING_DATA_DIR", "/data"), passwords)
-    with StagingServer(config, market, dist) as server:
-        def stop(signum, frame):
-            Thread(target=server.shutdown, daemon=True).start()
-        signal.signal(signal.SIGTERM, stop)
-        signal.signal(signal.SIGINT, stop)
-        print("Protected synthetic staging ready", flush=True)
-        server.serve_forever()
+    runtime = None
+    try:
+        if profile == "postgres-core-test":
+            from backend.postgres_protected_preview import open_preview_runtime
+            # Validate profile, isolated services and fixtures before listening.
+            # Do not provision SQLite or require the unrelated Expo bundle.
+            runtime = open_preview_runtime(os.environ)
+            market = None
+        else:
+            passwords = credentials(os.environ)
+            configure_synthetic()
+            if not (dist / "index.html").is_file():
+                raise ValueError("Build locked Expo web assets before starting")
+            market = provision(os.environ.get("STAGING_DATA_DIR", "/data"), passwords)
+        with StagingServer(config, market, dist, pg_runtime=runtime) as server:
+            def stop(signum, frame):
+                Thread(target=server.shutdown, daemon=True).start()
+            signal.signal(signal.SIGTERM, stop)
+            signal.signal(signal.SIGINT, stop)
+            print("Protected synthetic staging ready", flush=True)
+            server.serve_forever()
+    finally:
+        if runtime is not None:
+            runtime.close()
 
 if __name__ == "__main__":
     try:

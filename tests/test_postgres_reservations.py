@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 from uuid import uuid4
+from types import SimpleNamespace
 
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_trip_completion import (PostgresTripCompletion, TestCaptureEvidence,
@@ -21,7 +22,7 @@ from backend.postgres_trip_start import (PostgresTripStart, TestAuthorizationEvi
 from backend.postgres_pilot_accounts import PostgresPilotAccounts, _SessionReservations
 from backend import pilot_accounts
 from backend.postgres_reservations import (PostgresReservations, ReservationError,
-                                           fingerprint, schema_name, instant, MIGRATIONS)
+                                           business_rejection, fingerprint, schema_name, instant, MIGRATIONS)
 
 DSN = os.environ.get("RIDEGURU_TEST_PG_DSN")
 REQUIRED = os.environ.get("RIDEGURU_REQUIRE_PG_TESTS") == "1"
@@ -52,6 +53,14 @@ class PostgresBoundaryTests(unittest.TestCase):
         self.assertNotEqual(fingerprint([1,2]),fingerprint([2,1]))
         with self.assertRaises(ReservationError):
             instant(datetime(2030,1,1))
+
+    def test_business_error_contract_is_bounded(self):
+        def fault(state,reason):
+            return SimpleNamespace(sqlstate=state,diag=SimpleNamespace(message_primary=reason))
+        self.assertEqual(business_rejection(fault("RGB01","PREFERRED_DRIVER")),"PREFERRED_DRIVER")
+        self.assertEqual(business_rejection(fault("RGB01","BUFFER")),"BUFFER")
+        self.assertIsNone(business_rejection(fault("RGB01","unrecognized internal diagnostic")))
+        self.assertIsNone(business_rejection(fault("P0001","PREFERRED_DRIVER")))
 
 
 @unittest.skipUnless(DSN or REQUIRED, "Isolated PostgreSQL DSN not configured")
@@ -293,6 +302,34 @@ class PostgresReservationTests(unittest.TestCase):
         self.assertEqual(self.db.history(self.other),[])
         self.assert_error("NOT_FOUND",lambda:self.db.cancel(self.other,uid(),first["ride_id"],1))
         self.assertEqual(self.counts(),(1,0,1,1,1))
+
+    def test_internal_ride_creation_contract_and_atomic_rollback(self):
+        # Caller owns authentication/receipt; helper runs in its transaction.
+        # A failed proposal must not leave a ride, event, or outbox record.
+        now=datetime.now(timezone.utc)
+        with self.assertRaisesRegex(RuntimeError,"abort synthetic confirmation"):
+            with self.db.transaction() as c:
+                made=self.db._create_ride(c,self.rider,self.start,self.end,2)
+                self.assertEqual(made["status"],"REQUESTED")
+                raise RuntimeError("abort synthetic confirmation")
+        self.assertEqual(self.counts(),(0,0,0,0,0))
+        for rider,start,end,seats,code in (
+            (self.rider,now-timedelta(minutes=1),self.end,2,"INVALID_WINDOW"),
+            (uid(),self.start,self.end,2,"NOT_FOUND"),
+            (self.rider,self.start,self.end,7,"INVALID_NUMBER"),
+        ):
+            with self.assertRaises(ReservationError) as exc:
+                with self.db.transaction() as c:
+                    self.db._create_ride(c,rider,start,end,seats)
+            self.assertEqual(exc.exception.code,code)
+            self.assertEqual(self.counts(),(0,0,0,0,0))
+        with self.db.transaction() as c:
+            made=self.db._create_ride(c,self.rider,self.start,self.end,2)
+            self.assertEqual(made["version"],1)
+            row=c.execute("SELECT kind,ride_version,actor_id FROM audit_event WHERE ride_id=%s",
+                          (made["ride_id"],)).fetchone()
+            self.assertEqual((row[0],row[1],str(row[2])),("REQUESTED",1,self.rider))
+        self.assertEqual(self.counts(),(1,0,1,1,0))
 
     def test_concurrent_identical_request(self):
         key=uid()

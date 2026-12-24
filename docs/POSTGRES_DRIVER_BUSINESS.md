@@ -40,3 +40,12 @@ Codex's commands don't translate this code yet. Like the compliance hold (#191),
 Owners see riders as a rider reference (UUID) in their customer list, and as a booking reference (`RB-…`) in upcoming rides. A rider's proposal view doesn't include their own id.
 
 Synthetic test schemas (`rg_test_*`) only. Not wired into a server until #202.
+
+## Dispatch eligibility (#207, migration 011)
+
+`011_business_dispatch_eligibility.sql` adds the ride-scoped rule that #208's discovery uses. It is additive; migrations 001–010 are unchanged.
+- `ride_driver_dispatch_reason(ride, driver)` returns NULL when the driver may be invited. Otherwise it returns the reason: `PREFERRED_DRIVER` (ONLY, or an open FIRST window, for someone else), `OWN_CUSTOMERS_ONLY`, `COMPLIANCE_HOLD` (driver-wide, through #199's `driver_dispatch_blocked`), or the owner's `OUTSIDE_WORKING_HOURS`, `BUFFER` or `DAILY_LIMIT` for that ride's window.
+- `ride_driver_dispatch_blocked(ride, driver)` is the boolean that #208 applies before it limits nearby and scheduled candidates, and checks again under the ride and driver locks before each invitation.
+- The durable guards read the same rule. Invitation and offer (008's trigger, now on the shared rule) and a new hold-time recheck on `reservation` raise `RG001` with the reason. That recheck stops an offer made before the owner switched to OWN_ONLY from being held, and Codex's reserve reports `DISPATCH_STALE`. Hours, buffer and daily limit stay at hold time as `RGB01`, which the command reports as the reason itself (for example `BUFFER`).
+- Lock order: ride, then driver, then `driver_business`. The rule reads `driver_business` FOR SHARE, so a settings change serializes with it.
+- A confirmed proposal creates its ride through Codex's canonical `PostgresReservations._create_ride`.

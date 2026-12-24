@@ -109,3 +109,16 @@ class PreviewStartupContractTests(unittest.TestCase):
     def test_connector_profile_still_not_https_approved(self):
         env = {**preview_env(),"STAGING_MODE":"container-local","STAGING_LOCAL_PORT_ONLY":"yes"}
         self.assertEqual(PreviewSettings.load(env).schema,"rg_test_preview_example")
+
+
+class StagingProfileSelectorTests(unittest.TestCase):
+    def test_default_and_explicit_selection_fail_closed(self):
+        from staging import data_profile
+        self.assertEqual(data_profile({}),"sqlite")
+        self.assertEqual(data_profile({"STAGING_DATA_PROFILE":"sqlite"}),"sqlite")
+        self.assertEqual(data_profile(preview_env()),"postgres-core-test")
+        for env in ({"STAGING_DATA_PROFILE":"postgres"},
+                    {"STAGING_PG_SCHEMA":"rg_test_preview_example"},
+                    {"STAGING_DATA_PROFILE":"sqlite","STAGING_PG_REDIS_PORT":"6379"}):
+            with self.assertRaises(ValueError):
+                data_profile(env)

@@ -161,6 +161,38 @@ class DriverBusinessTests(base.PostgresReservationTests):
         self.guarded("OWN_CUSTOMERS_ONLY", lambda: self.invite(market, self.driver))
         self.invite(market, self.driver2)
 
+    def test_dispatch_predicate_reasons_and_stale_offer_at_hold(self):
+        """#207 migration 011: one ride-scoped rule for discovery and for the durable guards."""
+        def reason(ride, driver):
+            with self.db.transaction() as c:
+                return c.execute("SELECT ride_driver_dispatch_reason(%s,%s), ride_driver_dispatch_blocked(%s,%s)",
+                                 (ride, driver, ride, driver)).fetchone()
+        market = self.db.request(self.other, uid(), self.start, self.end, 2)["ride_id"]
+        self.assertEqual(reason(market, self.driver), (None, False))       # no business: marketplace as before
+        # An offer made while the owner still filled gaps...
+        self.open_business()
+        self.invite(market, self.driver)
+        offer = self.db.offer(self.driver, uid(), market, 1, 5000)["offer_id"]
+        # ...can't be held once they take only their own customers.
+        self.biz.configure(self.t_driver, uid(), 1, {**OPEN_ALL_DAY, "marketplace": "OWN_ONLY"})
+        self.assertEqual(reason(market, self.driver), ("OWN_CUSTOMERS_ONLY", True))
+        self.code("DISPATCH_STALE", lambda: self.db.reserve(self.other, uid(), market, 1, offer))
+        self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
+        # Their own customer's ONLY ride is theirs alone; another driver is refused.
+        self.customer()
+        ride = self.db.request(self.rider, uid(), self.start + timedelta(hours=1), self.end + timedelta(hours=1),
+                               2)["ride_id"]
+        self.biz.prefer(self.t_rider, uid(), ride, 1, self.driver, "ONLY")
+        self.assertEqual(reason(ride, self.driver), (None, False))
+        self.assertEqual(reason(ride, self.driver2), ("PREFERRED_DRIVER", True))
+        # Outside working hours the owner isn't offered the ride at all.
+        with self.db.transaction() as c:
+            weekday = c.execute("SELECT extract(isodow FROM %s::timestamptz AT TIME ZONE 'America/Chicago')::int - 1",
+                                (self.start + timedelta(hours=1),)).fetchone()[0]
+        self.biz.configure(self.t_driver, uid(), 2, {**OPEN_ALL_DAY, "marketplace": "OWN_ONLY",
+                                                      "workdays": [d for d in range(7) if d != weekday]})
+        self.assertEqual(reason(ride, self.driver), ("OUTSIDE_WORKING_HOURS", True))
+
     def test_proposal_confirms_once_and_races_make_one_ride(self):
         self.open_business()
         self.customer()
@@ -213,7 +245,18 @@ class DriverBusinessTests(base.PostgresReservationTests):
                                  self.start + timedelta(minutes=70), 2)["ride_id"]
         self.invite(market, self.driver)
         offer = self.db.offer(self.driver, uid(), market, 1, 5000)["offer_id"]
-        self.guarded("BUFFER", lambda: self.db.reserve(self.other, uid(), market, 1, offer))
+        # The command reports the canonical domain code (#207/#208)...
+        self.code("BUFFER", lambda: self.db.reserve(self.other, uid(), market, 1, offer))
+        # ...and the guard itself still refuses the row in SQL, with RGB01 and the reason.
+        def raw_hold():
+            with self.db.transaction() as c:
+                c.execute("""INSERT INTO reservation(id,ride_id,offer_id,driver_id,ride_version,fare_cents,
+                               window_start,window_end,status)
+                             SELECT %s,o.ride_id,o.id,o.driver_id,o.ride_version,o.fare_cents,
+                                    r.window_start,r.window_end,'HELD_TEST'
+                             FROM offer o JOIN ride r ON r.id=o.ride_id WHERE o.id=%s""", (uid(), offer))
+        self.guarded("BUFFER", raw_hold)
+        self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
         # Daily limit.
         self.biz.configure(self.t_driver, uid(), 1, {**OPEN_ALL_DAY, "buffer_minutes": 0, "max_rides_per_day": 1})
         self.code("DAILY_LIMIT", lambda: self.propose(offset=timedelta(hours=3)))
