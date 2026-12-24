@@ -77,7 +77,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-postgres.txt
-      - run: python -m unittest discover -s tests -p "test_postgres_reservations.py" -v
+      - run: python -m unittest discover -s tests -p "test_postgres*.py" -v
         env:
           RIDEGURU_REQUIRE_PG_TESTS: '1'
           RIDEGURU_TEST_PG_DSN: 'postgresql://rideguru_test:synthetic-ci-only@127.0.0.1:5432/rideguru_test'
