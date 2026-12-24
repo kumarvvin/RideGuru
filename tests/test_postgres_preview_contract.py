@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Pure contract tests; no service/network claim."""
 from datetime import timezone
+import json
+from secrets import token_hex
 import unittest
 from uuid import uuid4
 
-from backend.postgres_protected_preview import parse_preview_command
+from backend.postgres_protected_preview import (FIXTURE_ROLES, PreviewSettings, PreviewStartupError,
+                                                parse_preview_command)
 from backend.postgres_reservations import ReservationError
 
 
@@ -56,3 +59,53 @@ class PreviewCommandContractTests(unittest.TestCase):
             self.err("INVALID_FIELDS","complete_ride",{**complete,field:value})
         for action in ("authorize_test","capture_test","record_payment"):
             self.err("UNKNOWN_ACTION",action,{})
+
+
+def preview_env(schema="rg_test_preview_example"):
+    return {
+        "STAGING_DATA_PROFILE":"postgres-core-test",
+        "STAGING_MODE":"local",
+        "STAGING_PG_DSN":"postgresql://rideguru_test:example@127.0.0.1/rideguru_test",
+        "STAGING_PG_SCHEMA":schema,
+        "STAGING_PG_REDIS_PORT":"6379",
+        "STAGING_PG_REDIS_PASSWORD":token_hex(24),
+        "STAGING_PG_PICKUP_KEY":token_hex(32),
+        "STAGING_PG_TEST_PASSWORDS":json.dumps({name:token_hex(24) for name in FIXTURE_ROLES}),
+    }
+
+
+class PreviewStartupContractTests(unittest.TestCase):
+    def test_exact_server_profile(self):
+        env = preview_env()
+        conf = PreviewSettings.load(env)
+        self.assertEqual(conf.schema,"rg_test_preview_example")
+        self.assertEqual(conf.redis_port,6379)
+        self.assertEqual(set(conf.passwords),set(FIXTURE_ROLES))
+        self.assertNotIn(conf.dsn,repr(conf))
+        self.assertNotIn(conf.redis_password,repr(conf))
+        self.assertNotIn(conf.pickup_key.hex(),repr(conf))
+
+    def test_reject_mode_credentials_and_scope_conflicts(self):
+        env = preview_env()
+        for overrides in (
+            {"STAGING_DATA_PROFILE":"sqlite"}, {"RIDEGURU_MODE":"PRODUCTION"},
+            {"RIDEGURU_MODE":"STAGING"}, {"STAGING_MODE":"https-proxy"},
+            {"STAGING_MODE":"container-local"}, {"STAGING_RELEASE_APPROVED":"reviewed-protected-preview"},
+            {"STAGING_PROXY_CIDR":"127.0.0.1/32"}, {"STAGING_DATA_DIR":"/data"},
+            {"STAGING_TEST_PASSWORDS":"{}"}, {"PGHOSTADDR":"127.0.0.1"},
+            {"STAGING_PG_SCHEMA":"rg_test_other"}, {"STAGING_PG_SCHEMA":"public"},
+            {"STAGING_PG_REDIS_PORT":"0"}, {"STAGING_PG_REDIS_PORT":"65536"},
+            {"STAGING_PG_PICKUP_KEY":"short"}, {"STAGING_PG_TEST_PASSWORDS":"{}"},
+            {"STAGING_PG_TEST_PASSWORDS":json.dumps(dict.fromkeys(FIXTURE_ROLES,"same"*8))},
+        ):
+            with self.subTest(keys=list(overrides)), self.assertRaises(PreviewStartupError):
+                PreviewSettings.load({**env,**overrides})
+        for key in env:
+            if key == "STAGING_MODE":
+                continue
+            with self.subTest(missing=key), self.assertRaises(PreviewStartupError):
+                PreviewSettings.load({k:v for k,v in env.items() if k != key})
+
+    def test_connector_profile_still_not_https_approved(self):
+        env = {**preview_env(),"STAGING_MODE":"container-local","STAGING_LOCAL_PORT_ONLY":"yes"}
+        self.assertEqual(PreviewSettings.load(env).schema,"rg_test_preview_example")

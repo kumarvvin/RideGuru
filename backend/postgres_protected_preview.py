@@ -1,11 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Internal command boundary for the protected, synthetic PostgreSQL core preview.
 
-Not an HTTP server, startup/profile selector, public login, or payment adapter.
+Not an HTTP server, public login, or payment adapter. The isolated startup
+factory has no listener, Railway ingress, or production mode.
 The transport must independently enforce protected-mode, Host/Origin, CSRF,
 request size and session transport before invoking this module. No SQLite path.
 """
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from hashlib import sha256
+from hmac import compare_digest
+from pathlib import Path
+import json
+import os
 from types import MappingProxyType
 from uuid import NAMESPACE_URL, uuid5
 import re
@@ -13,11 +20,13 @@ import re
 from .h3_candidates import Observation
 from .local_routing import POINTS
 from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresence
+from . import pilot_accounts
+from .app import Problem
 from .postgres_pilot_accounts import _digest, _principal
 from .postgres_reservations import PostgresReservations, ReservationError, bounded, identifier, instant
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
 from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
-from .redis_geo_presence import MAX_VERSION
+from .redis_geo_presence import MAX_VERSION, RedisGeoPresence
 
 
 def _id(value):
@@ -92,6 +101,7 @@ _FIELDS = MappingProxyType({
     "history": (("limit", _number(1, 100)),),
     "passenger_ride": (("ride_id", _id),),
     "driver_invitations": (),
+    "driver_ride": (("ride_id", _id),),
     "driver_vehicles": (),
 })
 
@@ -141,6 +151,7 @@ class PostgresProtectedPreview:
             "history": self._rides.history, "set_pickup": self._dispatch.set_pickup,
             "revoke": self._dispatch.revoke, "passenger_ride": self._passenger_ride,
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
+            "driver_ride": self._driver_ride,
             "publish_catalog": self._publish_catalog,
         })
 
@@ -279,6 +290,30 @@ class PostgresProtectedPreview:
                       for r,v,start,end,seats,exp,pickup in cur.fetchall()]
         return {"invitations": result, "synthetic": True}
 
+    def _driver_ride(self, token, ride):
+        # Only the current actively invited or held driver can inspect this
+        # ride; a released/reassigned driver cannot follow its new state.
+        with self._db.transaction() as cur:
+            _, role, actor = _principal(cur,_digest(token))
+            if role != "driver":
+                raise ReservationError("FORBIDDEN")
+            cur.execute("""SELECT r.status,r.version,r.window_start,r.window_end,r.seats,
+                        c.pickup_catalog
+                        FROM ride r JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                        WHERE r.id=%s AND (
+                          (r.status='REQUESTED' AND EXISTS (SELECT 1 FROM invitation i
+                            WHERE i.ride_id=r.id AND i.ride_version=r.version AND i.driver_id=%s
+                              AND i.expires_at>clock_timestamp()))
+                          OR EXISTS (SELECT 1 FROM reservation h WHERE h.ride_id=r.id
+                            AND h.driver_id=%s AND (h.status='HELD_TEST' OR
+                              (h.status='COMPLETED_TEST' AND r.status='COMPLETED_TEST'))))
+                        FOR SHARE OF r""",(ride,actor,actor))
+            row = cur.fetchone()
+            if row is None:
+                raise ReservationError("NOT_FOUND")
+        return {"ride_id":ride,"status":row[0],"version":row[1],"start":row[2],
+                "end":row[3],"seats":row[4],"pickup":row[5],"synthetic":True}
+
     def _driver_vehicles(self, token):
         with self._db.transaction() as cur:
             _, role, actor = _principal(cur, _digest(token))
@@ -290,3 +325,340 @@ class PostgresProtectedPreview:
                            ORDER BY id LIMIT 32""", (actor,))
             result = [{"vehicle_id": str(v), "seats": s} for v,s in cur.fetchall()]
         return {"vehicles": result, "synthetic": True}
+
+
+# The startup factory is a distinct, server-only protected core-test profile.
+# It cannot select the #177 STAGING/PRODUCTION parity runtime or the SQLite
+# preview. Shared staging.py must explicitly opt into this factory later.
+PREVIEW_PROFILE = "postgres-core-test"
+FIXTURE_ROLES = MappingProxyType({
+    "rider_one": "passenger", "rider_two": "passenger",
+    "driver_one": "driver", "driver_two": "driver",
+})
+_SCHEMA = re.compile(r"rg_test_preview_[a-z0-9_]{1,30}")
+
+
+class PreviewStartupError(ValueError):
+    """Bounded, non-secret startup failure; no original connection details."""
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError()
+        result[key] = value
+    return result
+
+
+@dataclass(frozen=True, repr=False)
+class PreviewSettings:
+    schema: str
+    dsn: str
+    redis_port: int
+    redis_password: str
+    pickup_key: bytes
+    passwords: object
+
+    @classmethod
+    def load(cls, env):
+        try:
+            if env.get("STAGING_DATA_PROFILE") != PREVIEW_PROFILE:
+                raise ValueError()
+            mode = env.get("STAGING_MODE", "local")
+            if mode not in ("local", "container-local"):
+                raise ValueError()
+            if mode == "container-local" and env.get("STAGING_LOCAL_PORT_ONLY") != "yes":
+                raise ValueError()
+            # No release flags, parity mode, ordinary staging credentials or
+            # ambient libpq settings can be mixed into this profile.
+            if any(k in env for k in ("RIDEGURU_MODE", "STAGING_RELEASE_APPROVED",
+                                      "STAGING_PROXY_CIDR", "STAGING_TEST_PASSWORDS",
+                                      "STAGING_DATA_DIR")) or any(k.startswith("PG") for k in env):
+                raise ValueError()
+            schema = env["STAGING_PG_SCHEMA"]
+            dsn = env["STAGING_PG_DSN"]
+            redis_port = env["STAGING_PG_REDIS_PORT"]
+            redis_password = env["STAGING_PG_REDIS_PASSWORD"]
+            key = env["STAGING_PG_PICKUP_KEY"]
+            raw_passwords = env["STAGING_PG_TEST_PASSWORDS"]
+            if (not _SCHEMA.fullmatch(schema) or not isinstance(dsn, str) or not 1 <= len(dsn) <= 2048
+                    or not re.fullmatch(r"[0-9]{1,5}", redis_port) or not 1 <= int(redis_port) <= 65535
+                    or not isinstance(redis_password, str) or not 24 <= len(redis_password) <= 128
+                    or not re.fullmatch(r"[a-fA-F0-9]{64}", key)
+                    or not isinstance(raw_passwords, str) or len(raw_passwords) > 4096):
+                raise ValueError()
+            passwords = json.loads(raw_passwords, object_pairs_hook=_unique_object)
+            if type(passwords) is not dict or set(passwords) != set(FIXTURE_ROLES):
+                raise ValueError()
+            for password in passwords.values():
+                if type(password) is not str or not 24 <= len(password) <= 128:
+                    raise ValueError()
+                pilot_accounts.password(password)
+            if len(set(passwords.values())) != len(FIXTURE_ROLES):
+                raise ValueError()
+            return cls(schema, dsn, int(redis_port), redis_password, bytes.fromhex(key),
+                       MappingProxyType(passwords))
+        except (KeyError, TypeError, ValueError, Problem, RecursionError):
+            raise PreviewStartupError("PREVIEW_CONFIG_REJECTED") from None
+
+
+def _pg_parameters(dsn):
+    # Parse via libpq, then rebuild from a positive allowlist. Never forward
+    # hostaddr, service, options, multiple hosts, or ambient credential files.
+    from psycopg.conninfo import conninfo_to_dict
+    params = conninfo_to_dict(dsn)
+    if (set(params) - {"host", "port", "dbname", "user", "password", "sslmode"}
+            or params.get("host") not in ("localhost", "127.0.0.1")
+            or params.get("dbname") != "rideguru_test" or params.get("user") != "rideguru_test"
+            or not params.get("password") or params.get("sslmode", "disable") != "disable"
+            or not re.fullmatch(r"[0-9]{1,5}", params.get("port", "5432"))
+            or not 1 <= int(params.get("port", "5432")) <= 65535):
+        raise PreviewStartupError("PREVIEW_DATABASE_REJECTED")
+    return dict(host="127.0.0.1", port=int(params.get("port", "5432")), dbname="rideguru_test",
+                user="rideguru_test", password=params["password"], sslmode="disable", connect_timeout=5)
+
+
+def _fixture_id(schema, name):
+    return str(uuid5(NAMESPACE_URL, f"rideguru:protected-preview:{schema}:fixture:{name}"))
+
+
+def _schema_marker(settings):
+    # Bind the durable schema to the exact stable pickup key, without storing
+    # the key itself. It must be generated randomly and kept server-side.
+    return "rideguru-protected-pg-core-v1:" + sha256(settings.pickup_key).hexdigest()
+
+
+def _schema_info(cur, schema):
+    cur.execute("""SELECT pg_catalog.obj_description(oid,'pg_namespace'),
+                          pg_catalog.pg_get_userbyid(nspowner)=current_user
+                   FROM pg_catalog.pg_namespace WHERE nspname=%s""", (schema,))
+    return cur.fetchone()
+
+
+def _verify_fixtures(db, settings):
+    expected = {name: _fixture_id(db.schema, name) for name in FIXTURE_ROLES}
+    with db.transaction() as cur:
+        cur.execute("SELECT username,role,rider_id,driver_id,salt,password_hash,disabled FROM pilot_principal")
+        rows = cur.fetchall()
+        if len(rows) != len(expected) or {r[0] for r in rows} != set(expected):
+            raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+        for name, role, rider, driver, salt, password_hash, disabled in rows:
+            if (role != FIXTURE_ROLES[name] or disabled
+                    or str(rider if role == "passenger" else driver) != expected[name]
+                    or not pilot_accounts.matches(settings.passwords[name], {"salt":salt,"password_hash":password_hash})):
+                raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+        for table, role in (("rider","passenger"),("driver","driver")):
+            cur.execute(f"SELECT id FROM {table}")
+            if {str(row[0]) for row in cur.fetchall()} != {expected[n] for n in expected if FIXTURE_ROLES[n]==role}:
+                raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+        cur.execute("SELECT id,driver_id FROM synthetic_vehicle")
+        if {(str(v),str(d)) for v,d in cur.fetchall()} != {
+                (_fixture_id(db.schema,n+":vehicle"),expected[n]) for n in expected if FIXTURE_ROLES[n]=="driver"}:
+            raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+
+
+def _bootstrap_schema(db, settings, preview, *, cache_empty):
+    # Hold a bounded session advisory lock while the existing migration and
+    # fixture provisioning commands run on their own fresh transactions.
+    # Never adopt a partially initialized schema or delete one on failure.
+    guard = db.connect()
+    try:
+        guard.autocommit = True
+        with guard.cursor() as cur:
+            cur.execute("SELECT current_database(), current_user")
+            if cur.fetchone() != ("rideguru_test","rideguru_test"):
+                raise PreviewStartupError("PREVIEW_DATABASE_REJECTED")
+            cur.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 202))", (db.schema,))
+            if not cur.fetchone()[0]:
+                raise PreviewStartupError("PREVIEW_BOOTSTRAP_BUSY")
+            cur.execute("""SELECT 1 FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n
+                        ON n.oid=e.extnamespace WHERE e.extname='btree_gist' AND n.nspname='public'""")
+            if cur.fetchone() is None:
+                raise PreviewStartupError("PREVIEW_EXTENSION_REQUIRED")
+            existing = _schema_info(cur, db.schema)
+            if existing is not None and existing != (_schema_marker(settings),True):
+                raise PreviewStartupError("PREVIEW_SCHEMA_UNRECOGNIZED")
+            if existing is None and not cache_empty:
+                raise PreviewStartupError("PREVIEW_CACHE_NAMESPACE_OCCUPIED")
+            if existing is not None:
+                _verify_fixtures(db, settings)
+            db.migrate()  # checks exact ordered checksums; extension preinstalled
+            if existing is None:
+                with db.transaction() as seed:
+                    for name, role in FIXTURE_ROLES.items():
+                        actor = _fixture_id(db.schema,name)
+                        if role == "passenger":
+                            seed.execute("INSERT INTO rider(id) VALUES (%s)", (actor,))
+                        else:
+                            seed.execute("""INSERT INTO driver(id,eligible,verified_until,available_from,available_until,seat_capacity)
+                                         VALUES (%s,true,clock_timestamp()+interval '30 days',
+                                         clock_timestamp()-interval '1 hour',clock_timestamp()+interval '30 days',4)""", (actor,))
+                            seed.execute("""INSERT INTO synthetic_vehicle(id,driver_id,seat_capacity,ready,verified_until)
+                                         VALUES (%s,%s,4,true,clock_timestamp()+interval '30 days')""",
+                                         (_fixture_id(db.schema,name+":vehicle"),actor))
+                for name, role in FIXTURE_ROLES.items():
+                    preview._rides.provision_test_account(name,settings.passwords[name],role,_fixture_id(db.schema,name))
+                _verify_fixtures(db, settings)
+                # Completion marker is written last. Values are constrained
+                # by the schema regex and a fixed prefix + hexadecimal digest.
+                cur.execute(f"""COMMENT ON SCHEMA "{db.schema}" IS '{_schema_marker(settings)}'""")
+    finally:
+        guard.close()
+
+
+class PreviewRuntime:
+    """Ready local composition and redacted DB-only readiness; no listener."""
+    def __init__(self, preview, client, schema_marker):
+        self.preview = preview
+        self._client = client
+        self._marker = schema_marker
+
+    def ready(self):
+        try:
+            db = self.preview._db
+            with db.transaction() as cur:
+                if _schema_info(cur, db.schema) != (self._marker,True):
+                    return False
+                cur.execute("SELECT count(*) FROM pilot_principal")
+                return cur.fetchone()[0] == len(FIXTURE_ROLES)
+        except Exception:
+            return False  # no database details or false healthy fallback
+
+    def close(self):
+        self._client.close()
+
+
+def open_preview_runtime(env):
+    """Validate before connecting; no implicit SQLite or remote profile.
+
+    A failure after fresh schema creation leaves an unmarked isolated schema
+    for the operator to inspect. Restart accepts only a complete marked
+    schema with the same secrets and exact fixture identity set.
+    """
+    settings = PreviewSettings.load(env)
+    client = None
+    try:
+        # psycopg uses process env as well as the passed configuration.
+        if any(k.startswith("PG") for k in os.environ):
+            raise PreviewStartupError("PREVIEW_CONFIG_REJECTED")
+        import psycopg
+        import redis
+        params = _pg_parameters(settings.dsn)
+        def connect():
+            return psycopg.connect(**params)
+        client = redis.Redis(host="127.0.0.1",port=settings.redis_port,db=0,
+                             password=settings.redis_password,socket_timeout=2,socket_connect_timeout=2,
+                             max_connections=16)
+        presence = RedisGeoPresence(client,scope=settings.schema)
+        if not client.ping():
+            raise PreviewStartupError("PREVIEW_CACHE_UNAVAILABLE")
+        cache_empty = not client.exists(*presence.keys)
+        preview = PostgresProtectedPreview(connect,settings.schema,presence,pickup_key=settings.pickup_key)
+        _bootstrap_schema(preview._db,settings,preview,cache_empty=cache_empty)
+        runtime = PreviewRuntime(preview,client,_schema_marker(settings))
+        if not runtime.ready():
+            raise PreviewStartupError("PREVIEW_DATABASE_UNAVAILABLE")
+        return runtime
+    except Exception as exc:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+        if isinstance(exc, PreviewStartupError):
+            raise
+        raise PreviewStartupError("PREVIEW_STARTUP_REJECTED") from None
+
+
+def _http_body(handler):
+    length = handler.headers.get("Content-Length","0")
+    if not re.fullmatch(r"[0-9]{1,6}",length):
+        raise Problem(400,"Invalid body length")
+    size = int(length)
+    if size > 16384:
+        raise Problem(413,"Request too large")
+    if handler.command == "GET":
+        if size:
+            raise Problem(400,"Unexpected body")
+        return {}
+    if not size or handler.headers.get_content_type() != "application/json":
+        raise Problem(415,"JSON object required")
+    raw = handler.rfile.read(size)
+    if len(raw) != size:
+        raise Problem(400,"Incomplete body")
+    def invalid_constant(_):
+        raise ValueError()
+    body = json.loads(raw,object_pairs_hook=_unique_object,parse_constant=invalid_constant)
+    if type(body) is not dict:
+        raise Problem(400,"JSON object required")
+    return body
+
+
+def serve_preview_request(handler, runtime):
+    """Protected PG-only request adapter, for the existing staging Handler.
+
+    This is not a listener or a fallback route. The future staging composition
+    must select it once at startup, before SQLite dispatch. Reuses the existing
+    local Host/Origin/header validation, budgets, HttpOnly cookie, CSRF marker
+    and response headers. No authorization-bearing token in a response body.
+    """
+    try:
+        if handler.server.config.mode not in ("local","container-local"):
+            raise Problem(403,"PostgreSQL core preview is local only")
+        parts = handler.validate()
+        if parts.query:
+            raise Problem(400,"Unexpected query")
+        body = _http_body(handler)
+        path = parts.path
+        if handler.command == "GET":
+            if path == "/health":
+                ready = runtime.ready()
+                return handler.respond(200 if ready else 503,{"status":"ok" if ready else "unavailable","synthetic":True})
+            if path in ("/","/app","/pg-preview"):
+                page = Path(__file__).resolve().parents[1]/"web"/"postgres-preview.html"
+                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+            raise Problem(403,"Not enabled in PostgreSQL core preview")
+        if handler.command != "POST" or not path.startswith("/pg-preview/"):
+            raise Problem(403,"Not enabled in PostgreSQL core preview")
+        action = path.removeprefix("/pg-preview/")
+        if action not in _FIELDS:
+            raise Problem(404,"Unknown action")
+        if not handler.server.api_budget.take():
+            raise Problem(429,"Preview rate limited")
+        preview = runtime.preview
+        if action == "login":
+            if not handler.server.login_budget.take():
+                raise Problem(429,"Login rate limited")
+            result = preview.execute("login",body)
+            token = result["token"]
+            old = handler.token()
+            if old and old != token:
+                try:
+                    preview.execute("logout",{},token=old)
+                except ReservationError as exc:
+                    if exc.code != "UNAUTHENTICATED":
+                        raise
+            return handler.respond(200,{"role":result["role"],"csrf":handler.marker(token),"synthetic":True},
+                                   cookie=handler.cookie(token))
+        token = handler.token()
+        marker = handler.headers.get("Authorization","")
+        if not token or not compare_digest(marker.encode(),("Bearer "+handler.marker(token)).encode()):
+            raise Problem(401,"Sign in required")
+        result = preview.execute(action,body,token=token)
+        return handler.respond(200,result,cookie=handler.cookie() if action == "logout" else None)
+    except Problem as exc:
+        return handler.respond(exc.status,{"error":exc.message})
+    except ReservationError as exc:
+        code = exc.code if re.fullmatch(r"[A-Z_]{1,48}",exc.code) else "REQUEST_REJECTED"
+        status = {"UNAUTHENTICATED":401,"FORBIDDEN":403,"NOT_FOUND":404,
+                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503}.get(code,400 if code.startswith("INVALID_") else 409)
+        return handler.respond(status,{"error":code})
+    except (ValueError, TypeError, OverflowError, RecursionError, KeyError):
+        return handler.respond(400,{"error":"Invalid request"})
+    except (OSError, TimeoutError):
+        handler.close_connection = True
+    except Exception:
+        # Includes DB connection/transaction failures. Never log SQL, DSNs,
+        # a PIN, raw JSON or a credential; never try the SQLite store.
+        return handler.respond(503,{"error":"Synthetic storage unavailable"})

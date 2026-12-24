@@ -2,13 +2,19 @@
 """Internal composition slice only; actual transport/browser tests will follow."""
 from datetime import datetime, timedelta, timezone
 import json
+from http.client import HTTPConnection
+from threading import Thread
 import secrets
 import unittest
 import time
 from unittest.mock import patch
 
 import test_pg_redis_dispatch as dispatch
-from backend.postgres_protected_preview import PostgresProtectedPreview
+from backend.postgres_protected_preview import (PostgresProtectedPreview, PreviewStartupError,
+                                                open_preview_runtime, _pg_parameters, serve_preview_request)
+from staging import Config, Handler, StagingServer
+from backend.redis_geo_presence import RedisGeoPresence
+from test_postgres_preview_contract import preview_env
 from backend.postgres_reservations import ReservationError
 
 uid = dispatch.uid
@@ -37,6 +43,8 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         invites = run("driver_invitations",{},token=driver)["invitations"]
         self.assertEqual([x["ride_id"] for x in invites],[ride])
         self.assertEqual(run("driver_invitations",{},token=self.tokens[self.driver2])["invitations"],[])
+        self.err("NOT_FOUND",lambda:run("driver_ride",{"ride_id":ride},token=self.tokens[self.driver2]))
+        self.assertEqual(run("driver_ride",{"ride_id":ride},token=driver)["status"],"REQUESTED")
         o = run("offer",{**ctx,"key":uid(),"fare_cents":7500},token=driver)
         view = run("passenger_ride",{"ride_id":ride},token=rider)
         self.assertEqual([x["offer_id"] for x in view["offers"]],[o["offer_id"]])
@@ -44,6 +52,7 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         held = run("reserve",{**ctx,"key":uid(),"offer_id":o["offer_id"]},token=rider)
         self.assertEqual(held["status"],"RESERVED_TEST")
         self.assertEqual(run("driver_invitations",{},token=driver)["invitations"],[])
+        self.assertEqual(run("driver_ride",{"ride_id":ride},token=driver)["status"],"RESERVED_TEST")
         calls = self.cache.calls
         self.cache.fail = True
         self.assertEqual(run("discover",{"ride_id":ride,"version":2,"limit":1},token=rider)["source"],
@@ -118,6 +127,176 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0], 1)
             self.assertEqual(c.execute("SELECT side,cents FROM capture_journal_entry ORDER BY side").fetchall(),
                              [("CREDIT",7500),("DEBIT",7500)])
+
+    def _startup_env(self):
+        schema = "rg_test_preview_" + uid().replace("-","")[:24]
+        env = preview_env(schema)
+        cfg = self.client.connection_pool.connection_kwargs
+        env.update(STAGING_PG_DSN=dispatch.DSN,STAGING_PG_REDIS_PORT=str(cfg["port"]),
+                   STAGING_PG_REDIS_PASSWORD=cfg["password"])
+        def drop():
+            with self.db.transaction(setup=True) as c:
+                c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            self.client.delete(*RedisGeoPresence(self.client,scope=schema).keys)
+        self.addCleanup(drop)
+        return env
+
+    def test_real_startup_restart_and_isolated_fixtures(self):
+        env = self._startup_env()
+        # Tests run ONLY on the existing disposable real integration DB.
+        runtime = open_preview_runtime(env)
+        self.addCleanup(runtime.close)
+        self.assertTrue(runtime.ready())
+        passwords = json.loads(env["STAGING_PG_TEST_PASSWORDS"])
+        first = runtime.preview.execute("login",{"username":"rider_one","password":passwords["rider_one"]})
+        first_token = first["token"]
+        request = {"key":uid(),"start":self.start.isoformat(),"end":self.end.isoformat(),"seats":2}
+        made = runtime.preview.execute("request",request,token=first_token)
+        ride = made["ride_id"]
+        runtime.close()
+        restarted = open_preview_runtime(env)
+        self.addCleanup(restarted.close)
+        self.assertTrue(restarted.ready())
+        self.assertEqual(restarted.preview.execute("request",request,token=first_token),made)
+        self.err("UNAUTHENTICATED",lambda:restarted.preview.execute("history",{"limit":1},token=self.tokens[self.rider]))
+        second = restarted.preview.execute("login",{"username":"rider_two","password":passwords["rider_two"]})["token"]
+        self.err("NOT_FOUND",lambda:restarted.preview.execute("passenger_ride",{"ride_id":ride},token=second))
+        driver = restarted.preview.execute("login",{"username":"driver_one","password":passwords["driver_one"]})["token"]
+        self.assertEqual(len(restarted.preview.execute("driver_vehicles",{},token=driver)["vehicles"]),1)
+        with restarted.preview._db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM pilot_principal").fetchone()[0],4)
+            self.assertEqual(c.execute("SELECT count(*) FROM ride").fetchone()[0],1)
+        with patch.object(restarted.preview._db,"connect",side_effect=ConnectionError("test database unavailable")):
+            self.assertFalse(restarted.ready())
+        self.assertTrue(restarted.ready())
+        for altered in ({"STAGING_PG_PICKUP_KEY":secrets.token_hex(32)},
+                        {"STAGING_PG_TEST_PASSWORDS":json.dumps({**passwords,"rider_one":secrets.token_hex(24)})}):
+            with self.assertRaises(PreviewStartupError):
+                open_preview_runtime({**env,**altered})
+        self.assertEqual(restarted.preview.execute("passenger_ride",{"ride_id":ride},token=first_token)["status"],"REQUESTED")
+
+    def test_startup_rejects_foreign_schema_namespace_and_dsn(self):
+        env = self._startup_env()
+        schema = env["STAGING_PG_SCHEMA"]
+        # No real/shared endpoints: only parse invalid connection strings.
+        for dsn in ("host=example.invalid dbname=rideguru_test user=rideguru_test password=redacted",
+                    "host=127.0.0.1 dbname=postgres user=rideguru_test password=redacted",
+                    "host=127.0.0.1 dbname=rideguru_test user=postgres password=redacted",
+                    "host=127.0.0.1 dbname=rideguru_test user=rideguru_test password=redacted hostaddr=127.0.0.2",
+                    "host=127.0.0.1 dbname=rideguru_test user=rideguru_test password=redacted options=-csearch_path=public"):
+            with self.assertRaises(PreviewStartupError):
+                _pg_parameters(dsn)
+        key = RedisGeoPresence(self.client,scope=schema).keys[0]
+        self.client.set(key,"foreign")
+        with self.assertRaisesRegex(PreviewStartupError,"PREVIEW_CACHE_NAMESPACE_OCCUPIED"):
+            open_preview_runtime(env)
+        self.assertEqual(self.client.get(key),b"foreign")
+        self.client.delete(key)
+        with self.db.transaction(setup=True) as c:
+            self.assertIsNone(c.execute("SELECT 1 FROM pg_namespace WHERE nspname=%s",(schema,)).fetchone())
+            c.execute(f'CREATE SCHEMA "{schema}"')
+            c.execute(f'CREATE TABLE "{schema}".unrelated(id int)')
+        with self.assertRaisesRegex(PreviewStartupError,"PREVIEW_SCHEMA_UNRECOGNIZED"):
+            open_preview_runtime(env)
+        with self.db.transaction(setup=True) as c:
+            self.assertIsNotNone(c.execute("SELECT to_regclass(%s)",(schema+".unrelated",)).fetchone()[0])
+            self.assertIsNone(c.execute("SELECT to_regclass(%s)",(schema+".schema_migration",)).fetchone()[0])
+
+    def test_actual_protected_http_journey_with_two_cookie_sessions(self):
+        env = self._startup_env()
+        runtime = open_preview_runtime(env)
+        self.addCleanup(runtime.close)
+        # Test harness uses the real existing staging HTTP handler, response,
+        # cookie, Host/Origin and budget code, plus the owned PG-only adapter.
+        # Shared production entrypoint is deliberately not modified yet.
+        class PreviewHandler(Handler):
+            def run_request(self):
+                serve_preview_request(self,runtime)
+        server = StagingServer(Config(0,"local","127.0.0.1"),None,".")
+        server.RequestHandlerClass = PreviewHandler
+        host = "127.0.0.1:" + str(server.server_port)
+        server.config = Config(server.server_port,"local",host)
+        thread = Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+        self.addCleanup(stop)
+        def http(path,body=None,session=None,overrides=None,raw=None):
+            headers={"Host":host}
+            if body is not None or raw is not None:
+                headers.update({"Origin":"http://"+host,"Content-Type":"application/json"})
+            if session:
+                headers.update({"Cookie":session[0],"Authorization":"Bearer "+session[1]})
+            headers.update(overrides or {})
+            conn=HTTPConnection("127.0.0.1",server.server_port,timeout=5)
+            try:
+                conn.request("POST" if body is not None or raw is not None else "GET",path,
+                             body=raw if raw is not None else json.dumps(body) if body is not None else None,
+                             headers=headers)
+                response=conn.getresponse()
+                data=response.read()
+                return response.status, response.getheader("Set-Cookie"), (
+                    json.loads(data) if response.getheader("Content-Type")=="application/json" else data)
+            finally:
+                conn.close()
+        def run(action,fields,session=None):
+            status,_,data=http("/pg-preview/"+action,fields,session)
+            self.assertEqual(status,200,data)
+            return data
+        self.assertEqual(http("/health")[0],200)
+        self.assertIn(b"Protected PostgreSQL core test",http("/")[2])
+        self.assertEqual(http("/admin")[0],403)
+        self.assertEqual(http("/health",overrides={"Host":"wrong.invalid"})[0],403)
+        pw=json.loads(env["STAGING_PG_TEST_PASSWORDS"])
+        def login(name):
+            status,cookie,data=http("/pg-preview/login",{"username":name,"password":pw[name]})
+            self.assertEqual(status,200,data)
+            self.assertNotIn("token",data)
+            self.assertIn("HttpOnly",cookie)
+            self.assertIn("SameSite=Strict",cookie)
+            return (cookie.split(";")[0],data["csrf"])
+        rider,driver=login("rider_one"),login("driver_one")
+        self.assertEqual(http("/pg-preview/history",{"limit":1},rider,{"Origin":"https://wrong.invalid"})[0],403)
+        self.assertEqual(http("/pg-preview/history",{"limit":1},rider,{"Authorization":""})[0],401)
+        self.assertEqual(http("/pg-preview/history",{"limit":1},driver)[0],403)
+        self.assertEqual(http("/pg-preview/history",session=rider,raw='{"limit":1,"limit":2}')[0],400)
+        start=datetime.now(timezone.utc)+timedelta(seconds=8)
+        made=run("request",{"key":uid(),"start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),"seats":2},rider)
+        ride=made["ride_id"]
+        ctx={"ride_id":ride,"version":1}
+        run("set_pickup",{**ctx,"pickup":"IAH","mode":"NEARBY"},rider)
+        lease=run("enable",{"consent_seconds":120,"online_seconds":60},driver)
+        self.assertEqual(run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},driver)["cache_status"],"UPDATED")
+        self.assertEqual(run("discover",{**ctx,"limit":1},rider)["created"],1)
+        self.assertEqual(run("driver_invitations",{},driver)["invitations"][0]["ride_id"],ride)
+        offer=run("offer",{**ctx,"key":uid(),"fare_cents":7500},driver)
+        self.assertEqual(run("passenger_ride",{"ride_id":ride},rider)["offers"][0]["offer_id"],offer["offer_id"])
+        held=run("reserve",{**ctx,"key":uid(),"offer_id":offer["offer_id"]},rider)
+        self.assertEqual(held["payment_status"],"AUTHORIZED_TEST")
+        with patch.object(runtime._client,"eval",side_effect=AssertionError("Redis after hold")) as cache:
+            self.assertEqual(run("driver_ride",{"ride_id":ride},driver)["status"],"RESERVED_TEST")
+            vehicle=run("driver_vehicles",{},driver)["vehicles"][0]["vehicle_id"]
+            run("assign",{"ride_id":ride,"version":2,"key":uid(),"vehicle_id":vehicle},driver)
+            run("arrive",{"ride_id":ride,"version":3,"key":uid()},driver)
+            pin=run("issue_pickup_pin",{"ride_id":ride,"version":4,"key":uid()},rider)["pin"]
+            time.sleep(max(0,(start-datetime.now(timezone.utc)).total_seconds())+.08)
+            run("start_ride",{"ride_id":ride,"version":4,"key":uid(),"pin":pin},driver)
+            result=run("complete_ride",{"ride_id":ride,"version":5,"key":uid()},driver)
+            self.assertEqual(result["payment_status"],"CAPTURED_TEST")
+            self.assertEqual(run("completion_status",{"ride_id":ride},rider),result)
+            cache.assert_not_called()
+        with runtime.preview._db.transaction() as c:
+            self.assertEqual(c.execute("SELECT side,cents FROM capture_journal_entry ORDER BY side").fetchall(),
+                             [("CREDIT",7500),("DEBIT",7500)])
+        import psycopg
+        with patch.object(runtime.preview._db,"connect",side_effect=psycopg.OperationalError("unavailable")):
+            self.assertEqual(http("/health")[0],503)
+            self.assertEqual(http("/pg-preview/passenger_ride",{"ride_id":ride},rider)[0],503)
+        self.assertEqual(http("/health")[0],200)
+        self.assertEqual(run("logout",{},rider)["logged_out"],True)
+        self.assertEqual(http("/pg-preview/history",{"limit":1},rider)[0],401)
 
     def test_login_logout_and_credentials_in_wrong_body_rejected(self):
         preview = PostgresProtectedPreview(self.connect, self.schema, self.geo,
