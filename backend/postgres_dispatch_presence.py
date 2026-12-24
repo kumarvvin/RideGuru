@@ -12,8 +12,9 @@ from datetime import datetime, timedelta, timezone
 from .h3_candidates import Observation
 from .local_routing import POINTS
 from .postgres_pilot_accounts import _digest, _principal
-from .postgres_reservations import PostgresReservations, ReservationError, bounded, identifier
-from .redis_geo_presence import RedisGeoPresence, MAX_MEMBERS, MAX_VERSION
+from .postgres_reservations import (PostgresReservations, ReservationError, bounded,
+                                    business_rejection, identifier)
+from .redis_geo_presence import RedisGeoPresence, MAX_CANDIDATES, MAX_MEMBERS, MAX_VERSION
 
 MAX_INVITATIONS = 32
 RADIUS_M = 30_000
@@ -156,10 +157,27 @@ class PostgresDispatchPresence:
                                 authorize=lambda actor,v: actor==driver and v==epoch)
 
     @staticmethod
-    def _authority_snapshot(cur, row):
+    def _business_enabled(cur):
+        # Look only in the exact isolated schema, not any public search_path
+        # fallback. An installed but incomplete business authority fails closed.
+        cur.execute("""SELECT to_regclass(format('%I.driver_business',current_schema())) IS NOT NULL,
+                    to_regclass(format('%I.ride_driver_preference',current_schema())) IS NOT NULL,
+                    to_regprocedure(format('%I.ride_driver_dispatch_blocked(uuid,uuid)',
+                                           current_schema())) IS NOT NULL""")
+        installed=cur.fetchone()
+        if all(installed):
+            return True
+        if any(installed):
+            raise ReservationError("DISPATCH_UNAVAILABLE")
+        return False
+
+    @staticmethod
+    def _authority_snapshot(cur, row, ride, business):
         # Bounded single query; no raw coordinates, no per-cache-member DB
         # connection. Scale benchmark and indexed batch candidate validation
         # are follow-ons before runtime rollout.
+        policy = " AND ride_driver_dispatch_blocked(%s::uuid,d.id) IS FALSE" if business else ""
+        params = (row[4],row[4],row[5],row[4],row[5]) + ((ride,) if business else ()) + (MAX_MEMBERS+1,)
         cur.execute("""SELECT p.driver_id,p.epoch FROM driver_discovery p
                     JOIN driver d ON d.id=p.driver_id
                     WHERE p.online_until>clock_timestamp() AND p.consent_until>clock_timestamp()
@@ -174,13 +192,15 @@ class PostgresDispatchPresence:
                                 AND driver_dispatch_blocked(d.id,v.id) IS FALSE)
                     AND NOT EXISTS (SELECT 1 FROM reservation h WHERE h.driver_id=d.id AND h.status='HELD_TEST')
                     AND NOT EXISTS (SELECT 1 FROM active_driver_trip a WHERE a.driver_id=d.id)
-                    ORDER BY p.driver_id LIMIT %s""",(row[4],row[4],row[5],row[4],row[5],MAX_MEMBERS+1))
+                    """+policy+" ORDER BY p.driver_id LIMIT %s",params)
         rows=cur.fetchall()
         return None if len(rows)>MAX_MEMBERS else {str(d):v for d,v in rows}
 
     @staticmethod
-    def _scheduled(cur,row,limit):
+    def _scheduled(cur,row,ride,limit,business):
         # A schedule query is not a proximity result; no GPS/consent assertion.
+        policy = " AND ride_driver_dispatch_blocked(%s::uuid,d.id) IS FALSE" if business else ""
+        params=(row[4],row[3],row[4],row[5],row[4],row[5],row[3],row[4]) + ((ride,) if business else ()) + (limit+1,)
         cur.execute("""SELECT d.id FROM driver d
                     WHERE d.eligible AND d.verified_until>=%s AND d.available_from<=%s
                       AND d.available_until>=%s AND d.seat_capacity>=%s
@@ -193,7 +213,7 @@ class PostgresDispatchPresence:
                       AND NOT EXISTS (SELECT 1 FROM active_driver_trip a WHERE a.driver_id=d.id)
                       AND NOT EXISTS (SELECT 1 FROM reservation h WHERE h.driver_id=d.id AND h.status='HELD_TEST'
                            AND tstzrange(h.window_start,h.window_end,'[)') && tstzrange(%s,%s,'[)'))
-                    ORDER BY d.id LIMIT %s""",(row[4],row[3],row[4],row[5],row[4],row[5],row[3],row[4],limit+1))
+                    """+policy+" ORDER BY d.id LIMIT %s",params)
         rows=cur.fetchall()
         return [str(x[0]) for x in rows[:limit]],len(rows)>limit
 
@@ -216,7 +236,8 @@ class PostgresDispatchPresence:
             cur.execute("SELECT clock_timestamp()")
             if row[3]<=cur.fetchone()[0]:
                 return self._result("PICKUP_WINDOW_CLOSED")
-            authority=self._authority_snapshot(cur,row)
+            business=self._business_enabled(cur)
+            authority=self._authority_snapshot(cur,row,ride,business)
 
         # Redis is never queried from inside a PG transaction.
         pickup,mode=ctx
@@ -224,9 +245,14 @@ class PostgresDispatchPresence:
             source,leases,truncated="AUTHORITY_CAPACITY",(),True
         else:
             lat,lon=POINTS[pickup]
-            found=self._geo.nearby(lat=lat,lon=lon,radius_m=RADIUS_M,limit=limit,
+            # Business preferences can exclude the geographically nearest
+            # drivers. Use one bounded wider fetch, then apply the requested
+            # invitation limit to the authorized results. The raw Redis cap
+            # still reports truncation; never fabricate a preferred location.
+            found=self._geo.nearby(lat=lat,lon=lon,radius_m=RADIUS_M,
+                                   limit=MAX_CANDIDATES if business else limit,
                                    authorize=lambda driver,epoch:authority.get(driver)==epoch)
-            source,leases,truncated=found.source,found.leases,found.truncated
+            source,leases,truncated=found.source,found.leases[:limit],found.truncated or len(found.leases)>limit
 
         with self._transaction() as cur:
             row=self._ride(cur,token,ride)
@@ -235,8 +261,9 @@ class PostgresDispatchPresence:
             now=cur.fetchone()[0]
             if row[3]<=now:
                 return self._result("PICKUP_WINDOW_CLOSED")
+            business=self._business_enabled(cur)
             if not leases and mode=="SCHEDULED" and row[3]>=now+SCHEDULED_LEAD:
-                drivers,more=self._scheduled(cur,row,limit)
+                drivers,more=self._scheduled(cur,row,ride,limit,business)
                 candidates=[(d,None,min(now+timedelta(minutes=5),row[3])) for d in drivers]
                 source,truncated="SCHEDULED_DB",more
             else:
@@ -254,6 +281,12 @@ class PostgresDispatchPresence:
                             (ride,version,driver,source,epoch,deadline))
                 if not cur.fetchone()[0]:
                     continue
+                # The dispatch guard locked ride then driver. Read current
+                # business state under those same locks before any write.
+                if business:
+                    cur.execute("SELECT ride_driver_dispatch_blocked(%s::uuid,%s::uuid) IS FALSE",(ride,driver))
+                    if not cur.fetchone()[0]:
+                        continue
                 # A candidate-local authority rejection must not poison the
                 # batch, nor leave its deferred-FK provenance behind. Unexpected
                 # database/integration errors still roll back the entire batch.
@@ -265,7 +298,7 @@ class PostgresDispatchPresence:
                     cur.execute("""INSERT INTO invitation(ride_id,ride_version,driver_id,expires_at)
                             VALUES (%s,%s,%s,%s)""",(ride,version,driver,deadline))
                 except Exception as exc:
-                    if getattr(exc,"sqlstate",None)!="RG001":
+                    if getattr(exc,"sqlstate",None)!="RG001" and business_rejection(exc) is None:
                         raise
                     cur.execute("ROLLBACK TO SAVEPOINT dispatch_candidate")
                     cur.execute("RELEASE SAVEPOINT dispatch_candidate")
