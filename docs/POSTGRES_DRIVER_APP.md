@@ -1,0 +1,58 @@
+# Driver app on the protected PostgreSQL/Redis runtime (#210)
+
+`web/driver-pg.html` is the driver app for Codex's protected PostgreSQL + Redis core-test runtime (#202). It is served at `/driver` by that runtime's HTTP adapter, on the same origin, with the same cookie session, CSRF bearer marker, Host/Origin checks and positive action allowlist as Codex's workbench at `/`. It calls only actions in the runtime's `_FIELDS` allowlist, and a test enforces that. There is no second database, no SQLite route and no invented endpoint. Synthetic test accounts only (`driver_one`, `driver_two`).
+
+The existing SQLite driver app (`web/app.html`), including My business, is unchanged.
+
+## Journeys and the actions behind them
+
+| Journey | What the driver does | Runtime actions |
+|---|---|---|
+| 1. Sign in, vehicle, availability | Signs in (passenger accounts are refused), sees the verified ready vehicle, goes online at a test area, goes offline | `login`, `driver_vehicles`, `enable` + `publish_catalog`, `revoke`, `logout` |
+| 2. Invitations and offers | Refreshes requests, enters a fare and sends an offer | `driver_invitations`, `offer` |
+| 3. Assigned ride | Sees the passenger's booking, confirms the vehicle, sees the fare | `driver_ride`, `assign`, `assignment` |
+| 4. Pickup to drop-off | Marks arrived, enters the passenger's PIN (a wrong PIN is refused and counted), starts, completes | `arrive`, `start_ride`, `complete_ride`; `release` / `release_assignment` before start |
+| 5. Navigation and earnings | Opens Google or Apple Maps to the pickup area; sees each completed trip's fare and the session total | external link (no server call), `completion_status` |
+
+Each write sends one idempotency key per distinct command. A retry after a network error replays the stored result and never books twice; the test retries an offer with the same key and checks there is one offer row.
+
+Navigation links use the public centre of the server's test area (from `backend/local_routing.py`), never GPS, and open in a new tab with `noopener noreferrer`. Nothing is sent to a map service until the driver taps the link.
+
+## Not supported by the contract, and shown as such
+
+The page labels each of these "Not available yet" and never simulates a result:
+- **Declining an invitation.** There is no decline action, so the button is disabled with a note that the request expires on its own. The test checks that `/pg-preview/decline` is an unknown action.
+- **Passenger readiness and contact** (flight status, at-curb, notes).
+- **Drop-off.** The runtime records a pickup area only, so navigation goes to pickup.
+- **Vehicle details** (make, model, plate) and **verification expiry**.
+- **Trip history and earnings across sessions.** `history` is passenger-only (403 for a driver). The earnings card lists the trips completed in this page session, each read back from `completion_status`.
+- **Ride list after a reload.** There is no driver ride-list read, so the "current ride" list holds the rides offered on in this page session. A reload also resets the CSRF marker; sign in again.
+- **My business** (customers, invite codes, preferred bookings, proposals). These are in PostgreSQL (#189, #207), but the protected HTTP contract doesn't expose them.
+
+## What PostgreSQL holds after one trip
+
+From `tests/test_pg_redis_driver_app.py`, after a full journey with one same-key offer retry and one wrong PIN:
+
+| Table | Rows for the ride |
+|---|---|
+| `ride` | status `COMPLETED_TEST`, version 6 |
+| `audit_event` (in order) | `REQUESTED`, `OFFERED`, `RESERVED_TEST`, `PAYMENT_AUTHORIZED_TEST`, `ASSIGNED_TEST`, `ARRIVED_TEST`, `PICKUP_PIN_ISSUED`, `IN_PROGRESS_TEST`, `COMPLETED_TEST`, `CAPTURE_RECORDED_TEST`. The retry adds no second `OFFERED`; the wrong PIN adds no event. |
+| `offer` | 1 |
+| `reservation` | 1, `COMPLETED_TEST`, fare 7600 |
+| `synthetic_assignment_snapshot` | the vehicle the driver confirmed |
+| `pickup_pin` | attempts 1 (the wrong PIN), consumed |
+| `trip_start`, `trip_completion` | 1 each |
+| `capture_journal_entry` | DEBIT 7600, CREDIT 7600 (balanced, simulated) |
+| `driver_discovery` | after going offline: a newer epoch and no online lease |
+
+Payment is simulated (`AUTHORIZED_TEST`, `CAPTURED_TEST`); no card is charged.
+
+## Tests
+
+- `tests/test_pg_redis_driver_app.py` runs in CI's real-service job. It checks that:
+  - the page calls only allowlisted actions and keeps no browser storage
+  - `/driver` is served under the protections, and Codex's workbench at `/` is unchanged
+  - the full driver journey works over HTTP against the actual staging server, with the persisted rows above
+- `tests/e2e_pg_driver_journey.py` is the browser journey against the real `staging.py` entrypoint, in Chromium at 1280×800 and 390×844. At every step it checks there is no horizontal overflow and no page errors, and that feedback is visible in the viewport. CI's database job has no browser, so this file is outside its patterns. Run it with the same service variables as the integration suites:
+
+      python -m unittest discover -s tests -p "e2e_pg_driver_journey.py" -v

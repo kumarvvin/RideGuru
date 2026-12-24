@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""#210 driver app on Codex's protected PostgreSQL/Redis runtime (#202).
+
+Runs the driver journey through the actual staging server and the protected HTTP
+adapter, using exactly the requests web/driver-pg.html makes, then reads back what
+PostgreSQL persisted. The browser run of the same page is tests/e2e_pg_driver_journey.py.
+"""
+from datetime import datetime, timedelta, timezone
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import re
+from threading import Thread
+import time
+import unittest
+
+import test_pg_redis_preview_http as preview
+from backend.postgres_protected_preview import _FIELDS, open_preview_runtime
+from staging import Config, StagingServer
+
+uid = preview.uid
+PAGE = Path(__file__).resolve().parents[1] / "web" / "driver-pg.html"
+
+
+class DriverClient:
+    """The same HTTP requests the driver page sends: cookie session, CSRF bearer, JSON body."""
+    def __init__(self, port, host):
+        self.port, self.host = port, host
+
+    def http(self, path, body=None, session=None, headers=None):
+        h = {"Host": self.host}
+        if body is not None:
+            h.update({"Origin": "http://" + self.host, "Content-Type": "application/json"})
+        if session:
+            h.update({"Cookie": session[0], "Authorization": "Bearer " + session[1]})
+        h.update(headers or {})
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET" if body is None else "POST", path,
+                         body=None if body is None else json.dumps(body), headers=h)
+            r = conn.getresponse()
+            raw = r.read()
+            data = json.loads(raw) if r.getheader("Content-Type") == "application/json" else raw
+            return r.status, r, data
+        finally:
+            conn.close()
+
+    def login(self, name, password):
+        status, r, data = self.http("/pg-preview/login", {"username": name, "password": password})
+        assert status == 200, data
+        return r.getheader("Set-Cookie").split(";")[0], data["csrf"]
+
+    def run(self, action, fields, session, expect=200):
+        status, _, data = self.http("/pg-preview/" + action, fields, session)
+        assert status == expect, (action, status, data)
+        return data
+
+
+class DriverAppTests(preview.PreviewCompositionTests):
+    def serve(self):
+        env = self._startup_env()
+        runtime = open_preview_runtime(env)
+        self.addCleanup(runtime.close)
+        server = StagingServer(Config(0, "local", "127.0.0.1"), None, ".", pg_runtime=runtime)
+        host = "127.0.0.1:" + str(server.server_port)
+        server.config = Config(server.server_port, "local", host)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+        self.addCleanup(stop)
+        self.runtime, self.pg_schema = runtime, env["STAGING_PG_SCHEMA"]
+        return DriverClient(server.server_port, host), json.loads(env["STAGING_PG_TEST_PASSWORDS"])
+
+    def rows(self, sql, args=()):
+        with self.runtime.preview._db.transaction() as c:
+            return c.execute(sql, args).fetchall()
+
+    def test_page_calls_only_contract_actions_and_keeps_no_secrets(self):
+        html = PAGE.read_text()
+        used = set(re.findall(r'(?:api|change)\("([a-z_]+)"', html))
+        used |= set(re.findall(r'const action=ride\.status==="RESERVED_TEST"\?"([a-z_]+)":"([a-z_]+)"', html)[0])
+        self.assertTrue(used, "no actions found")
+        self.assertLessEqual(used, set(_FIELDS), used - set(_FIELDS))
+        # No invented operations, no SQLite routes, no browser storage of sessions.
+        self.assertNotIn("decline", used)
+        for banned in ("localStorage", "sessionStorage", "/requests/", "/api/", "document.cookie"):
+            self.assertNotIn(banned, html)
+
+    def test_driver_page_served_only_under_protections(self):
+        client, _ = self.serve()
+        status, r, body = client.http("/driver")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Driver sign-in", body)
+        self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
+        self.assertEqual(client.http("/driver", headers={"Host": "wrong.invalid"})[0], 403)
+        self.assertEqual(client.http("/driver/extra")[0], 403)
+        self.assertIn(b"Protected PostgreSQL core test", client.http("/")[2])   # Codex's workbench unchanged
+
+    def test_driver_journey_over_http_and_persisted_rows(self):
+        client, pw = self.serve()
+        rider, driver = client.login("rider_one", pw["rider_one"]), client.login("driver_one", pw["driver_one"])
+        run = client.run
+        # Role boundaries the page relies on.
+        run("driver_invitations", {}, rider, expect=403)
+        run("history", {"limit": 5}, driver, expect=403)            # driver history: unsupported (passenger-only)
+        self.assertEqual(client.http("/pg-preview/decline", {"ride_id": uid()}, driver)[2],
+                         {"error": "Unknown action"})                 # decline: unsupported, never simulated
+        # 1. Signed in: verified vehicle, then online at a test area.
+        vehicles = run("driver_vehicles", {}, driver)["vehicles"]
+        self.assertEqual(len(vehicles), 1)
+        vehicle = vehicles[0]["vehicle_id"]
+        lease = run("enable", {"consent_seconds": 120, "online_seconds": 60}, driver)
+        self.assertEqual(run("publish_catalog", {"location": "IAH", "epoch": lease["epoch"]}, driver)["cache_status"],
+                         "UPDATED")
+        # Passenger requests a ride (separate session).
+        start = datetime.now(timezone.utc) + timedelta(seconds=6)
+        ride = run("request", {"key": uid(), "start": start.isoformat(),
+                               "end": (start + timedelta(hours=1)).isoformat(), "seats": 2}, rider)["ride_id"]
+        run("set_pickup", {"ride_id": ride, "version": 1, "pickup": "IAH", "mode": "NEARBY"}, rider)
+        self.assertEqual(run("discover", {"ride_id": ride, "version": 1, "limit": 2}, rider)["created"], 1)
+        # 2. Invitation, then an offer (retried with the same key: one offer row).
+        invites = run("driver_invitations", {}, driver)["invitations"]
+        self.assertEqual([(i["ride_id"], i["pickup"], i["version"]) for i in invites], [(ride, "IAH", 1)])
+        offer_key = uid()
+        offer = run("offer", {"ride_id": ride, "version": 1, "key": offer_key, "fare_cents": 7600}, driver)
+        self.assertEqual(run("offer", {"ride_id": ride, "version": 1, "key": offer_key, "fare_cents": 7600}, driver)
+                         ["offer_id"], offer["offer_id"])
+        self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["status"], "REQUESTED")
+        run("reserve", {"ride_id": ride, "version": 1, "key": uid(), "offer_id": offer["offer_id"]}, rider)
+        # 3. Assigned ride.
+        self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["status"], "RESERVED_TEST")
+        run("assign", {"ride_id": ride, "version": 2, "key": uid(), "vehicle_id": vehicle}, driver)
+        self.assertEqual(run("assignment", {"ride_id": ride}, driver)["fare_cents"], 7600)
+        # 4. Arrive, a wrong PIN (counted, not started), the right PIN, then complete.
+        run("arrive", {"ride_id": ride, "version": 3, "key": uid()}, driver)
+        pin = run("issue_pickup_pin", {"ride_id": ride, "version": 4, "key": uid()}, rider)["pin"]
+        time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + .1)
+        wrong = "000000" if pin != "000000" else "111111"
+        self.assertEqual(run("start_ride", {"ride_id": ride, "version": 4, "key": uid(), "pin": wrong}, driver)
+                         ["status"], "PIN_DENIED")
+        self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["status"], "ARRIVED_TEST")
+        run("start_ride", {"ride_id": ride, "version": 4, "key": uid(), "pin": pin}, driver)
+        done = run("complete_ride", {"ride_id": ride, "version": 5, "key": uid()}, driver)
+        self.assertEqual(done["payment_status"], "CAPTURED_TEST")
+        # 5. Earnings read back from the completion record.
+        receipt = run("completion_status", {"ride_id": ride}, driver)
+        self.assertEqual((receipt["fare_cents"], receipt["payment_status"]), (7600, "CAPTURED_TEST"))
+        run("completion_status", {"ride_id": ride}, client.login("driver_two", pw["driver_two"]), expect=404)
+
+        # What PostgreSQL holds afterwards (documented in docs/POSTGRES_DRIVER_APP.md).
+        self.assertEqual(self.rows("SELECT status, version FROM ride WHERE id=%s", (ride,)), [("COMPLETED_TEST", 6)])
+        self.assertEqual([k for (k,) in self.rows("SELECT kind FROM audit_event WHERE ride_id=%s ORDER BY occurred_at, id",
+                                                  (ride,))],
+                         ["REQUESTED", "OFFERED", "RESERVED_TEST", "PAYMENT_AUTHORIZED_TEST", "ASSIGNED_TEST",
+                          "ARRIVED_TEST", "PICKUP_PIN_ISSUED", "IN_PROGRESS_TEST", "COMPLETED_TEST",
+                          "CAPTURE_RECORDED_TEST"])   # one OFFERED despite the same-key retry; PIN_DENIED adds none
+        self.assertEqual(self.rows("SELECT count(*) FROM offer WHERE ride_id=%s", (ride,)), [(1,)])
+        self.assertEqual(self.rows("SELECT status, fare_cents FROM reservation WHERE ride_id=%s", (ride,)),
+                         [("COMPLETED_TEST", 7600)])
+        self.assertEqual(self.rows("SELECT vehicle_id::text FROM synthetic_assignment_snapshot WHERE ride_id=%s",
+                                   (ride,)), [(vehicle,)])
+        self.assertEqual(self.rows("""SELECT attempts, consumed_at IS NOT NULL FROM pickup_pin p
+                                      JOIN reservation r ON r.id=p.reservation_id WHERE r.ride_id=%s""", (ride,)),
+                         [(1, True)])
+        self.assertEqual(self.rows("SELECT count(*) FROM trip_start WHERE ride_id=%s", (ride,)), [(1,)])
+        self.assertEqual(self.rows("""SELECT count(*) FROM trip_completion c JOIN reservation r
+                                      ON r.id=c.reservation_id WHERE r.ride_id=%s""", (ride,)), [(1,)])
+        self.assertEqual(self.rows("SELECT side, cents FROM capture_journal_entry ORDER BY side"),
+                         [("CREDIT", 7600), ("DEBIT", 7600)])
+        # Going offline after the trip revokes discovery: a new epoch, no lease.
+        run("revoke", {}, driver)
+        self.assertEqual(self.rows("""SELECT online_until IS NULL, epoch > %s FROM driver_discovery
+                                      WHERE driver_id=(SELECT driver_id FROM pilot_principal WHERE username='driver_one')""",
+                                   (lease["epoch"],)), [(True, True)])
+
+
+def load_tests(loader, tests, pattern):
+    return unittest.TestSuite(DriverAppTests(n) for n in sorted(vars(DriverAppTests)) if n.startswith("test_"))
