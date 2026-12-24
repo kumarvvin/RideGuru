@@ -361,7 +361,8 @@
     "Replaced by another version": "Reemplazado por otra versión",
     "Draft service rule changes": "Preparar cambios de reglas del servicio",
     "Approve service rule changes": "Aprobar cambios de reglas del servicio",
-    "A version changes new quotes and new ride requests from its effective time. Rides already booked keep the rules they were booked under. Prices are not set here.": "Una versión cambia las cotizaciones y solicitudes nuevas desde su hora de entrada en vigor. Los viajes ya reservados mantienen las reglas con que se reservaron. Aquí no se fijan precios."
+    "A version changes new quotes and new ride requests from its effective time. Rides already booked keep the rules they were booked under. Prices are not set here.": "Una versión cambia las cotizaciones y solicitudes nuevas desde su hora de entrada en vigor. Los viajes ya reservados mantienen las reglas con que se reservaron. Aquí no se fijan precios.",
+    "Read only on the protected test site. Changes are drafted and approved on the full test server.": "Solo lectura en el sitio de prueba protegido. Los cambios se preparan y aprueban en el servidor de prueba completo."
   },
   "patterns": [
     [
