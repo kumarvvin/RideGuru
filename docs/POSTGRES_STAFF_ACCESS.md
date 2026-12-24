@@ -17,9 +17,9 @@ yet.
 
 ## Migration
 
-The file is `005_staff_access.sql` on this branch, but the agreed number is **007**. Codex's 005 (#181) and 006
-(#186) come first, and the file is renamed before review. The runner requires contiguous numbers, so it can't
-be added as 007 until those two exist on main.
+The file is `006_staff_access.sql` on this branch, but the agreed number is **007**. Codex's 005 (#181) is on
+main; 006 is reserved for #186. The runner requires contiguous numbers, so the file can't be 007 until #186's
+006 is on main, and it is renamed then.
 
 | Change | Purpose |
 |---|---|
