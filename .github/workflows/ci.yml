@@ -76,8 +76,58 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-postgres.txt
-      - run: python -m unittest discover -s tests -p "test_postgres*.py" -v
+      - name: Install local Redis-compatible test executable
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y redis-server
+          # The test harness launches its own authenticated, disposable
+          # loopback server. Do not use a package-managed shared daemon.
+          sudo systemctl stop redis-server.service
+          test -x /usr/bin/redis-server
+          /usr/bin/redis-server --version
+          /usr/bin/redis-server --version | grep -Eq 'v=([7-9]|[1-9][0-9]+)\.'
+      # H3 is required for the GEO comparison test under the mandatory flag.
+      - run: python -m pip install -r requirements-postgres.txt -r requirements-redis.txt -r requirements-h3.txt
+      - name: PostgreSQL integration (required)
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(mktemp)"
+          trap 'rm -f "$report"' EXIT
+          python -m unittest discover -s tests -p "test_postgres*.py" -v 2>&1 | tee "$report"
+          # unittest can exit zero when zero tests run or all service tests skip.
+          grep -Eq '^Ran [1-9][0-9]* tests? in ' "$report"
+          test "$(tail -n 1 "$report")" = OK
         env:
           RIDEGURU_REQUIRE_PG_TESTS: '1'
           RIDEGURU_TEST_PG_DSN: 'postgresql://rideguru_test:synthetic-ci-only@127.0.0.1:5432/rideguru_test'
+      - name: Redis GEO integration (required)
+        shell: bash
+        run: |
+          test -f tests/test_redis_geo_presence.py
+          set -euo pipefail
+          report="$(mktemp)"
+          trap 'rm -f "$report"' EXIT
+          python -m unittest discover -s tests -p "test_redis_geo_presence.py" -v 2>&1 | tee "$report"
+          # unittest can exit zero when zero tests run or all service tests skip.
+          grep -Eq '^Ran [1-9][0-9]* tests? in ' "$report"
+          test "$(tail -n 1 "$report")" = OK
+        env:
+          RIDEGURU_REQUIRE_REDIS_TESTS: '1'
+          RIDEGURU_TEST_REDIS_BIN: '/usr/bin/redis-server'
+      - name: Combined PostgreSQL and Redis dispatch integration (required)
+        shell: bash
+        run: |
+          test -f tests/test_pg_redis_dispatch.py
+          set -euo pipefail
+          report="$(mktemp)"
+          trap 'rm -f "$report"' EXIT
+          python -m unittest discover -s tests -p "test_pg_redis_dispatch.py" -v 2>&1 | tee "$report"
+          # unittest can exit zero when zero tests run or all service tests skip.
+          grep -Eq '^Ran [1-9][0-9]* tests? in ' "$report"
+          test "$(tail -n 1 "$report")" = OK
+        env:
+          RIDEGURU_REQUIRE_PG_TESTS: '1'
+          RIDEGURU_TEST_PG_DSN: 'postgresql://rideguru_test:synthetic-ci-only@127.0.0.1:5432/rideguru_test'
+          RIDEGURU_REQUIRE_REDIS_TESTS: '1'
+          RIDEGURU_TEST_REDIS_BIN: '/usr/bin/redis-server'
