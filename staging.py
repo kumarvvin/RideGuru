@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent
 ACCOUNTS = {"test-rider": "passenger", "test-rider-two": "passenger",
             "test-driver": "driver", "test-admin": "reviewer"}
 COOKIE = "rg_stage"
+SHARED = ipaddress.ip_network("100.64.0.0/10")
 PATH = re.compile(r"/[A-Za-z0-9_./-]*")
 UID = r"[a-f0-9-]{36}"
 # Positive allowlist, not a proxy to the local HTTP servers. All domain role,
@@ -96,7 +97,10 @@ class Config:
                 if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}", host):
                     raise ValueError()
                 proxy = ipaddress.ip_network(env["STAGING_PROXY_CIDR"], strict=True)
-                if proxy.prefixlen < (24 if proxy.version == 4 else 64) or not proxy.is_private:
+                # Railway's edge reaches the container from shared address space (RFC 6598), which is not
+                # routable from the internet but which Python does not count as private (#200).
+                shared = proxy.version == 4 and proxy.subnet_of(SHARED)
+                if proxy.prefixlen < (24 if proxy.version == 4 else 64) or not (proxy.is_private or shared):
                     raise ValueError()
                 return cls(port, mode, host, proxy)
         except (KeyError, ValueError):
@@ -262,7 +266,11 @@ class Handler(BaseHTTPRequestHandler):
         if c.mode == "https-proxy":
             if ipaddress.ip_address(self.client_address[0]) not in c.proxy or (not health_probe and self.headers.get("X-Forwarded-Proto") != "https"):
                 raise Problem(403, "Trusted HTTPS proxy required")
-            if set(proxy_headers) - {"x-forwarded-proto", "x-forwarded-for"}:
+            # Railway's edge also sends X-Forwarded-Host; allow it only as one copy naming this exact host (#200).
+            allowed = {"x-forwarded-proto", "x-forwarded-for"}
+            if self.headers.get_all("X-Forwarded-Host", []) == [c.host]:
+                allowed.add("x-forwarded-host")
+            if set(proxy_headers) - allowed:
                 raise Problem(403, "Unsupported proxy header")
         elif proxy_headers:
             raise Problem(403, "Proxy headers not permitted")
