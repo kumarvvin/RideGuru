@@ -119,7 +119,7 @@ class PostgresReservationTests(unittest.TestCase):
     def test_migration_repeat_checksum_drift(self):
         self.db.migrate()
         with self.db.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],5)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],6)
         with tempfile.TemporaryDirectory() as d:
             for migration in MIGRATIONS.glob("*.sql"):
                 shutil.copy(migration, Path(d)/migration.name)
@@ -145,7 +145,7 @@ class PostgresReservationTests(unittest.TestCase):
         old.migrate()
         self.assertEqual(old.history(self.rider)[0]["ride_id"], ride["ride_id"])
         with old.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 5)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0], 6)
 
     def authenticated(self):
         facade = PostgresPilotAccounts(self.connect, self.schema)
@@ -985,7 +985,7 @@ class PostgresReservationTests(unittest.TestCase):
                 c.execute(f'INSERT INTO "{schema}"."{table}" SELECT * FROM "{self.schema}"."{table}"')
         old.migrate()
         with old.transaction() as c:
-            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],5)
+            self.assertEqual(c.execute("SELECT count(*) FROM schema_migration").fetchone()[0],6)
             self.assertEqual(c.execute("SELECT count(*) FROM active_driver_trip").fetchone()[0],1)
             self.assertEqual(c.execute("SELECT count(*) FROM trip_start").fetchone()[0],1)
             self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone()[0],0)

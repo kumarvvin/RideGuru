@@ -163,6 +163,8 @@ class PostgresReservations:
         except Exception as exc:
             # Constraints are the last line of defense even across independent workers.
             code = getattr(exc, "sqlstate", None)
+            if code == "RG001":
+                raise ReservationError("DISPATCH_STALE") from None
             if code in ("23P01", "23505"):
                 raise ReservationError("RESERVATION_CONFLICT") from None
             if code in ("40001", "40P01", "55P03", "57014"):
