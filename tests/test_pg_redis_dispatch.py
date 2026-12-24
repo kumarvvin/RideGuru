@@ -345,6 +345,13 @@ class CombinedDispatchTests(unittest.TestCase):
                 RETURNS boolean LANGUAGE sql VOLATILE AS $$
                     SELECT EXISTS (SELECT 1 FROM test_business_block b WHERE b.ride_id=rid AND b.driver_id=did)
                 $$""")
+            # Fixture for the locked contract only: real 011 lock semantics
+            # are tested separately by test_pg_redis_business_locks.
+            c.execute("""CREATE OR REPLACE FUNCTION ride_driver_dispatch_reason_locked(rid uuid,did uuid)
+                RETURNS text LANGUAGE sql VOLATILE AS $$
+                    SELECT CASE WHEN ride_driver_dispatch_blocked(rid,did) IS FALSE
+                                THEN NULL::text ELSE 'PREFERRED_DRIVER' END
+                $$""")
 
     def _business_block(self, ride, driver):
         with self.db.transaction() as c:
@@ -404,6 +411,14 @@ class CombinedDispatchTests(unittest.TestCase):
         with self.db.transaction() as c:
             c.execute("""ALTER FUNCTION test_hidden_business_predicate(uuid,uuid)
                           RENAME TO ride_driver_dispatch_blocked""")
+            c.execute("""ALTER FUNCTION ride_driver_dispatch_reason_locked(uuid,uuid)
+                          RENAME TO test_hidden_locked_predicate""")
+        self.err("DISPATCH_UNAVAILABLE",lambda:self.discover(ride))
+        self.assertEqual(self.cache.calls,calls)
+        self.assertEqual(self.invite_count(ride),0)
+        with self.db.transaction() as c:
+            c.execute("""ALTER FUNCTION test_hidden_locked_predicate(uuid,uuid)
+                          RENAME TO ride_driver_dispatch_reason_locked""")
             c.execute("""CREATE OR REPLACE FUNCTION ride_driver_dispatch_blocked(rid uuid,did uuid)
                 RETURNS boolean LANGUAGE sql VOLATILE AS $$ SELECT NULL::boolean $$""")
         self.assertEqual(self.discover(ride)["created"],0)

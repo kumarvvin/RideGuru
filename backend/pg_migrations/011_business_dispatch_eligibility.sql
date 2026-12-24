@@ -11,8 +11,9 @@
 --   COMPLIANCE_HOLD     a driver-wide hold (#191, through #199's predicate; a hold on one car
 --                       is checked per vehicle by #199's own query)
 --   OUTSIDE_WORKING_HOURS / BUFFER / DAILY_LIMIT  the owner's own limits for this ride's window
--- Reads take FOR SHARE on driver_business so a concurrent settings change serializes with it.
--- Lock order everywhere: ride, then driver, then driver_business.
+-- Takes no row locks, so discovery can call it as an advisory filter before it locks anything
+-- (#207 review: a lock here inverted the order against reserve). The durable guards use
+-- ride_driver_dispatch_reason_locked below. Lock order everywhere: ride, driver, driver_business.
 CREATE FUNCTION ride_driver_dispatch_reason(rid uuid, did uuid)
 RETURNS text LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
@@ -26,7 +27,7 @@ BEGIN
        AND (pref.policy = 'ONLY' OR clock_timestamp() < pref.first_until) THEN
         RETURN 'PREFERRED_DRIVER';
     END IF;
-    SELECT marketplace = 'OWN_ONLY' INTO own_only FROM driver_business WHERE driver_id = did FOR SHARE;
+    SELECT marketplace = 'OWN_ONLY' INTO own_only FROM driver_business WHERE driver_id = did;
     IF own_only AND pref.driver_id IS DISTINCT FROM did THEN
         RETURN 'OWN_CUSTOMERS_ONLY';
     END IF;
@@ -47,13 +48,25 @@ RETURNS boolean LANGUAGE sql VOLATILE AS $$
     SELECT ride_driver_dispatch_reason(rid, did) IS NOT NULL
 $$;
 
+-- The same rule, serialized: the driver row, then the business row, both FOR SHARE (the order
+-- reserve, hold placement and every business command use), so a settings change, a hold or
+-- a preference can't commit between this check and the guarded write.
+CREATE FUNCTION ride_driver_dispatch_reason_locked(rid uuid, did uuid)
+RETURNS text LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+    PERFORM 1 FROM driver WHERE id = did FOR SHARE;
+    PERFORM 1 FROM driver_business WHERE driver_id = did FOR SHARE;
+    RETURN ride_driver_dispatch_reason(rid, did);
+END;
+$$;
+
 -- The ride-scoped part of the rule, for the durable guards. Hours, buffer and the daily
 -- limit stay at hold time (008's enforce_business_rules, RGB01), where commitments are
 -- serialized under the driver_business lock.
 CREATE FUNCTION ride_driver_preference_reason(rid uuid, did uuid)
 RETURNS text LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
-    reason text := ride_driver_dispatch_reason(rid, did);
+    reason text := ride_driver_dispatch_reason_locked(rid, did);
 BEGIN
     RETURN CASE WHEN reason IN ('PREFERRED_DRIVER', 'OWN_CUSTOMERS_ONLY') THEN reason END;
 END;

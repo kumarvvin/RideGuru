@@ -163,6 +163,8 @@ class PostgresDispatchPresence:
         cur.execute("""SELECT to_regclass(format('%I.driver_business',current_schema())) IS NOT NULL,
                     to_regclass(format('%I.ride_driver_preference',current_schema())) IS NOT NULL,
                     to_regprocedure(format('%I.ride_driver_dispatch_blocked(uuid,uuid)',
+                                           current_schema())) IS NOT NULL,
+                    to_regprocedure(format('%I.ride_driver_dispatch_reason_locked(uuid,uuid)',
                                            current_schema())) IS NOT NULL""")
         installed=cur.fetchone()
         if all(installed):
@@ -254,27 +256,6 @@ class PostgresDispatchPresence:
                                    authorize=lambda driver,epoch:authority.get(driver)==epoch)
             source,leases,truncated=found.source,found.leases[:limit],found.truncated or len(found.leases)>limit
 
-        # Scheduled business preselection is a hint, like the nearby SQL
-        # authority snapshot. Migration 011 may take business FOR SHARE
-        # while screening candidates. Release those locks before acquiring
-        # any driver row lock: reserve locks driver then business, not the
-        # reverse. This adds a transaction only to scheduled fallback, not
-        # nearby discovery, and performs no additional Redis queries.
-        scheduled = None
-        if not leases and mode=="SCHEDULED":
-            with self._transaction() as cur:
-                row=self._ride(cur,token,ride)
-                PostgresReservations._version(row,version,"REQUESTED")
-                cur.execute("SELECT clock_timestamp()")
-                now=cur.fetchone()[0]
-                if row[3]<=now:
-                    return self._result("PICKUP_WINDOW_CLOSED")
-                if row[3]>=now+SCHEDULED_LEAD:
-                    scheduled=self._scheduled(cur,row,ride,limit,self._business_enabled(cur))
-
-        # Never treat the preselected IDs as authority. Session, ride
-        # version, window and lead time must still be valid under the
-        # final ride lock, and every candidate is rechecked below.
         with self._transaction() as cur:
             row=self._ride(cur,token,ride)
             PostgresReservations._version(row,version,"REQUESTED")
@@ -283,8 +264,8 @@ class PostgresDispatchPresence:
             if row[3]<=now:
                 return self._result("PICKUP_WINDOW_CLOSED")
             business=self._business_enabled(cur)
-            if scheduled is not None and row[3]>=now+SCHEDULED_LEAD:
-                drivers,more=scheduled
+            if not leases and mode=="SCHEDULED" and row[3]>=now+SCHEDULED_LEAD:
+                drivers,more=self._scheduled(cur,row,ride,limit,business)
                 candidates=[(d,None,min(now+timedelta(minutes=5),row[3])) for d in drivers]
                 source,truncated="SCHEDULED_DB",more
             else:
@@ -302,10 +283,11 @@ class PostgresDispatchPresence:
                             (ride,version,driver,source,epoch,deadline))
                 if not cur.fetchone()[0]:
                     continue
-                # The dispatch guard locked ride then driver. Read current
-                # business state under those same locks before any write.
+                # The dispatch guard locked ride then driver. Serialize
+                # the final business recheck in driver -> business order;
+                # advisory preselection deliberately takes no business lock.
                 if business:
-                    cur.execute("SELECT ride_driver_dispatch_blocked(%s::uuid,%s::uuid) IS FALSE",(ride,driver))
+                    cur.execute("SELECT ride_driver_dispatch_reason_locked(%s::uuid,%s::uuid) IS NULL",(ride,driver))
                     if not cur.fetchone()[0]:
                         continue
                 # A candidate-local authority rejection must not poison the
