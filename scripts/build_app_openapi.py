@@ -168,7 +168,10 @@ COMPONENTS = {
     "Quote": obj({"pickup": POINT, "dropoff": POINT, "from_area": S, "to_area": S, "direction": enum("TO_AIRPORT", "FROM_AIRPORT", "CITY"),
                   "distance_miles10": INT, "duration_min": INT, "book_now_available": BOOL, "options": array(ref("QuoteOption"))},
                  {"airport": nullable(S), "rate_card_version": S, "policy_version": S, "notice": S, "distance_source": enum("ROAD", "STRAIGHT_LINE"),
-                  "route_shape": nullable(array(array(NUM))), "duration_traffic_min": INT, "traffic": enum("FREE", "LIGHT", "HEAVY")}),
+                  "route_shape": nullable(array(array(NUM))), "duration_traffic_min": INT, "traffic": enum("FREE", "LIGHT", "HEAVY"),
+                  # #140: the service rules version this quote follows, and car types not offered right now (with why)
+                  "service_policy_version": S,
+                  "unavailable_classes": array(obj({"vehicle": VEHICLE, "name": S, "reason": S}))}),
     # Search results from our own server (backend/geocoding.py), in Photon's GeoJSON shape.
     "GeoResults": obj({"type": enum("FeatureCollection"), "features": array(obj(
         {"type": enum("Feature"),

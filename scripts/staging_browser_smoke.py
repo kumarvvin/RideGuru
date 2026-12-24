@@ -76,6 +76,12 @@ def main():
                 admin.get_by_role("link",name="Open the admin console").click()
                 admin.get_by_text("Overview",exact=True).first.wait_for(timeout=12000)
                 clean(admin,"admin console")
+                # #140: service rules are readable on the protected site, with no draft or approve controls.
+                admin.locator('[data-section="rules"]').click()
+                admin.locator("[data-rules-readonly]").wait_for(timeout=12000)
+                assert admin.locator("[data-rules-new], [data-rules-approve], [data-rules-submit]").count()==0
+                clean(admin,"service rules")
+                admin.locator('[data-section="overview"]').click()
                 print("PASS: separate desktop reviewer admin console",flush=True)
                 phone=context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True).new_page()
                 phone.goto(url+"/mobile")

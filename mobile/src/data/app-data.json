@@ -3054,6 +3054,26 @@
    [
     "^Booking (RB-[0-9A-F]{8}) · (.+)$",
     "Reserva {1} · {2}"
+   ],
+   [
+    "^(.+) cars aren't offered right now\\.$",
+    "Los autos {1} no se ofrecen por ahora."
+   ],
+   [
+    "^Rides in (.+) aren't offered right now\\.$",
+    "Los viajes en {1} no se ofrecen por ahora."
+   ],
+   [
+    "^Rides to and from (.+) aren't offered right now\\.$",
+    "Los viajes hacia y desde {1} no se ofrecen por ahora."
+   ],
+   [
+    "^Pickup must be within the next (\\d+) days$",
+    "La recogida debe ser dentro de los próximos {1} días"
+   ],
+   [
+    "^You have (\\d+) rides open; cancel or finish one first$",
+    "Tienes {1} viajes abiertos; cancela o termina uno primero"
    ]
   ]
  }
