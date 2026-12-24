@@ -13537,6 +13537,39 @@
               "LIGHT",
               "HEAVY"
             ]
+          },
+          "service_policy_version": {
+            "type": "string"
+          },
+          "unavailable_classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vehicle": {
+                  "type": "string",
+                  "enum": [
+                    "SEDAN",
+                    "COMFORT",
+                    "XL",
+                    "SUV",
+                    "PREMIUM"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true,
+              "required": [
+                "vehicle",
+                "name",
+                "reason"
+              ]
+            }
           }
         },
         "additionalProperties": true,

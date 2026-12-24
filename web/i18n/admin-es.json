@@ -1,5 +1,5 @@
 {
-  "_note": "Spanish for the team console (web/admin.html). Embedded by scripts/embed_i18n.py. Covers the shell, Overview, Rides, Riders and drivers, the ride panel (#134) Cases (#135) and Money (#136); other sections are still English.",
+  "_note": "Spanish for the team console (web/admin.html). Embedded by scripts/embed_i18n.py. Covers the shell, Overview, Rides, Riders and drivers, the ride panel (#134) Cases (#135), Money (#136) and Service rules (#140); other sections are still English.",
   "text": {
     "Overview": "Resumen",
     "Rides": "Viajes",
@@ -292,7 +292,76 @@
     "The driver's share of collected trips (fare less any card fee, plus waiting and tolls).": "La parte del conductor en viajes cobrados (tarifa menos comisión de tarjeta, más espera y peajes).",
     "Earned and collected, not paid out to the driver yet. Held while a refund is reviewed.": "Ganado y cobrado, aún no pagado al conductor. Retenido mientras se revisa un reembolso.",
     "Paid out to the driver (simulated payout entries). Unknown on the quick demo server.": "Pagado al conductor (asientos de pago simulados). Desconocido en el servidor de demostración rápida.",
-    "What drivers paid directly owe the co-op for insurance and airport fees.": "Lo que los conductores con pago directo deben a la cooperativa por seguro y tarifas de aeropuerto."
+    "What drivers paid directly owe the co-op for insurance and airport fees.": "Lo que los conductores con pago directo deben a la cooperativa por seguro y tarifas de aeropuerto.",
+    "Service rules": "Reglas del servicio",
+    "Version in effect": "Versión vigente",
+    "Not offered now": "No se ofrece ahora",
+    "Nothing": "Nada",
+    "Next change": "Próximo cambio",
+    "None scheduled": "Nada programado",
+    "Every rule and where it comes from": "Cada regla y de dónde viene",
+    "Rule": "Regla",
+    "Value": "Valor",
+    "Changed here": "Se cambia aquí",
+    "Source": "Origen",
+    "Yes, within limits": "Sí, dentro de los límites",
+    "No": "No",
+    "Car types": "Tipos de auto",
+    "Car type": "Tipo de auto",
+    "Seats": "Asientos",
+    "Bags by riders": "Maletas según pasajeros",
+    "Car age limit": "Antigüedad máxima del auto",
+    "Airports and areas": "Aeropuertos y zonas",
+    "City rides": "Viajes en la ciudad",
+    "Draft a change": "Preparar un cambio",
+    "Starts from the rules in effect now. Prices, fees and driver offers are not changed here. Someone else approves it.": "Parte de las reglas vigentes. Aquí no se cambian precios, cargos ni ofertas de conductores. Otra persona lo aprueba.",
+    "Not offered for new bookings": "No se ofrece para reservas nuevas",
+    "Save draft": "Guardar borrador",
+    "Draft saved.": "Borrador guardado.",
+    "Note (optional; no phone numbers or emails)": "Nota (opcional; sin teléfonos ni correos)",
+    "Takes effect": "Entra en vigor",
+    "Preview": "Vista previa",
+    "Send for review": "Enviar a revisión",
+    "Sent for review.": "Enviado a revisión.",
+    "Withdraw": "Retirar",
+    "Withdrawn.": "Retirado.",
+    "Someone else on the team approves it.": "Otra persona del equipo lo aprueba.",
+    "If rejecting": "Si se rechaza",
+    "Approve": "Aprobar",
+    "Reject": "Rechazar",
+    "Approved. It takes effect at its time.": "Aprobado. Entra en vigor a su hora.",
+    "Rejected.": "Rechazado.",
+    "Cancel before it takes effect": "Cancelar antes de que entre en vigor",
+    "Cancelled before it took effect.": "Cancelado antes de entrar en vigor.",
+    "Same as the rules in effect now": "Igual que las reglas vigentes",
+    "Versions": "Versiones",
+    "Choose when it takes effect": "Elige cuándo entra en vigor",
+    "Who this affects: ": "A quién afecta: ",
+    "Draft": "Borrador",
+    "Scheduled": "Programado",
+    "In effect": "Vigente",
+    "Replaced": "Reemplazado",
+    "Rejected": "Rechazado",
+    "Withdrawn": "Retirado",
+    "Days ahead a ride can be booked": "Días de anticipación para reservar",
+    "Open rides per rider": "Viajes abiertos por pasajero",
+    "Not enough drivers": "Faltan conductores",
+    "Airport disruption": "Problema en el aeropuerto",
+    "Weather": "Clima",
+    "Road closure": "Cierre de vías",
+    "Restore service": "Restablecer el servicio",
+    "Test scenario": "Escenario de prueba",
+    "Checked who it affects": "Se revisó a quién afecta",
+    "Affects too many rides": "Afecta demasiados viajes",
+    "Wrong time": "Hora equivocada",
+    "Not needed": "No es necesario",
+    "Needs changes": "Necesita cambios",
+    "No longer needed": "Ya no es necesario",
+    "Mistake": "Error",
+    "Replaced by another version": "Reemplazado por otra versión",
+    "Draft service rule changes": "Preparar cambios de reglas del servicio",
+    "Approve service rule changes": "Aprobar cambios de reglas del servicio",
+    "A version changes new quotes and new ride requests from its effective time. Rides already booked keep the rules they were booked under. Prices are not set here.": "Una versión cambia las cotizaciones y solicitudes nuevas desde su hora de entrada en vigor. Los viajes ya reservados mantienen las reglas con que se reservaron. Aquí no se fijan precios."
   },
   "patterns": [
     [
@@ -382,6 +451,30 @@
     [
       "^(\\d+) rides$",
       "{1} viajes"
+    ],
+    [
+      "^No changes yet: the rules in effect are the base rules, (.+)\\.$",
+      "Aún no hay cambios: las reglas vigentes son las reglas base, {1}."
+    ],
+    [
+      "^(.+) \\((\\d+)–(\\d+)\\)$",
+      "{1} ({2}–{3})"
+    ],
+    [
+      "^By (.+)$",
+      "Por {1}"
+    ],
+    [
+      "^Reviewed by (.+)$",
+      "Revisado por {1}"
+    ],
+    [
+      "^Takes effect (.+)$",
+      "Entra en vigor {1}"
+    ],
+    [
+      "^Compared with (.+)$",
+      "Comparado con {1}"
     ]
   ]
 }
