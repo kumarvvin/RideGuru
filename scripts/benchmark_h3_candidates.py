@@ -15,6 +15,8 @@ from uuid import uuid4
 
 from backend.h3_candidates import CandidateIndex, Observation, MAX_ROWS
 
+BENCHMARK_RADII_M = (1000, 2000, 5000)
+
 
 def run(drivers, queries, seed):
     import h3
@@ -26,7 +28,7 @@ def run(drivers, queries, seed):
         return (29.4 + rng.random()*.8, -95.9 + rng.random()*1.0)
     rows = [Observation(str(i), scope, *point(), now, now+timedelta(minutes=1), True)
             for i in range(drivers)]
-    points = [(*point(), rng.choice([1000, 2000, 5000])) for _ in range(queries)]
+    points = [(*point(), rng.choice(BENCHMARK_RADII_M)) for _ in range(queries)]
     t = perf_counter()
     index = CandidateIndex(rows, scope=scope, now=now, enabled=True)
     build_ms = (perf_counter()-t)*1000
@@ -57,10 +59,11 @@ def run(drivers, queries, seed):
         indent=2))
 
 
-def benchmark_advisory(client, drivers, queries, seed):
+def benchmark_advisory(client, drivers, queries, seed, *, dispatch_radius=False):
     """Run against a caller-owned disposable Redis; no production endpoint."""
     import h3
     from backend.h3_dispatch_grid import H3DispatchGrid
+    from backend.postgres_dispatch_presence import RADIUS_M
     from backend.redis_geo_presence import RedisGeoPresence, MAX_CANDIDATES
 
     if not 1 <= drivers <= MAX_ROWS or not 1 <= queries <= 100000:
@@ -71,7 +74,7 @@ def benchmark_advisory(client, drivers, queries, seed):
     def point():
         return 29.4 + rng.random() * .8, -95.9 + rng.random()
     positions = [(str(i), *point()) for i in range(drivers)]
-    workload = [(*point(), rng.choice([1000, 2000, 5000])) for _ in range(queries)]
+    workload = [(*point(), rng.choice(BENCHMARK_RADII_M)) for _ in range(queries)]
     # Exercise at least one actual eligible nearby hit even on a sparse fixture.
     if drivers > 1 and queries > 1:
         workload[1] = (*positions[1][1:], 1000)
@@ -91,6 +94,8 @@ def benchmark_advisory(client, drivers, queries, seed):
     start = perf_counter()
     try:
         for n, (lat, lon, radius) in enumerate(workload):
+            if dispatch_radius:
+                radius = RADIUS_M
             # Refresh the exact same synthetic positions before any 60s lease
             # expires. Refresh, oracle and key-size instrumentation are outside
             # timings for both query modes. Fail rather than count stale results.
@@ -160,6 +165,7 @@ def benchmark_advisory(client, drivers, queries, seed):
             raise RuntimeError("Unexpected Redis operation count; use an isolated server")
         return dict(seed=seed, drivers=drivers, queries_per_mode=queries, h3_version=h3.__version__,
                     redis_version=client.info("server").get("redis_version"),
+                    query_radii_m=[RADIUS_M] if dispatch_radius else list(BENCHMARK_RADII_M),
                     redis_eval_by_mode=dict.fromkeys(modes, queries),
                     redis_refresh_writes=writes, refreshes=refreshes,
                     redis_namespace_peak_bytes=cache_bytes,
@@ -221,11 +227,17 @@ if __name__=="__main__":
     parser.add_argument("--queries",type=int,default=30000)
     parser.add_argument("--seed",type=int,default=148)
     parser.add_argument("--redis-bin", help="Explicit local redis-server/valkey-server executable; starts a disposable server")
+    parser.add_argument("--dispatch-radius", action="store_true",
+                        help="Use the protected dispatch radius for every Redis/H3 query")
     args=parser.parse_args()
     if not 1<=args.drivers<=MAX_ROWS or not 1<=args.queries<=100000:
         parser.error("Invalid benchmark size")
+    if args.dispatch_radius and not args.redis_bin:
+        parser.error("--dispatch-radius requires --redis-bin")
     if args.redis_bin:
         with disposable_redis(args.redis_bin) as client:
-            print(json.dumps(benchmark_advisory(client,args.drivers,args.queries,args.seed),indent=2))
+            report = benchmark_advisory(client, args.drivers, args.queries, args.seed,
+                                        dispatch_radius=args.dispatch_radius)
+            print(json.dumps(report, indent=2))
     else:
         run(args.drivers,args.queries,args.seed)

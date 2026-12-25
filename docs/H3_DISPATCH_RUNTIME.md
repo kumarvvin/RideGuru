@@ -130,6 +130,16 @@ for n in 100 1000 10000; do
 done
 ```
 
+Use `--dispatch-radius` for a separate run at the protected dispatch radius
+(`RADIUS_M`, currently 30 km). The default 1, 2 and 5 km workload remains
+available for comparison. The larger radius tests the Redis candidate cap
+with the same generated points and query locations. The JSON report records
+the radii under `query_radii_m`.
+
+```sh
+python -m scripts.benchmark_h3_candidates --redis-bin redis-server --drivers 10000 --queries 30000 --seed 209 --dispatch-radius
+```
+
 Each mode sees the same seeded synthetic points, radii and changing
 placeholder authority (including an only-preferred-driver predicate).
 The H3-assisted mode computes an exact advisory but returns precisely the
@@ -154,8 +164,10 @@ repeat on representative hardware before comparing resource costs. Redis
 operations are unchanged by the advisory; no cost reduction is assumed.
 Neither mode tests concurrent load, HTTP, PostgreSQL or trip throughput.
 
-Existing mandatory real Redis CI runs a small 100-driver, 30-pair smoke
-test, not the 90,000-pair full benchmark. No timing thresholds; require
-actual service, pinned H3, parity, measurement fields and namespace cleanup.
+The mandatory real Redis CI runs 30 query pairs at each of two sizes. The
+100-driver case exercises the mixed radii. The 400-driver case exercises
+the dispatch radius and requires Redis truncation to occur. Both cases
+require actual Redis and pinned H3, identical Redis hints with and without
+H3, exact H3 oracle agreement and namespace cleanup.
 No new CI workflow, provider or infrastructure. Full measured results and
 runtime integration remain pending; keep the flag default off.

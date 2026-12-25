@@ -302,18 +302,26 @@ class GeoServiceTests(unittest.TestCase):
             if REQUIRED:
                 self.fail("Install pinned h3 dependency for mandatory benchmark smoke")
             self.skipTest("Optional H3 benchmark dependency absent")
+        from backend.postgres_dispatch_presence import RADIUS_M
         from scripts.benchmark_h3_candidates import benchmark_advisory
         keys = set(self.client.scan_iter())
-        result = benchmark_advisory(self.client, drivers=100, queries=30, seed=209)
-        self.assertEqual(result["h3_version"], "4.3.1")
-        self.assertEqual(result["redis_eval_by_mode"], {"redis_only":30,"redis_plus_h3":30})
-        self.assertEqual(result["advisory_changed_redis_results"], 0)
-        self.assertEqual(result["h3_oracle_mismatches"], 0)
-        self.assertGreaterEqual(result["redis_refresh_writes"], 100)
-        self.assertGreater(result["redis_namespace_peak_bytes"], 0)
-        self.assertGreater(result["h3_index_peak_python_allocated_bytes"], 0)
-        self.assertGreater(result["redis_matched_hints"], 0)
-        self.assertTrue(set(self.client.scan_iter()) <= keys)
+        for dispatch_radius, drivers, radii in ((False, 100, [1000, 2000, 5000]),
+                                                  (True, 400, [RADIUS_M])):
+            with self.subTest(dispatch_radius=dispatch_radius):
+                result = benchmark_advisory(self.client, drivers=drivers, queries=30, seed=209,
+                                            dispatch_radius=dispatch_radius)
+                self.assertEqual(result["h3_version"], "4.3.1")
+                self.assertEqual(result["query_radii_m"], radii)
+                self.assertEqual(result["redis_eval_by_mode"], {"redis_only": 30, "redis_plus_h3": 30})
+                self.assertEqual(result["advisory_changed_redis_results"], 0)
+                self.assertEqual(result["h3_oracle_mismatches"], 0)
+                self.assertGreaterEqual(result["redis_refresh_writes"], drivers)
+                self.assertGreater(result["redis_namespace_peak_bytes"], 0)
+                self.assertGreater(result["h3_index_peak_python_allocated_bytes"], 0)
+                self.assertGreater(result["redis_matched_hints"], 0)
+                if dispatch_radius:
+                    self.assertGreater(result["redis_truncated_queries"], 0)
+                self.assertTrue(set(self.client.scan_iter()) <= keys)
 
     def test_h3_and_redis_agree_on_interior_fixture(self):
         try:
