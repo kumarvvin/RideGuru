@@ -21,6 +21,8 @@ from .h3_candidates import Observation
 from .local_routing import POINTS
 from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresence
 from .postgres_console_reads import DASHBOARD_MAX, PostgresConsoleReads, _cursor
+from .postgres_driver_business import (CODE_HOURS, NOTE_MAX, PAGE_MAX, POLICIES, REASONS,
+                                       PostgresDriverBusiness, settings as business_settings)
 from . import pilot_accounts
 from .app import Problem
 from .postgres_pilot_accounts import _digest, _principal
@@ -83,6 +85,76 @@ _ride = (("ride_id", _id), ("version", _version))
 _mutate = (("key", _id),) + _ride
 _catalog = _choice(POINTS)
 
+
+def _optional_id(value):
+    return None if value is None else _id(value)
+
+
+def _strict_bool(value):
+    if type(value) is not bool:
+        raise ReservationError("INVALID_CHOICE")
+    return value
+
+
+def _settings(value):
+    # Reject non-scalar/unhashable workdays and overlarge nested structures
+    # before canonical settings() checks exact fields, limits, hours and days.
+    if (type(value) is not dict or type(value.get("workdays")) is not list
+            or len(value["workdays"]) > 7 or any(type(d) is not int for d in value["workdays"])):
+        raise ReservationError("INVALID_SETTINGS")
+    return business_settings(value)
+
+
+def _note(value):
+    if type(value) is not str or len(value) > NOTE_MAX:
+        raise ReservationError("INVALID_NOTE")
+    return value
+
+
+def _policy(value):
+    if type(value) is not str or value not in POLICIES:
+        raise ReservationError("INVALID_POLICY")
+    return value
+
+
+_business_version = _number(1, 2**62)
+_business_key = (("key", _id),)
+_BUSINESS_FIELDS = MappingProxyType({
+    "business": (),
+    "configure": _business_key + (("expected_version", _number(0, 2**62)), ("body", _settings)),
+    "issue_code": _business_key + (("hours", _number(*CODE_HOURS)),),
+    "customers": (("limit", _number(1, PAGE_MAX)), ("after", _optional_id)),
+    "remove_customer": _business_key + (("rider", _id), ("expected_version", _business_version)),
+    "set_note": _business_key + (("rider", _id), ("expected_version", _business_version), ("note", _note)),
+    "propose": _business_key + (("rider", _id), ("start", _when), ("end", _when),
+                                ("seats", _number(1, 6)), ("fare_cents", _number(1, 1000000))),
+    "withdraw": _business_key + (("proposal", _id), ("version", _business_version)),
+    "upcoming": (("limit", _number(1, PAGE_MAX)),),
+    "proposals": (),
+    "join": _business_key + (("code", lambda v: _text(v, 3, 20)), ("consent", _strict_bool)),
+    "leave": _business_key + (("driver", _id),),
+    "prefer": _business_key + (("ride", _id), ("version", _business_version), ("driver", _id), ("policy", _policy)),
+    "answer": _business_key + (("proposal", _id), ("version", _business_version), ("accept", _strict_bool)),
+    "my_drivers": (),
+    "passenger_proposals": (),
+})
+
+# Business SQL diagnostics are not a public message channel. Only the known
+# domain errors and strict boundary/session errors can be returned by these
+# actions; the existing HTTP response never includes exception details.
+_BUSINESS_ERRORS = frozenset({
+    "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "INVALID_FIELDS", "INVALID_ID",
+    "INVALID_NUMBER", "INVALID_TIME", "INVALID_CHOICE", "INVALID_SETTINGS",
+    "INVALID_NOTE", "INVALID_POLICY", "INVALID_WINDOW", "STALE_VERSION",
+    "STALE_RIDE", "BUSINESS_REQUIRED", "CONSENT_REQUIRED", "CUSTOMER_LIMIT",
+    "NOT_YOUR_CUSTOMER", "NOT_YOUR_DRIVER", "NOT_OPEN", "NO_SUCH_CODE",
+    "CODE_EXPIRED", "CODE_USED", "TOO_MANY_TRIES", "NOTICE_REQUIRED",
+    "TOO_FAR_AHEAD", "ALREADY_OFFERED", "IDEMPOTENCY_MISMATCH", "CONFLICT",
+    "RETRY_SAME_KEY", "DRIVER_INELIGIBLE", "COMPLIANCE_HOLD",
+    "PREFERRED_DRIVER", "OWN_CUSTOMERS_ONLY", "UNAVAILABLE", *REASONS,
+})
+
+
 # All public fields are explicitly enumerated. Neither a caller-supplied actor
 # nor a provider/payment evidence flag nor arbitrary coordinates can enter.
 _FIELDS = MappingProxyType({
@@ -96,6 +168,8 @@ _FIELDS = MappingProxyType({
     "revoke": (),
     "discover": _ride + (("limit", _number(1, MAX_INVITATIONS)),),
     "offer": _mutate + (("fare_cents", _number(1, 1000000)),),
+    "decline_invitation": _mutate,
+    "driver_online_status": (),
     "reserve": _mutate + (("offer_id", _id),),
     "cancel": _mutate,
     "release": _mutate,
@@ -116,6 +190,7 @@ _FIELDS = MappingProxyType({
     "driver_vehicles": (),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
+    **_BUSINESS_FIELDS,
 })
 
 
@@ -153,9 +228,12 @@ class PostgresProtectedPreview:
         self._authorization = TestPaymentEvidenceStore(connect, schema)
         self._capture = TestCaptureEvidenceStore(connect, schema)
         self._console = PostgresConsoleReads(connect, schema)
+        self._business = PostgresDriverBusiness(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
+            "decline_invitation": self._rides.decline_invitation,
+            "driver_online_status": self._dispatch.online_status,
             "reserve": self._reserve, "cancel": self._rides.cancel,
             "release": self._rides.release, "assign": self._rides.assign,
             "arrive": self._rides.arrive, "release_assignment": self._rides.release_assignment,
@@ -168,6 +246,14 @@ class PostgresProtectedPreview:
             "driver_ride": self._driver_ride,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
+            "business": self._business.business, "configure": self._business.configure,
+            "issue_code": self._business.issue_code, "customers": self._business.customers,
+            "remove_customer": self._business.remove_customer, "set_note": self._business.set_note,
+            "propose": self._business_propose, "withdraw": self._business.withdraw,
+            "upcoming": self._business.upcoming, "proposals": self._driver_proposals,
+            "join": self._business.join, "leave": self._business.leave, "prefer": self._business.prefer,
+            "answer": self._business.answer, "my_drivers": self._business.my_drivers,
+            "passenger_proposals": self._passenger_proposals,
             "publish_catalog": self._publish_catalog,
         })
 
@@ -190,8 +276,20 @@ class PostgresProtectedPreview:
             result = self._commands[action](token, *args)
         return _json_safe(result)
 
+    def _business_propose(self, token, key, rider, start, end, seats, fare_cents):
+        # The canonical command's internal receipt includes private helper
+        # fields; expose only its public view, including on replay.
+        result = self._business.propose(token, key, rider, start, end, seats, fare_cents)
+        return self._business._public(result)
+
+    def _driver_proposals(self, token):
+        return self._business.proposals(token, "driver")
+
+    def _passenger_proposals(self, token):
+        return self._business.proposals(token, "passenger")
+
     def _driver_dashboard(self, token, closed_limit, closed_before):
-        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True)
+        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True, include_declines=True)
 
     def _test_reference(self, kind, reservation):
         # Stable across process restarts and retries, separate from actual
@@ -303,6 +401,8 @@ class PostgresProtectedPreview:
                            JOIN synthetic_dispatch_context c ON c.ride_id=r.id
                            WHERE i.driver_id=%s AND i.ride_version=r.version
                              AND r.status='REQUESTED' AND i.expires_at>clock_timestamp()
+                             AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                               AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)
                            ORDER BY i.expires_at,r.id LIMIT 32""", (actor,))
             result = [{"ride_id": str(r), "version": v, "start": start, "end": end,
                        "seats": seats, "expires_at": exp, "pickup": pickup}
@@ -342,6 +442,8 @@ class PostgresProtectedPreview:
                              JOIN synthetic_dispatch_context c ON c.ride_id=r.id
                              WHERE i.driver_id=%s AND r.status='REQUESTED' AND i.ride_version=r.version
                                AND i.expires_at>clock_timestamp() AND o.expires_at>clock_timestamp()
+                               AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                                 AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)
                            ) active ORDER BY priority,window_start,id LIMIT %s""",(actor,actor,limit+1))
             rows=cur.fetchall()
         return {"rides":[self._driver_ride_view(row) for row in rows[:limit]],
@@ -366,7 +468,9 @@ class PostgresProtectedPreview:
                         WHERE r.id=%s AND (
                           (r.status='REQUESTED' AND EXISTS (SELECT 1 FROM invitation i
                             WHERE i.ride_id=r.id AND i.ride_version=r.version AND i.driver_id=%s
-                              AND i.expires_at>clock_timestamp()))
+                              AND i.expires_at>clock_timestamp()
+                              AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                                AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)))
                           OR h.id IS NOT NULL)
                         FOR SHARE OF r""",(actor,actor,ride,actor))
             row = cur.fetchone()
@@ -663,6 +767,7 @@ def serve_preview_request(handler, runtime):
     local Host/Origin/header validation, budgets, HttpOnly cookie, CSRF marker
     and response headers. No authorization-bearing token in a response body.
     """
+    action = None
     try:
         if handler.server.config.mode not in ("local","container-local"):
             raise Problem(403,"PostgreSQL core preview is local only")
@@ -715,8 +820,11 @@ def serve_preview_request(handler, runtime):
         return handler.respond(exc.status,{"error":exc.message})
     except ReservationError as exc:
         code = exc.code if re.fullmatch(r"[A-Z_]{1,48}",exc.code) else "REQUEST_REJECTED"
+        if action in _BUSINESS_FIELDS and code not in _BUSINESS_ERRORS:
+            code = "REQUEST_REJECTED"
         status = {"UNAUTHENTICATED":401,"FORBIDDEN":403,"NOT_FOUND":404,
-                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503}.get(code,400 if code.startswith("INVALID_") else 409)
+                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503,
+                  "TOO_MANY_TRIES":429}.get(code,400 if code.startswith("INVALID_") else 409)
         return handler.respond(status,{"error":code})
     except (ValueError, TypeError, OverflowError, RecursionError, KeyError):
         return handler.respond(400,{"error":"Invalid request"})

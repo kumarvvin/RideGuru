@@ -403,6 +403,33 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(http("/pg-preview/driver_dashboard",{**board_fields,"driver_id":uid()},driver)[0],400)
         self.assertEqual(http("/pg-preview/driver_dashboard",{**board_fields,"closed_before":"invalid"},driver)[0],400)
         self.assertEqual(run("driver_dashboard",board_fields,driver)["closed"],[])
+        self.assertEqual(http("/pg-preview/driver_online_status",{},rider)[0],403)
+        self.assertEqual(http("/pg-preview/driver_online_status",{"driver_id":uid()},driver)[0],400)
+        self.assertEqual(http("/pg-preview/driver_online_status",{},driver,{"Authorization":""})[0],401)
+        self.assertEqual(run("driver_online_status",{},driver)["state"],"OFFLINE")
+        later=datetime.now(timezone.utc)+timedelta(hours=2)
+        ignored=run("request",{"key":uid(),"start":later.isoformat(),
+                     "end":(later+timedelta(hours=1)).isoformat(),"seats":2},rider)
+        ignored_ctx={"ride_id":ignored["ride_id"],"version":1}
+        run("set_pickup",{**ignored_ctx,"pickup":"IAH","mode":"NEARBY"},rider)
+        lease=run("enable",{"consent_seconds":120,"online_seconds":60},driver)
+        self.assertEqual(run("driver_online_status",{},driver)["publication"],"UNKNOWN")
+        run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},driver)
+        self.assertEqual(run("driver_online_status",{},driver)["publication"],"CONFIRMED")
+        self.assertEqual(run("discover",{**ignored_ctx,"limit":1},rider)["created"],1)
+        self.assertTrue(run("driver_dashboard",board_fields,driver)["invitations"])
+        decline={**ignored_ctx,"key":uid()}
+        self.assertEqual(http("/pg-preview/decline_invitation",decline,rider)[0],403)
+        result=run("decline_invitation",decline,driver)
+        self.assertEqual(result["status"],"DECLINED")
+        self.assertEqual(run("decline_invitation",decline,driver),result)
+        self.assertEqual(run("driver_dashboard",board_fields,driver)["invitations"],[])
+        self.assertEqual(run("driver_invitations",{},driver)["invitations"],[])
+        self.assertEqual(run("driver_current_rides",{"limit":32},driver)["rides"],[])
+        self.assertEqual(http("/pg-preview/driver_ride",{"ride_id":ignored["ride_id"]},driver)[0],404)
+        self.assertEqual(http("/pg-preview/offer",{**ignored_ctx,"key":uid(),"fare_cents":7500},driver)[0],409)
+        self.assertEqual(run("passenger_ride",{"ride_id":ignored["ride_id"]},rider)["status"],"REQUESTED")
+        run("cancel",{**ignored_ctx,"key":uid()},rider)
         start=datetime.now(timezone.utc)+timedelta(seconds=8)
         made=run("request",{"key":uid(),"start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),"seats":2},rider)
         ride=made["ride_id"]
@@ -418,6 +445,7 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(held["payment_status"],"AUTHORIZED_TEST")
         driver=login("driver_one")  # fresh signed-in browser/session
         with patch.object(runtime._client,"eval",side_effect=AssertionError("Redis after hold")) as cache:
+            self.assertEqual(run("driver_online_status",{},driver)["state"],"BUSY")
             recovered=run("driver_current_rides",{"limit":32},driver)
             self.assertEqual([(x["ride_id"],x["fare_cents"]) for x in recovered["rides"]],[(ride,7500)])
             self.assertEqual(run("driver_ride",{"ride_id":ride},driver)["status"],"RESERVED_TEST")
@@ -450,6 +478,170 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(http("/pg-preview/driver_dashboard",board_fields,driver)[0],401)
         self.assertEqual(run("logout",{},rider)["logged_out"],True)
         self.assertEqual(http("/pg-preview/history",{"limit":1},rider)[0],401)
+
+    def test_actual_http_business_commands_scoped_consented_and_idempotent(self):
+        """All business writes use canonical PostgreSQL commands, no mock outcomes."""
+        from zoneinfo import ZoneInfo
+        env = self._startup_env()
+        runtime = open_preview_runtime(env)
+        self.addCleanup(runtime.close)
+        server = StagingServer(Config(0,"local","127.0.0.1"),None,".",pg_runtime=runtime)
+        host = "127.0.0.1:" + str(server.server_port)
+        server.config = Config(server.server_port,"local",host)
+        thread = Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+        self.addCleanup(stop)
+
+        def http(action, body, session=None, overrides=None):
+            headers = {"Host":host,"Origin":"http://"+host,"Content-Type":"application/json"}
+            if session:
+                headers.update({"Cookie":session[0],"Authorization":"Bearer "+session[1]})
+            headers.update(overrides or {})
+            conn = HTTPConnection("127.0.0.1",server.server_port,timeout=5)
+            try:
+                conn.request("POST","/pg-preview/"+action,body=json.dumps(body),headers=headers)
+                response=conn.getresponse()
+                self.assertEqual(response.getheader("Cache-Control"),"no-store")
+                return response.status,response.getheader("Set-Cookie"),json.loads(response.read())
+            finally:
+                conn.close()
+
+        def run(action,body,session):
+            status,_,result = http(action,body,session)
+            self.assertEqual(status,200,(action,status,result))
+            return result
+
+        def rejects(action,body,session,status,code=None,headers=None):
+            actual,_,result=http(action,body,session,headers)
+            self.assertEqual(actual,status,(action,actual,result))
+            if code:
+                self.assertEqual(result,{"error":code})
+
+        passwords=json.loads(env["STAGING_PG_TEST_PASSWORDS"])
+        def login(name):
+            status,cookie,data=http("login",{"username":name,"password":passwords[name]})
+            self.assertEqual(status,200)
+            self.assertNotIn("token",data)
+            return (cookie.split(";")[0],data["csrf"])
+        rider,other,driver,driver2=(login(n) for n in ("rider_one","rider_two","driver_one","driver_two"))
+        settings={"name":"Synthetic Airport Service","booking_days":7,"notice_minutes":30,
+                  "buffer_minutes":15,"max_rides_per_day":10,"marketplace":"FILL_GAPS",
+                  "workdays":[0,1,2,3,4,5,6],"day_start":"00:00","day_end":"23:59"}
+        cfg={"key":uid(),"expected_version":0,"body":settings}
+        with patch.object(runtime._client,"eval",side_effect=AssertionError("Business must not call Redis")) as cache:
+            rejects("business",{},None,401)
+            rejects("business",{},rider,403,"FORBIDDEN")
+            rejects("business",{},driver,401,headers={"Authorization":""})
+            rejects("business",{},driver,403,headers={"Origin":"https://wrong.invalid"})
+            rejects("configure",{**cfg,"role":"driver"},driver,400,"INVALID_FIELDS")
+            rejects("configure",{**cfg,"body":{**settings,"workdays":[[]]}},driver,400,"INVALID_SETTINGS")
+            rejects("configure",cfg,rider,403,"FORBIDDEN")
+            self.assertFalse(run("business",{},driver)["enabled"])
+            configured=run("configure",cfg,driver)
+            driver_id=configured["driver_id"]
+            self.assertEqual(configured["version"],1)
+            self.assertTrue(run("configure",cfg,driver)["replayed"])
+            rejects("configure",{**cfg,"key":uid()},driver,409,"STALE_VERSION")
+            rejects("configure",{**cfg,"body":{**settings,"name":"Other"}},driver,409,"IDEMPOTENCY_MISMATCH")
+            self.assertEqual(run("configure",{**cfg,"key":uid(),"expected_version":1},driver)["version"],2)
+            self.assertFalse(run("business",{},driver2)["enabled"])
+            issue={"key":uid(),"hours":24}
+            code=run("issue_code",issue,driver)["code"]
+            replay=run("issue_code",issue,driver)
+            self.assertTrue(replay["replayed"])
+            self.assertFalse("code" in replay,"Issue replay returned a code")
+            join={"key":uid(),"code":code,"consent":True}
+            rejects("join",{**join,"consent":False},rider,409,"CONSENT_REQUIRED")
+            rejects("join",{**join,"consent":"true"},rider,400,"INVALID_CHOICE")
+            self.assertEqual(run("join",join,rider)["driver_id"],driver_id)
+            self.assertTrue(run("join",join,rider)["replayed"])
+            rejects("join",{**join,"key":uid()},other,409,"CODE_USED")
+            self.assertEqual(run("my_drivers",{},other),[])
+            self.assertEqual([x["driver_id"] for x in run("my_drivers",{},rider)],[driver_id])
+            rejects("my_drivers",{},driver,403,"FORBIDDEN")
+            board=run("customers",{"limit":1,"after":None},driver)
+            customer=board["customers"][0]
+            rider_id=customer["rider_id"]
+            self.assertIsNone(board["next_after"])
+            self.assertEqual(run("customers",{"limit":1,"after":rider_id},driver)["customers"],[])
+            self.assertEqual(run("customers",{"limit":1,"after":None},driver2)["customers"],[])
+            note={"key":uid(),"rider":rider_id,"expected_version":customer["version"],"note":"Synthetic pickup note"}
+            rejects("set_note",note,driver2,404,"NOT_FOUND")
+            updated=run("set_note",note,driver)
+            self.assertEqual(updated["note"],note["note"])
+            self.assertTrue(run("set_note",note,driver)["replayed"])
+            rejects("set_note",{**note,"key":uid()},driver,409,"STALE_VERSION")
+            # Choose a future Houston local business day, independent of CI clock.
+            tomorrow=datetime.now(ZoneInfo("America/Chicago"))+timedelta(days=1)
+            start=tomorrow.replace(hour=10,minute=0,second=0,microsecond=0)
+            propose={"key":uid(),"rider":rider_id,"start":start.isoformat(),
+                     "end":(start+timedelta(hours=1)).isoformat(),"seats":2,"fare_cents":7800}
+            rejects("propose",propose,driver2,409,"BUSINESS_REQUIRED")
+            made=run("propose",propose,driver)
+            self.assertEqual(made["status"],"PROPOSED")
+            self.assertFalse(any(k.startswith("_") for k in made))
+            self.assertEqual(run("propose",propose,driver)["proposal_id"],made["proposal_id"])
+            self.assertTrue(run("propose",propose,driver)["replayed"])
+            self.assertEqual(run("proposals",{},driver2),[])
+            self.assertEqual([x["proposal_id"] for x in run("proposals",{},driver)],[made["proposal_id"]])
+            rejects("proposals",{"role":"passenger"},rider,400,"INVALID_FIELDS")
+            rejects("proposals",{},rider,403,"FORBIDDEN")
+            rejects("passenger_proposals",{},driver,403,"FORBIDDEN")
+            self.assertEqual(run("passenger_proposals",{},other),[])
+            shown=run("passenger_proposals",{},rider)
+            self.assertEqual([x["proposal_id"] for x in shown],[made["proposal_id"]])
+            self.assertNotIn("rider_id",shown[0])
+            answer={"key":uid(),"proposal":made["proposal_id"],"version":made["version"],"accept":True}
+            rejects("answer",answer,other,404,"NOT_FOUND")
+            rejects("answer",answer,driver,403,"FORBIDDEN")
+            confirmed=run("answer",answer,rider)
+            self.assertEqual(confirmed["status"],"CONFIRMED")
+            self.assertIsNotNone(confirmed["ride_id"])
+            self.assertEqual(run("answer",answer,rider)["ride_id"],confirmed["ride_id"])
+            self.assertTrue(run("answer",answer,rider)["replayed"])
+            rejects("answer",{**answer,"key":uid()},rider,409,"STALE_VERSION")
+            self.assertIn(confirmed["ride_id"],[x["ride_id"] for x in run("upcoming",{"limit":50},driver)])
+            self.assertIn(confirmed["ride_id"],[x["ride_id"] for x in run("history",{"limit":10},rider)])
+            later=start+timedelta(hours=2)
+            second=run("propose",{**propose,"key":uid(),"start":later.isoformat(),
+                                "end":(later+timedelta(hours=1)).isoformat()},driver)
+            withdraw={"key":uid(),"proposal":second["proposal_id"],"version":second["version"]}
+            rejects("withdraw",withdraw,driver2,404,"NOT_FOUND")
+            self.assertEqual(run("withdraw",withdraw,driver)["status"],"WITHDRAWN")
+            self.assertTrue(run("withdraw",withdraw,driver)["replayed"])
+            request=run("request",{"key":uid(),"start":later.isoformat(),
+                                   "end":(later+timedelta(hours=1)).isoformat(),"seats":2},rider)
+            preference={"key":uid(),"ride":request["ride_id"],"version":1,"driver":driver_id,"policy":"ONLY"}
+            rejects("prefer",preference,other,404,"NOT_FOUND")
+            self.assertEqual(run("prefer",preference,rider)["policy"],"ONLY")
+            self.assertTrue(run("prefer",preference,rider)["replayed"])
+            code2=run("issue_code",{"key":uid(),"hours":24},driver)["code"]
+            run("join",{"key":uid(),"code":code2,"consent":True},other)
+            page=run("customers",{"limit":1,"after":None},driver)
+            self.assertIsNotNone(page["next_after"])
+            next_page=run("customers",{"limit":1,"after":page["next_after"]},driver)
+            self.assertNotEqual(page["customers"][0]["rider_id"],next_page["customers"][0]["rider_id"])
+            other_customer=next(c for c in page["customers"]+next_page["customers"] if c["rider_id"]!=rider_id)
+            remove={"key":uid(),"rider":other_customer["rider_id"],"expected_version":other_customer["version"]}
+            self.assertEqual(run("remove_customer",remove,driver)["status"],"REMOVED")
+            self.assertEqual(run("my_drivers",{},other),[])
+            self.assertEqual(run("leave",{"key":uid(),"driver":driver_id},rider)["status"],"LEFT")
+            self.assertEqual(run("my_drivers",{},rider),[])
+            self.assertEqual(run("customers",{"limit":50,"after":None},driver)["customers"],[])
+            cache.assert_not_called()
+        with runtime.preview._db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM ride").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM ride_driver_preference").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT count(*) FROM business_invite_code").fetchone()[0],2)
+            stored=json.dumps([r[0] for r in c.execute("SELECT response FROM business_command_receipt").fetchall()])
+            self.assertFalse(code in stored,"Plain invitation code persisted")
+            self.assertFalse(code2 in stored,"Plain invitation code persisted")
+        run("logout",{},driver)
+        rejects("business",{},driver,401)
 
     def test_actual_staging_entrypoint_profile_restart(self):
         env = self._startup_env()
@@ -765,6 +957,105 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                             expect(rider.locator("#ride-status")).to_have_text("CANCELED")
                             expect(rider.locator("#receipt-panel")).to_be_hidden()
                             self.assertEqual(rider.locator("#receipt-amount").text_content(),"")
+
+                            # Business B: configure and issue a code through
+                            # the actual canonical adapter; passenger actions
+                            # below use the real browser and HTTP transport.
+                            from zoneinfo import ZoneInfo
+                            settings={"name":"Synthetic Airport Service","booking_days":7,
+                                      "notice_minutes":30,"buffer_minutes":15,"max_rides_per_day":10,
+                                      "marketplace":"FILL_GAPS","workdays":[0,1,2,3,4,5,6],
+                                      "day_start":"00:00","day_end":"23:59"}
+                            cfg=run("configure",{"key":uid(),"expected_version":0,"body":settings},token=driver_token)
+                            driver_id=cfg["driver_id"]
+                            code=run("issue_code",{"key":uid(),"hours":24},token=driver_token)["code"]
+                            expect(rider.locator("#business-state")).to_have_text("No connected driver businesses.")
+                            rider.locator("#business-code").fill(code)
+                            rider.locator("#business-join").click()
+                            expect(rider.locator("#message")).to_have_text("Enter a code and confirm your consent.")
+                            rider.locator("#business-consent").check()
+                            rider.locator("#business-join").click()
+                            expect(rider.locator("#message")).to_have_text("Business membership: ACTIVE")
+                            expect(rider.locator("#business-list")).to_contain_text(settings["name"])
+                            self.assertEqual(rider.locator("#business-code").input_value(),"")
+                            expect(rider.locator("#business-consent")).not_to_be_checked()
+                            self.assertTrue(rider.evaluate("localStorage.length === 0 && sessionStorage.length === 0"))
+                            other.locator("#business-code").fill(code)
+                            other.locator("#business-consent").check()
+                            with other.expect_response(lambda r:r.url==origin+"/pg-preview/join") as denied:
+                                other.locator("#business-join").click()
+                            self.assertEqual(denied.value.status,409)
+                            expect(other.locator("#message")).to_have_text("CODE_USED")
+                            expect(other.locator("#business-state")).to_have_text("No connected driver businesses.")
+                            customer=run("customers",{"limit":10,"after":None},token=driver_token)["customers"][0]
+                            t=(datetime.now(ZoneInfo("America/Chicago"))+timedelta(days=1)).replace(hour=10,minute=0,second=0,microsecond=0)
+                            def make_proposal(start):
+                                return run("propose",{"key":uid(),"rider":customer["rider_id"],
+                                    "start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),
+                                    "seats":2,"fare_cents":7800},token=driver_token)
+                            accepted=make_proposal(t)
+                            declined=make_proposal(t+timedelta(hours=2))
+                            rider.locator("#business-refresh").click()
+                            expect(rider.locator("#message")).to_have_text("Driver businesses and proposals refreshed.")
+                            other.locator("#business-refresh").click()
+                            expect(other.locator("#business-proposals")).to_have_text("No ride proposals.")
+                            expect(other.locator("#business-proposals [data-proposal]")).to_have_count(0)
+                            row=rider.locator('[data-proposal="'+accepted["proposal_id"]+'"]')
+                            expect(row).to_contain_text("Proposed fare $78.00 USD")
+                            rider.once("dialog",lambda d:d.accept())
+                            row.get_by_role("button",name="Confirm request").click()
+                            expect(rider.locator("#message")).to_contain_text("Proposal: CONFIRMED")
+                            expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                            expect(rider.locator("#missing-pickup")).to_be_visible()
+                            expect(rider.locator("#discover")).to_be_disabled()
+                            confirmed_id=rider.locator("#ride-id").input_value()
+                            rider.locator("#proposal-pickup").select_option("IAH")
+                            rider.locator("#proposal-save-pickup").click()
+                            expect(rider.locator("#message")).to_have_text("Pickup saved. Continue with driver discovery.")
+                            expect(rider.locator("#ride-pickup")).to_have_text("IAH")
+                            expect(rider.locator("#discover")).to_be_enabled()
+                            expect(rider.locator("#missing-pickup")).to_be_hidden()
+                            expect(rider.locator("#save-preference")).to_be_disabled()
+                            row=rider.locator('[data-proposal="'+declined["proposal_id"]+'"]')
+                            rider.once("dialog",lambda d:d.accept())
+                            row.get_by_role("button",name="Decline proposal").click()
+                            expect(rider.locator("#message")).to_have_text("Proposal: DECLINED")
+                            expect(row).to_contain_text("Proposal: DECLINED")
+                            rider.locator("#delay").fill("120")
+                            rider.locator("#request").click()
+                            expect(rider.locator("#message")).to_contain_text("Request created")
+                            preferred_id=rider.locator("#ride-id").input_value()
+                            rider.locator("#preferred-driver").select_option(driver_id)
+                            rider.locator("#preferred-policy").select_option("FIRST")
+                            rider.once("dialog",lambda d:d.accept())
+                            rider.locator("#save-preference").click()
+                            expect(rider.locator("#message")).to_have_text("Driver preference recorded: FIRST")
+                            expect(rider.locator("#save-preference")).to_be_disabled()
+                            rider.locator("#logout").click()
+                            expect(rider.locator("#message")).to_have_text("Signed out.")
+                            expect(rider.locator("#business-list [data-driver]")).to_have_count(0)
+                            login(rider,"rider_one","passenger")
+                            expect(rider.locator("#business-list")).to_contain_text(settings["name"])
+                            expect(rider.locator('[data-proposal="'+accepted["proposal_id"]+'"]')).to_contain_text("CONFIRMED")
+                            rider.once("dialog",lambda d:d.accept())
+                            rider.get_by_role("button",name="Leave "+settings["name"]).click()
+                            expect(rider.locator("#message")).to_have_text("Business membership: LEFT")
+                            expect(rider.locator("#business-state")).to_have_text("No connected driver businesses.")
+                            with runtime.preview._db.transaction() as c:
+                                self.assertEqual(c.execute("SELECT status FROM business_customer WHERE driver_id=%s AND rider_id=%s",
+                                                           (driver_id,customer["rider_id"])).fetchone()[0],"LEFT")
+                                confirmed_row=c.execute("SELECT status,ride_id FROM business_proposal WHERE id=%s",
+                                                        (accepted["proposal_id"],)).fetchone()
+                                self.assertEqual((confirmed_row[0],str(confirmed_row[1])),("CONFIRMED",confirmed_id))
+                                self.assertEqual(c.execute("SELECT status,ride_id FROM business_proposal WHERE id=%s",
+                                                           (declined["proposal_id"],)).fetchone(),("DECLINED",None))
+                                self.assertEqual(c.execute("SELECT policy FROM ride_driver_preference WHERE ride_id=%s",
+                                                           (confirmed_id,)).fetchone()[0],"ONLY")
+                                self.assertEqual(c.execute("SELECT policy FROM ride_driver_preference WHERE ride_id=%s",
+                                                           (preferred_id,)).fetchone()[0],"FIRST")
+                                self.assertEqual(c.execute("SELECT count(*) FROM reservation WHERE ride_id IN (%s,%s)",
+                                                           (confirmed_id,preferred_id)).fetchone()[0],0)
+                                self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],1)
 
                             # No overflow or JS errors at either viewport.
                             for page in (rider,driver,other):
