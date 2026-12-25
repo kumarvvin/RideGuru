@@ -109,3 +109,33 @@ build-context allowlisting of the pinned PostgreSQL/Redis requirements;
 do not loosen the context allowlist or treat local profile success as
 approval for Railway HTTPS or remote service access. No production providers or real personal data are
 enabled. No Railway operation is authorized by this document.
+
+
+### Explicit passenger browser acceptance (development only)
+
+The existing combined-service HTTP test suite remains unchanged in discovery.
+Run the explicit real browser method with the existing isolated PostgreSQL
+and disposable Redis settings and Playwright/Chromium installed:
+
+```sh
+PYTHONPATH=tests RIDEGURU_REQUIRE_PG_TESTS=1 RIDEGURU_REQUIRE_REDIS_TESTS=1 \
+  python -m unittest -v test_pg_redis_preview_http.PassengerBrowserAcceptance.browser_passenger_recovery
+```
+
+Set RIDEGURU_TEST_CHROMIUM_BIN only when using a separately installed local
+Chromium executable; otherwise Playwright uses its own installed Chromium.
+The test uses two viewports (1280×900 and 390×844), a fresh synthetic schema
+for each, and independent passenger, driver and other-passenger browser
+contexts. It verifies the real UI request/discovery/offer/hold path,
+cross-account history and detail denial, logout/sign-in history recovery,
+cancellation, no Redis discovery after hold, durable canceled ride and
+reservation, simulated authorization and no capture. It blocks nonlocal
+browser requests and checks narrow-screen overflow and JS errors. No fake
+API response, live GPS, real payment, or production data.
+
+This is a protected workbench acceptance slice, not the separate Claude
+driver UI or full passenger app. Full completion/PIN/journal is already
+covered by actual HTTP tests; the full role-specific browser journey and
+mandatory real-service browser job remain coordinated with #215. Browser
+execution requires both real services and a browser; compile or discovery
+alone is not a pass. No CI workflow or deployment changes are made here.
