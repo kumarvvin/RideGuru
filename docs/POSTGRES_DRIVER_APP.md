@@ -12,7 +12,7 @@ The existing SQLite driver app (`web/app.html`), including My business, is uncha
 | 2. Invitations and offers | Refreshes requests, enters a fare and sends an offer | `driver_invitations`, `offer` |
 | 3. Assigned ride | Sees the passenger's booking and their own fare, confirms the vehicle | `driver_ride`, `assign` |
 | 4. Pickup to drop-off | Marks arrived, enters the passenger's PIN (a wrong PIN is refused and counted), starts, completes; retries an unconfirmed test payment with the same command | `arrive`, `start_ride`, `complete_ride`; `release` / `release_assignment` before start |
-| 5. Navigation and earnings | Opens Google or Apple Maps to the pickup area; sees each completed trip's fare and the session total | external link (no server call), `completion_status` |
+| 5. Navigation, history and earnings | Opens Google or Apple Maps to the pickup area. Sees vehicle and driver verification status, the upcoming schedule, and closed-trip history with payment state and captured test gross, paged | external link (no server call), `driver_dashboard` (#221), `completion_status` |
 
 Each write sends one idempotency key per distinct command. A retry after a network error replays the stored result and never books twice; the test retries an offer with the same key and checks there is one offer row.
 
@@ -31,10 +31,9 @@ The page labels each of these "Not available yet" and never simulates a result:
 - **Declining an invitation.** There is no decline action, so the button is disabled with a note that the request expires on its own. The test checks that `/pg-preview/decline` is an unknown action.
 - **Passenger readiness and contact** (flight status, at-curb, notes).
 - **Drop-off.** The runtime records a pickup area only, so navigation goes to pickup.
-- **Vehicle details** (make, model, plate) and **verification expiry**.
-- **Trip history and earnings across sessions.** `history` is passenger-only (403 for a driver). The earnings card lists the trips completed in this page session, each read back from `completion_status`.
-- **Completed trips from earlier sign-ins.** `driver_current_rides` lists active offers and holds only, so a completed trip, including one with an unconfirmed payment, isn't shown after re-login. A reload also resets the CSRF marker; sign in again.
-- **My business** (customers, invite codes, preferred bookings, proposals). These are in PostgreSQL (#189, #207), but the protected HTTP contract doesn't expose them.
+- **Vehicle details** (make, model, plate) and adding or renewing a vehicle. Verification status and expiry are shown read-only from `driver_dashboard`.
+- **Net earnings, payouts and expenses.** The history card sums `captured_gross_cents` of the listed trips only. That is test gross, not net pay, and not an all-time total.
+- **Retrying an unconfirmed payment after re-login.** Completed trips appear in the dashboard history with their payment state, but the same-key retry is possible only while the page still holds the original completion. A reload also resets the CSRF marker; sign in again.
 
 ## What PostgreSQL holds after one trip
 
@@ -71,3 +70,38 @@ Payment is simulated (`AUTHORIZED_TEST`, `CAPTURED_TEST`); no card is charged.
   It is the browser journey against the real `staging.py` entrypoint, in Chromium at 1280×800 and 390×844. At every step it checks there is no horizontal overflow and no page errors, and that feedback is visible in the viewport. CI's database job has no browser, so this file is outside its patterns. Run it with the same service variables as the integration suites:
 
       python -m unittest discover -s tests -p "e2e_pg_driver_journey.py" -v
+
+## Security checks (#223 acceptance, driver UI)
+
+`test_session_role_and_access_controls` runs in a real browser on the real staging server and checks:
+- A driver session can't use passenger reads (403), and can't read an unknown or another driver's ride (404).
+- The HttpOnly cookie without the CSRF marker is refused, and so is a cookie sent from another Origin (403).
+- An unknown action (404) or an extra field such as `driver_id` (400) is refused, not ignored.
+- Signing in elsewhere rotates the session. The page's next action returns to sign-in with "Your session ended", clears every driver panel, and the old marker gets 401. Signing out revokes it too.
+- The page keeps nothing in `localStorage`, `sessionStorage` or readable cookies. The static test also bans `innerHTML`, `eval` and similar, so server text is only ever set as text.
+
+There is no AI agent or model in the driver app. #223's agent tool gateway is a separate, Codex-owned proposal awaiting scope review.
+
+## My business (#221 increment B)
+
+Business management uses only #225's driver actions: `business`, `configure`, `issue_code`, `customers`, `set_note`, `remove_customer`, `propose`, `withdraw`, `proposals`, `upcoming`.
+- **Settings:** name, booking horizon, notice, buffer, daily limit, marketplace mode, working days and hours (Houston). Saves use the server version, so a stale form is refused.
+- **Invite codes:** single use, shown once and never stored by the page. A same-key replay says the code was already issued rather than inventing one. A successful code frees its key, so the next click creates a new code.
+- **Customers:** listed with a private note and Remove (which asks for confirmation). Both writes send the customer's current version.
+- **Proposals:**
+  - The pickup is entered in Houston time, whatever the device's zone.
+  - A double tap or an identical resubmission replays the same command, so it can't create a duplicate.
+  - Proposed rides can be withdrawn.
+  - When the customer accepts, the page says "ride requested". It never claims a booking or payment.
+- **Upcoming:** the customer bookings that name this driver.
+
+Tests on the real runtime:
+- `test_business_actions_authorization_and_duplicates` checks:
+  - passenger/driver role refusals, and another driver's customers being invisible and immutable
+  - stale versions → 409; consent required; single-use code
+  - same-key replays of configure, issue_code (no code on replay), propose and answer
+  - only the intended passenger can answer; one ride per accepted proposal
+- The browser tests `test_desktop_business_screens` and `test_mobile_business_screens` run the screens on the real `staging.py`, with the browser in another time zone. They check that a double tap and a resubmission leave one proposal. In SQL: CONFIRMED and WITHDRAWN proposals, 10:00 Houston pickup, the saved note, the customer REMOVED, and one invite code.
+
+## Sign-in readiness (slow networks)
+Sign-in reads vehicles, current rides, the dashboard and business before the driver screens appear; `#app[data-ready=true]` marks that point and `main[aria-busy]` marks any running action. A click while another action runs says "Still working on the last action" instead of being dropped silently. The browser journey re-logs in under 450 ms emulated latency (real responses) and makes one real Refresh click, which must show "Booked by passenger".

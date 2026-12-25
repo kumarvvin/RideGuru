@@ -58,15 +58,26 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             time.sleep(.1)
         self.fail("staging.py did not become ready")
 
-    def relogin(self, page, driver_name, password):
-        # A reload drops all page memory (CSRF marker, keys, ride list); sign in again.
+    def relogin(self, page, driver_name, password, latency_ms=0):
+        # A reload drops all page memory (CSRF marker, keys, ride list); sign in again. With latency_ms the
+        # sign-in runs on a slow network (Chromium emulation, real responses) and the test does NOT wait for
+        # the ready marker: it acts on the first visible control, as a person would.
         from playwright.sync_api import expect
         page.reload()
+        cdp = None
+        if latency_ms:
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": latency_ms,
+                                                          "downloadThroughput": -1, "uploadThroughput": -1})
         page.select_option("#username", driver_name)
         page.fill("#password", password)
         page.click("button[type=submit]")
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#recover-note")).to_contain_text("Read from the server")
+        if not latency_ms:
+            expect(page.locator("#app")).to_have_attribute("data-ready", "true")
+        return cdp
 
     def journey(self, layout, driver_name, unconfirmed_capture=False):
         from playwright.sync_api import sync_playwright, expect
@@ -99,7 +110,15 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                     if len(completions) == 1:
                         body["payment_status"] = "AUTHORIZED_TEST"
                     route.fulfill(response=response, json=body)
+                def dashboard_route(route):
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        for row in body["closed"]:
+                            row.update(payment_status="AUTHORIZED_TEST", captured_gross_cents=None)
+                    route.fulfill(response=response, json=body)
                 page.route("**/pg-preview/complete_ride", complete_route)
+                page.route("**/pg-preview/driver_dashboard", dashboard_route)
                 page.route("**/pg-preview/completion_status", status_route)
 
             def check(name):
@@ -129,6 +148,12 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#vehicle-none")).to_be_hidden()
             expect(page.locator("#go-online")).to_be_enabled()
             expect(page.locator("#message")).to_contain_text("Signed in.")
+            # Dashboard (#221): read-only vehicle and driver verification, empty history.
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            expect(page.locator("#vehicle-status")).to_contain_text("Verified to")
+            expect(page.locator("#driver-status")).to_contain_text("eligible for rides")
+            expect(page.locator("#history-summary")).to_have_text("No closed bookings yet.")
+            expect(page.locator("#earned")).to_have_text("$0.00")
             page.select_option("#location", "IAH")
             page.click("#go-online")
             expect(page.locator("#online-pill")).to_have_text("Online")
@@ -153,16 +178,21 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
             # Re-login recovers the pending offer and own fare from PostgreSQL, not page memory.
-            self.relogin(page, driver_name, pw[driver_name])
+            # Slow network (Codex's 450 ms reproduction): the visible controls must already be usable.
+            cdp = self.relogin(page, driver_name, pw[driver_name], latency_ms=450)
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#app")).to_have_attribute("data-ready", "true")   # shown only once ready
             expect(page.locator("#online-pill")).to_have_text("Unknown")   # never assumed after sign-in
             offer = client.run("passenger_ride", {"ride_id": ride}, rider)["offers"][0]
             self.assertEqual(offer["fare_cents"], 7600)
             client.run("reserve", {"ride_id": ride, "version": 1, "key": uid(), "offer_id": offer["offer_id"]}, rider)
-            # 3. Assigned ride, with navigation to the pickup area.
+            # 3. Assigned ride, with navigation to the pickup area. One real Refresh click, still at 450 ms.
             page.click("#refresh-ride")
             expect(page.locator("#ride-state")).to_have_text("Booked by passenger")
+            cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0,
+                                                          "downloadThroughput": -1, "uploadThroughput": -1})
+            cdp.detach()
             google = page.locator("#nav-google")
             expect(google).to_be_visible()
             self.assertIn("destination=29.9902,-95.3368", google.get_attribute("href"))
@@ -178,6 +208,9 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
             expect(page.locator("#act-arrive")).to_be_visible()
+            expect(page.locator("#schedule li")).to_have_count(1)
+            expect(page.locator("#schedule")).to_contain_text("Heading to pickup")
+            expect(page.locator("#schedule")).to_contain_text("$76.00")
             check("04b-recovered")
             # 4. Arrive, wrong PIN, right PIN, start and complete.
             page.click("#arrive")
@@ -200,6 +233,7 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 # Unconfirmed: no "You earned", no total, and a retry of the *same* command.
                 expect(page.locator("#receipt-fare")).to_have_text("Fare $76.00")
                 expect(page.locator("#earned")).to_have_text("$0.00")
+                expect(page.locator("#trips")).to_contain_text("payment authorized, not captured")
                 expect(page.locator("#pay-note")).to_contain_text("Retry resends the same completion")
                 expect(page.locator("#act-retry")).to_be_visible()
                 expect(page.locator("#act-complete")).to_be_hidden()
@@ -210,6 +244,11 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 self.assertEqual(completions[0], completions[1], "retry must reuse the idempotency key")
             # 5. Earnings from the completion record.
             expect(page.locator("#earned")).to_have_text("$76.00")
+            expect(page.locator("#trips li")).to_have_count(1)
+            expect(page.locator("#trips")).to_contain_text("Completed")
+            expect(page.locator("#trips")).to_contain_text("payment captured (test)")
+            expect(page.locator("#history-summary")).to_have_text("Showing 1 of 1 closed booking, newest first.")
+            expect(page.locator("#schedule")).to_contain_text("No booked rides")
             expect(page.locator("#receipt-fare")).to_have_text("You earned $76.00")
             expect(page.locator("#nav")).to_be_hidden()
             expect(page.locator("#pay-note")).to_be_hidden()
@@ -236,6 +275,173 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 frm = f'"{schema}".{table} {alias}' + ("" if alias == "o" else f', "{schema}".reservation r')
                 self.assertEqual(c.execute(f"SELECT count(*) FROM {frm} WHERE {where}", (ride,)).fetchone(),
                                  (1,), table)
+
+    def test_session_role_and_access_controls(self):
+        """#223 security acceptance for the driver UI: revocation, role/owner isolation, CSRF/Origin."""
+        from playwright.sync_api import sync_playwright, expect
+        client, pw, _ = self.staging()
+        base = "http://" + client.host
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport=LAYOUTS["mobile"], device_scale_factor=1)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def call(action, body, csrf):
+                # Same-origin fetch with the page's own cookie; optionally without the CSRF marker.
+                return page.evaluate("""async ([a, b, c]) => { const h = {"Content-Type": "application/json"};
+                    if (c) h.Authorization = "Bearer " + c; const r = await fetch("/pg-preview/" + a,
+                    {method: "POST", headers: h, body: JSON.stringify(b), credentials: "same-origin"});
+                    return [r.status, await r.json()]; }""", [action, body, csrf])
+
+            def sign_in(name):
+                page.select_option("#username", name)
+                page.fill("#password", pw[name])
+                page.click("button[type=submit]")
+                expect(page.locator("#message")).to_contain_text("Signed in.")
+                return page.evaluate("csrf")
+
+            page.goto(base + "/driver")
+            marker = sign_in("driver_one")
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            # Role isolation: a driver session can't use passenger reads; nothing the page stores is secret.
+            self.assertEqual(call("history", {"limit": 5}, marker)[0], 403)
+            self.assertEqual(call("passenger_ride", {"ride_id": uid()}, marker)[0], 403)
+            self.assertEqual(page.evaluate("[localStorage.length, sessionStorage.length, document.cookie]"), [0, 0, ""])
+            # Ownership: another driver's or an unknown ride is not readable.
+            self.assertEqual(call("driver_ride", {"ride_id": uid()}, marker)[0], 404)
+            # CSRF: the HttpOnly cookie alone is not enough.
+            self.assertIn(call("driver_dashboard", {"closed_limit": 10, "closed_before": None}, None)[0], (401, 403))
+            # Unknown action or extra field: refused, not ignored.
+            self.assertEqual(call("driver_earnings", {}, marker)[0], 404)
+            self.assertEqual(call("driver_dashboard", {"closed_limit": 10, "closed_before": None, "driver_id": uid()},
+                                  marker)[0], 400)
+            # Cross-origin request with the cookie: refused by the Origin check.
+            self.assertEqual(client.http("/pg-preview/driver_dashboard", {"closed_limit": 10, "closed_before": None},
+                                         client.login("driver_two", pw["driver_two"]),
+                                         headers={"Origin": "http://evil.example"})[0], 403)
+            # Revocation: the same driver signing in elsewhere rotates this session. The next action
+            # returns the page to sign-in, says why, and clears every driver panel.
+            client.login("driver_one", pw["driver_one"])
+            page.click("#refresh-dash")
+            expect(page.locator("#signin")).to_be_visible()
+            expect(page.locator("#app")).to_be_hidden()
+            expect(page.locator("#message")).to_contain_text("Your session ended")
+            for panel in ("#vehicle-status li", "#trips li", "#schedule li", "#invites .invite"):
+                expect(page.locator(panel)).to_have_count(0)
+            self.assertEqual(call("driver_dashboard", {"closed_limit": 10, "closed_before": None}, marker)[0], 401)
+            # Sign-out revokes too: the old marker and cookie stop working.
+            marker = sign_in("driver_one")
+            page.click("#logout")
+            expect(page.locator("#signin")).to_be_visible()
+            self.assertEqual(call("driver_vehicles", {}, marker)[0], 401)
+            self.assertEqual(errors, [])
+            browser.close()
+
+    def business(self, layout, driver_name):
+        """#221 B screens: settings, invite code, customers, proposals, duplicates refused, real PG rows."""
+        from playwright.sync_api import sync_playwright, expect
+        from zoneinfo import ZoneInfo
+        client, pw, schema = self.staging()
+        rider = client.login("rider_one", pw["rider_one"])
+        shots = os.environ.get("RIDEGURU_E2E_SHOTS")
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport=LAYOUTS[layout], device_scale_factor=1, timezone_id="Europe/London")
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: d.accept())
+
+            def check(name):
+                width = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
+                self.assertLessEqual(width[0], width[1], f"{layout} {name}: horizontal overflow {width}")
+                # Row text stays readable next to its button (no one-character-wide columns).
+                narrow = page.evaluate("""Math.min(1e9, ...[...document.querySelectorAll('ul.plain li > span')]
+                    .filter(e => e.offsetParent).map(e => e.getBoundingClientRect().width))""")
+                self.assertGreater(narrow, 120, f"{layout} {name}: squeezed list text ({narrow}px)")
+                if shots:
+                    Path(shots).mkdir(parents=True, exist_ok=True)
+                    page.screenshot(path=f"{shots}/{layout}-biz-{name}.png", full_page=True)
+
+            page.goto("http://" + client.host + "/driver")
+            page.select_option("#username", driver_name)
+            page.fill("#password", pw[driver_name])
+            page.click("button[type=submit]")
+            expect(page.locator("#biz-pill")).to_have_text("Not set up")
+            expect(page.locator("#biz-more")).to_be_hidden()
+            # Settings: every day, the whole day, own customers only.
+            page.fill("#biz-name", "Synthetic Airport Rides")
+            for box in page.locator("#biz-workdays input").all():
+                box.check()
+            page.fill("#biz-start", "00:00")
+            page.fill("#biz-end", "23:59")
+            page.select_option("#biz-market", "OWN_ONLY")
+            page.click("#biz-save")
+            expect(page.locator("#biz-pill")).to_have_text("Active")
+            expect(page.locator("#biz-summary")).to_contain_text("0 active customers · own customers only")
+            # Invite code: shown once, then used by the passenger (HTTP, explicit consent).
+            page.click("#issue-code")
+            expect(page.locator("#invite-code")).to_be_visible()
+            code = page.inner_text("#invite-code")
+            expect(page.locator("#invite-note")).to_contain_text("Shown once")
+            client.run("join", {"key": uid(), "code": code, "consent": True}, rider)
+            page.click("#refresh-biz")
+            expect(page.locator("#customers li[data-rider]")).to_have_count(1)
+            row = page.locator("#customers li[data-rider]")
+            row.locator(".note").fill("Airport regular")
+            row.locator(".save-note").click()
+            expect(page.locator("#message")).to_have_text("Note saved.")
+            expect(page.locator("#prop-rider")).to_contain_text("Airport regular")
+            check("01-customers")
+            # Proposal for tomorrow 10:00 Houston, entered from a browser in London time.
+            day = (datetime.now(ZoneInfo("America/Chicago")).date() + timedelta(days=1)).isoformat()
+            page.fill("#prop-start", day + "T10:00")
+            page.fill("#prop-fare", "45.00")
+            page.locator("#propose").dblclick()               # a double tap sends one command
+            expect(page.locator("#proposals li[data-proposal]")).to_have_count(1)
+            page.click("#propose")                            # the identical form again replays, never duplicates
+            expect(page.locator("#message")).to_have_text("Already sent: this proposal exists.")
+            expect(page.locator("#proposals li[data-proposal]")).to_have_count(1)
+            expect(page.locator("#proposals")).to_contain_text("Waiting for customer")
+            expect(page.locator("#proposals")).to_contain_text("10:00 AM")   # shown in Houston time
+            expect(page.locator("#proposals")).to_contain_text("$45.00")
+            check("02-proposed")
+            # The passenger accepts: the page shows a requested ride, not a booking or payment.
+            proposal = client.run("passenger_proposals", {}, rider)
+            proposal = (proposal if isinstance(proposal, list) else proposal["proposals"])[0]
+            client.run("answer", {"key": uid(), "proposal": proposal["proposal_id"], "version": proposal["version"],
+                                  "accept": True}, rider)
+            page.click("#refresh-biz")
+            expect(page.locator("#proposals")).to_contain_text("Accepted · ride requested")
+            expect(page.locator("#proposals button")).to_have_count(0)
+            expect(page.locator("#upcoming")).to_contain_text("you only")
+            expect(page.locator("#upcoming")).to_contain_text("requested, not booked yet")
+            # A second proposal, withdrawn.
+            page.fill("#prop-start", day + "T15:00")
+            page.click("#propose")
+            expect(page.locator("#proposals li[data-proposal]")).to_have_count(2)
+            page.locator("#proposals button", has_text="Withdraw").click()
+            expect(page.locator("#proposals")).to_contain_text("Withdrawn")
+            check("03-answered")
+            # Remove the customer (confirmed in a dialog).
+            page.locator("#customers li[data-rider] .remove").click()
+            expect(page.locator("#message")).to_have_text("Customer removed.")
+            expect(page.locator("#biz-summary")).to_contain_text("0 active customers")
+            self.assertEqual(errors, [])
+            browser.close()
+        with self.db.transaction(setup=True) as c:
+            rows = c.execute(f'SELECT status, fare_cents, window_start FROM "{schema}".business_proposal ORDER BY window_start').fetchall()
+            self.assertEqual([(r[0], r[1]) for r in rows], [("CONFIRMED", 4500), ("WITHDRAWN", 4500)])
+            self.assertEqual(rows[0][2].astimezone(ZoneInfo("America/Chicago")).hour, 10)
+            self.assertEqual(c.execute(f'SELECT note, status FROM "{schema}".business_customer').fetchall(),
+                             [("Airport regular", "REMOVED")])
+            self.assertEqual(c.execute(f'SELECT count(*) FROM "{schema}".business_invite_code').fetchone(), (1,))
+
+    def test_desktop_business_screens(self):
+        self.business("desktop", "driver_one")
+
+    def test_mobile_business_screens(self):
+        self.business("mobile", "driver_two")
 
     def test_desktop_driver_journey(self):
         self.journey("desktop", "driver_one", unconfirmed_capture=True)
