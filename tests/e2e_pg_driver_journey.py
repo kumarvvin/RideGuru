@@ -58,7 +58,17 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             time.sleep(.1)
         self.fail("staging.py did not become ready")
 
-    def journey(self, layout, driver_name):
+    def relogin(self, page, driver_name, password):
+        # A reload drops all page memory (CSRF marker, keys, ride list); sign in again.
+        from playwright.sync_api import expect
+        page.reload()
+        page.select_option("#username", driver_name)
+        page.fill("#password", password)
+        page.click("button[type=submit]")
+        expect(page.locator("#app")).to_be_visible()
+        expect(page.locator("#recover-note")).to_contain_text("Read from the server")
+
+    def journey(self, layout, driver_name, unconfirmed_capture=False):
         from playwright.sync_api import sync_playwright, expect
         client, pw, schema = self.staging()
         rider = client.login("rider_one", pw["rider_one"])
@@ -69,6 +79,28 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             page = browser.new_page(viewport=LAYOUTS[layout], device_scale_factor=1)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
+            page.clock.install()   # real time flows; fast_forward only for the lease-expiry check at the end
+            completions = []
+            if unconfirmed_capture:
+                # Fault injection in the test only: report the first completion's capture as
+                # unconfirmed, and its completion record as merely authorized, so the page's
+                # retry path is exercised against the real server.
+                def complete_route(route):
+                    completions.append(json.loads(route.request.post_data)["key"])
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        body["payment_status"] = "UNCONFIRMED_TEST"
+                    route.fulfill(response=response, json=body)
+
+                def status_route(route):
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        body["payment_status"] = "AUTHORIZED_TEST"
+                    route.fulfill(response=response, json=body)
+                page.route("**/pg-preview/complete_ride", complete_route)
+                page.route("**/pg-preview/completion_status", status_route)
 
             def check(name):
                 width = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
@@ -115,6 +147,12 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             card.locator(".fare").fill("76.00")
             card.locator(".offer").click()
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            # Re-login recovers the pending offer and own fare from PostgreSQL, not page memory.
+            self.relogin(page, driver_name, pw[driver_name])
+            expect(page.locator("#ride-state")).to_have_text("Offer sent")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#online-pill")).to_have_text("Unknown")   # never assumed after sign-in
             offer = client.run("passenger_ride", {"ride_id": ride}, rider)["offers"][0]
             self.assertEqual(offer["fare_cents"], 7600)
             client.run("reserve", {"ride_id": ride, "version": 1, "key": uid(), "offer_id": offer["offer_id"]}, rider)
@@ -131,6 +169,12 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             page.click("#assign")
             expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            # Re-login while holding the ride: it comes back first, with its state and fare.
+            self.relogin(page, driver_name, pw[driver_name])
+            expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#act-arrive")).to_be_visible()
+            check("04b-recovered")
             # 4. Arrive, wrong PIN, right PIN, start and complete.
             page.click("#arrive")
             expect(page.locator("#ride-state")).to_have_text("At pickup")
@@ -148,11 +192,30 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#ride-state")).to_have_text("Trip in progress")
             page.click("#complete")
             expect(page.locator("#ride-state")).to_have_text("Trip completed")
+            if unconfirmed_capture:
+                # Unconfirmed: no "You earned", no total, and a retry of the *same* command.
+                expect(page.locator("#receipt-fare")).to_have_text("Fare $76.00")
+                expect(page.locator("#earned")).to_have_text("$0.00")
+                expect(page.locator("#pay-note")).to_contain_text("Retry resends the same completion")
+                expect(page.locator("#act-retry")).to_be_visible()
+                expect(page.locator("#act-complete")).to_be_hidden()
+                check("06a-unconfirmed")
+                page.click("#retry-complete")
+                expect(page.locator("#act-retry")).to_be_hidden()
+                self.assertEqual(len(completions), 2)
+                self.assertEqual(completions[0], completions[1], "retry must reuse the idempotency key")
             # 5. Earnings from the completion record.
             expect(page.locator("#earned")).to_have_text("$76.00")
             expect(page.locator("#receipt-fare")).to_have_text("You earned $76.00")
             expect(page.locator("#nav")).to_be_hidden()
+            expect(page.locator("#pay-note")).to_be_hidden()
             check("06-completed")
+            # The Online badge ends with the lease, without a server read.
+            page.click("#go-online")
+            expect(page.locator("#online-pill")).to_have_text("Online")
+            page.clock.fast_forward(61_000)
+            expect(page.locator("#online-pill")).to_have_text("Offline")
+            expect(page.locator("#lease")).to_contain_text("Your online time ended")
             page.click("#go-offline")
             expect(page.locator("#online-pill")).to_have_text("Offline")
             self.assertEqual(errors, [])
@@ -162,9 +225,16 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                              ("COMPLETED_TEST",))
             self.assertEqual(c.execute(f'''SELECT p.attempts FROM "{schema}".pickup_pin p
                 JOIN "{schema}".reservation r ON r.id=p.reservation_id WHERE r.ride_id=%s''', (ride,)).fetchone(), (1,))
+            # One offer, one completion and one capture, despite re-logins and any retry.
+            for table, alias in (("offer", "o"), ("trip_completion", "t"), ("capture_journal", "t")):
+                where = ("o.ride_id=%s" if alias == "o" else
+                         f'r.ride_id=%s AND r.id=t.reservation_id')
+                frm = f'"{schema}".{table} {alias}' + ("" if alias == "o" else f', "{schema}".reservation r')
+                self.assertEqual(c.execute(f"SELECT count(*) FROM {frm} WHERE {where}", (ride,)).fetchone(),
+                                 (1,), table)
 
     def test_desktop_driver_journey(self):
-        self.journey("desktop", "driver_one")
+        self.journey("desktop", "driver_one", unconfirmed_capture=True)
 
     def test_mobile_driver_journey(self):
         self.journey("mobile", "driver_two")

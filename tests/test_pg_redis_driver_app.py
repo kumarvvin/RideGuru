@@ -135,6 +135,16 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["status"], "RESERVED_TEST")
         run("assign", {"ride_id": ride, "version": 2, "key": uid(), "vehicle_id": vehicle}, driver)
         self.assertEqual(run("assignment", {"ride_id": ride}, driver)["fare_cents"], 7600)
+        # Re-login (the page keeps nothing): the recovery read returns the held ride with this
+        # driver's own fare, the ride read carries the same fare, and the other driver sees none.
+        driver = client.login("driver_one", pw["driver_one"])
+        current = run("driver_current_rides", {"limit": 32}, driver)
+        self.assertEqual([(r["ride_id"], r["status"], r["fare_cents"]) for r in current["rides"]],
+                         [(ride, "ASSIGNED_TEST", 7600)])
+        self.assertFalse(current["truncated"])
+        self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["fare_cents"], 7600)
+        other = client.login("driver_two", pw["driver_two"])
+        self.assertEqual(run("driver_current_rides", {"limit": 32}, other)["rides"], [])
         # 4. Arrive, a wrong PIN (counted, not started), the right PIN, then complete.
         run("arrive", {"ride_id": ride, "version": 3, "key": uid()}, driver)
         pin = run("issue_pickup_pin", {"ride_id": ride, "version": 4, "key": uid()}, rider)["pin"]

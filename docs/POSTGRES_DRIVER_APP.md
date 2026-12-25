@@ -8,13 +8,20 @@ The existing SQLite driver app (`web/app.html`), including My business, is uncha
 
 | Journey | What the driver does | Runtime actions |
 |---|---|---|
-| 1. Sign in, vehicle, availability | Signs in (passenger accounts are refused), sees the verified ready vehicle, goes online at a test area, goes offline | `login`, `driver_vehicles`, `enable` + `publish_catalog`, `revoke`, `logout` |
+| 1. Sign in, vehicle, availability | Signs in (passenger accounts are refused); current offers and booked rides are restored from the server; sees the verified ready vehicle; goes online at a test area, goes offline | `login`, `driver_current_rides`, `driver_vehicles`, `enable` + `publish_catalog`, `revoke`, `logout` |
 | 2. Invitations and offers | Refreshes requests, enters a fare and sends an offer | `driver_invitations`, `offer` |
-| 3. Assigned ride | Sees the passenger's booking, confirms the vehicle, sees the fare | `driver_ride`, `assign`, `assignment` |
-| 4. Pickup to drop-off | Marks arrived, enters the passenger's PIN (a wrong PIN is refused and counted), starts, completes | `arrive`, `start_ride`, `complete_ride`; `release` / `release_assignment` before start |
+| 3. Assigned ride | Sees the passenger's booking and their own fare, confirms the vehicle | `driver_ride`, `assign` |
+| 4. Pickup to drop-off | Marks arrived, enters the passenger's PIN (a wrong PIN is refused and counted), starts, completes; retries an unconfirmed test payment with the same command | `arrive`, `start_ride`, `complete_ride`; `release` / `release_assignment` before start |
 | 5. Navigation and earnings | Opens Google or Apple Maps to the pickup area; sees each completed trip's fare and the session total | external link (no server call), `completion_status` |
 
 Each write sends one idempotency key per distinct command. A retry after a network error replays the stored result and never books twice; the test retries an offer with the same key and checks there is one offer row.
+
+What the page does not keep or assume:
+- **Recovery.** At every sign-in, `driver_current_rides` restores held rides first, then unexpired offers, each with this driver's own fare. The page keeps no browser storage.
+- **Online status.** The badge turns Offline when the 60-second lease ends, without a server read. After sign-in it says Unknown: the contract has no lease read.
+- **Ride switch.** Opening a ride clears the previous fare and actions first. A failed read leaves nothing from another ride on screen.
+- **Unknown results.** A network failure, an unreadable response or a 5xx response is shown as "the result is unknown: refresh to check", never as success.
+- **Unconfirmed payment.** If completion returns `UNCONFIRMED_TEST`, the receipt says "Fare", not "You earned", and the total counts only captured payments. Retry resends the exact completion fields, so the idempotency key is the same: the server replays the completion and retries only the test capture. After sign-out the page no longer holds that command, so it says it can't safely retry.
 
 Navigation links use the public centre of the server's test area (from `backend/local_routing.py`), never GPS, and open in a new tab with `noopener noreferrer`. Nothing is sent to a map service until the driver taps the link.
 
@@ -26,7 +33,7 @@ The page labels each of these "Not available yet" and never simulates a result:
 - **Drop-off.** The runtime records a pickup area only, so navigation goes to pickup.
 - **Vehicle details** (make, model, plate) and **verification expiry**.
 - **Trip history and earnings across sessions.** `history` is passenger-only (403 for a driver). The earnings card lists the trips completed in this page session, each read back from `completion_status`.
-- **Ride list after a reload.** There is no driver ride-list read, so the "current ride" list holds the rides offered on in this page session. A reload also resets the CSRF marker; sign in again.
+- **Completed trips from earlier sign-ins.** `driver_current_rides` lists active offers and holds only, so a completed trip, including one with an unconfirmed payment, isn't shown after re-login. A reload also resets the CSRF marker; sign in again.
 - **My business** (customers, invite codes, preferred bookings, proposals). These are in PostgreSQL (#189, #207), but the protected HTTP contract doesn't expose them.
 
 ## What PostgreSQL holds after one trip
@@ -53,6 +60,14 @@ Payment is simulated (`AUTHORIZED_TEST`, `CAPTURED_TEST`); no card is charged.
   - the page calls only allowlisted actions and keeps no browser storage
   - `/driver` is served under the protections, and Codex's workbench at `/` is unchanged
   - the full driver journey works over HTTP against the actual staging server, with the persisted rows above
-- `tests/e2e_pg_driver_journey.py` is the browser journey against the real `staging.py` entrypoint, in Chromium at 1280×800 and 390×844. At every step it checks there is no horizontal overflow and no page errors, and that feedback is visible in the viewport. CI's database job has no browser, so this file is outside its patterns. Run it with the same service variables as the integration suites:
+  - after re-login, the recovery read returns the held ride with the driver's own fare, and the other driver sees nothing
+- `tests/e2e_pg_driver_journey.py` also checks:
+  - re-login recovering the offer and the held ride
+  - the visible wrong-PIN message
+  - the badge expiring with the lease (Playwright clock)
+  - one offer, completion and capture in PostgreSQL
+  - on desktop, an injected unconfirmed capture: the test rewrites one response, retry reuses the same key, and the real server then records exactly one capture
+
+  It is the browser journey against the real `staging.py` entrypoint, in Chromium at 1280×800 and 390×844. At every step it checks there is no horizontal overflow and no page errors, and that feedback is visible in the viewport. CI's database job has no browser, so this file is outside its patterns. Run it with the same service variables as the integration suites:
 
       python -m unittest discover -s tests -p "e2e_pg_driver_journey.py" -v
