@@ -197,3 +197,134 @@ class RealH3Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class H3GridRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        from backend.h3_dispatch_grid import H3DispatchGrid, DemandObservation
+        self.Grid, self.Demand = H3DispatchGrid, DemandObservation
+        self.scope = "rg_test_grid"
+        self.args = dict(scope=self.scope, now=NOW,
+                         window_start=NOW-timedelta(minutes=10), window_end=NOW,
+                         authorize_supply=lambda _: True, authorize_request=lambda _: True)
+
+    def supply(self, key, lat=LAT, lon=LON, **kwargs):
+        kwargs.setdefault("scope", self.scope)
+        return row(key, lat, lon, **kwargs)
+
+    def demand(self, key, lat=LAT, lon=LON, **kwargs):
+        fields = dict(request=key, scope=self.scope, lat=lat, lon=lon,
+                      requested_at=NOW-timedelta(minutes=1))
+        fields.update(kwargs)
+        return self.Demand(**fields)
+
+    class Adapter:
+        """Contract fixture, not H3 geometry evidence."""
+        def __init__(self):
+            self.calls = 0
+
+        def latlng_to_cell(self, lat, lon, resolution):
+            self.calls += 1
+            return f"{resolution}:{int(lat)}"
+
+        def cell_to_parent(self, cell, resolution):
+            return f"{resolution}:{cell.split(':')[1]}"
+
+        def is_valid_cell(self, cell):
+            return isinstance(cell, str) and ":" in cell
+
+        def get_resolution(self, cell):
+            return int(cell.split(":")[0])
+
+    def test_startup_flag_disabled_does_not_touch_data_or_library(self):
+        self.assertFalse(self.Grid.from_env({}).enabled)
+        self.assertFalse(self.Grid.from_env({"RIDEGURU_H3_ENABLED":"0"}).enabled)
+        self.assertTrue(self.Grid.from_env({"RIDEGURU_H3_ENABLED":"1"}).enabled)
+        for bad in ("", "true", " 1", "2", 1, True, None):
+            with self.assertRaises(ValueError):
+                self.Grid.from_env({"RIDEGURU_H3_ENABLED":bad})
+        adapter = self.Adapter()
+        grid = self.Grid(False, adapter)
+        def forbidden():
+            raise AssertionError("disabled reader touched snapshot")
+            yield
+        self.assertEqual(grid.aggregate(forbidden(), forbidden(), **self.args).status, "DISABLED")
+        self.assertIsNone(grid.proximity(forbidden(), scope=self.scope, now=NOW))
+        self.assertEqual(adapter.calls, 0)
+
+    def test_separate_sparse_counts_consent_and_scope(self):
+        from dataclasses import asdict
+        adapter = self.Adapter()
+        grid = self.Grid(True, adapter)
+        supply = [self.supply("private-driver-"+str(i)) for i in range(3)]
+        supply += [self.supply("foreign", scope="rg_test_other"),
+                   self.supply("expired", consent_until=NOW),
+                   self.supply("stale", observed_at=NOW-FRESH),
+                   self.supply("revoked"), self.supply("duplicate"),
+                   self.supply("duplicate", available=False),
+                   self.supply("trip", source="ASSIGNED_TRIP"),
+                   self.supply("bad", lat=float("nan")),
+                   self.supply("sparse", lat=30.5)]
+        demand = [self.demand("sensitive-request-"+str(i), lat=30.5) for i in range(3)]
+        demand += [self.demand("one"), self.demand("at-end", requested_at=NOW),
+                   self.demand("old", requested_at=NOW-timedelta(hours=1)),
+                   self.demand("wrong-scope", scope="rg_test_other"),
+                   self.demand("duplicate", lat=31), self.demand("duplicate"),
+                   self.demand("blocked")]
+        result = grid.aggregate(supply, demand, **{**self.args,
+                                "authorize_supply": lambda key: key != "revoked",
+                                "authorize_request": lambda key: key != "blocked"})
+        self.assertEqual(result.status,"H3_OK")
+        self.assertEqual([(c.cell,c.available_supply,c.request_count) for c in result.cells],
+                         [("7:29",3,None),("7:30",None,3)])
+        self.assertEqual(set(asdict(result.cells[0])),{"cell","available_supply","request_count"})
+        self.assertNotIn("private-driver", repr(result))
+        self.assertNotIn("sensitive-request", repr(result))
+        self.assertEqual(adapter.calls,8)  # four supply + four demand, only authorized
+        # Entirely sparse cells are omitted rather than exposing zeros.
+        self.assertEqual(grid.aggregate([self.supply("solo")],[],**self.args).cells,())
+
+    def test_optional_library_failure_and_capacity_are_not_counts(self):
+        unavailable = self.Grid(True, None)
+        self.assertEqual(unavailable.aggregate([],[],**self.args).status,"H3_UNAVAILABLE")
+        result = unavailable.proximity([self.supply("a")],scope=self.scope,now=NOW)
+        self.assertEqual(result.query(scope=self.scope,now=NOW,lat=LAT,lon=LON,
+                                      radius_m=100,authorize=lambda _:True).source,"LINEAR_UNAVAILABLE")
+        class Broken(self.Adapter):
+            def cell_to_parent(inner, cell, resolution):
+                if inner.calls > 3:
+                    raise RuntimeError("optional adapter failure")
+                return super().cell_to_parent(cell,resolution)
+        grid = self.Grid(True, Broken())
+        result = grid.aggregate([self.supply(str(i)) for i in range(4)],[],**self.args)
+        self.assertEqual((result.status,result.cells),("H3_ERROR",()))
+        result = grid.aggregate((self.supply(str(i)) for i in range(MAX_ROWS+1)),[],**self.args)
+        self.assertEqual((result.status,result.cells),("CAPACITY_EXCEEDED",()))
+        def denied(_):
+            raise RuntimeError("authority unavailable")
+        with self.assertRaisesRegex(RuntimeError,"authority unavailable"):
+            self.Grid(True,self.Adapter()).aggregate([self.supply("a")],[],**{
+                **self.args,"authorize_supply":denied})
+        for changes in ({"scope":"production"}, {"window_end":NOW+timedelta(seconds=1)},
+                        {"window_start":NOW-timedelta(hours=2)}, {"authorize_request":None}):
+            with self.assertRaises(ValueError):
+                self.Grid(True,self.Adapter()).aggregate([],[],**{**self.args,**changes})
+
+    @unittest.skipIf(h3 is None,"optional H3 not installed (install requirements-h3.txt)")
+    def test_real_h3_parent_semantics_and_special_cells(self):
+        grid = self.Grid(True)
+        for loc in ((LAT,LON), h3.cell_to_latlng(h3.get_pentagons(8)[0]),
+                    (89.99,179.999),(0,-179.999)):
+            fine = h3.latlng_to_cell(*loc,8)
+            parent = h3.cell_to_parent(fine,7)
+            supply = [self.supply(str(i),*loc) for i in range(3)]
+            demand = [self.demand(str(i),*loc) for i in range(3)]
+            result = grid.aggregate(supply,demand,**self.args)
+            self.assertEqual(result.status,"H3_OK")
+            self.assertEqual([(c.cell,c.available_supply,c.request_count) for c in result.cells],
+                             [(parent,3,3)])
+            index = grid.proximity(supply,scope=self.scope,now=NOW)
+            args = dict(scope=self.scope,now=NOW,lat=loc[0],lon=loc[1],
+                        radius_m=100,authorize=lambda _: True)
+            self.assertEqual(index.query(**args).drivers,index.query(**args,baseline=True).drivers)
+            self.assertEqual(index.query(**args).source,"H3")

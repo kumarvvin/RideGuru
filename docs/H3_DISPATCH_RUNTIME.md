@@ -81,3 +81,37 @@ files, checked changed-file blob hashes. Python 3.12.16.
   suites. Full repository/browser/device tests not run locally.
 - Independent review, CI at actual PR head, overlapping-path reconciliation
   and separately approved operational changes remain required.
+
+## #209: optional PostgreSQL/Redis advisory component
+
+The isolated new H3DispatchGrid component reads the exact server startup
+environment value RIDEGURU_H3_ENABLED: absent/0 = off, 1 = on, all other
+values rejected. The disabled path consumes no snapshot, imports no H3 and
+writes no state. Enabled proximity uses the existing CandidateIndex (with
+its exact-radius filtering and explicit fallback source). It is an advisory
+only and cannot filter out a candidate from Redis or authorize a booking.
+
+Internal aggregate receives trusted isolated rg_test_ scope, current
+pre-dispatch consented synthetic driver observations and synthetic request
+observations for a bounded [start,end) window up to one hour ending no later
+than now. Available supply is as of now, not historical tracking. It uses
+resolution 8 followed by cell_to_parent(...,7), **not** a geometric polygon
+containment claim. At most 10,000 input rows in each snapshot; conflicting
+IDs, stale/future observations, wrong scope/source, expired consent and denied
+current authorization are excluded. Capacity overflow and a missing or
+failing H3 library give explicit unknown/degraded status and no partial
+counts. Authorization exceptions propagate. Each cell's supply and demand
+are independently suppressed below three (including zero); if both are
+suppressed the cell is omitted. Output contains coarse cell IDs and counts
+only. This is not anonymity; no public endpoint, arbitrary overlapping
+query windows, historical GPS or real coordinates are authorized.
+
+No secondary Redis index or additional Redis operations are introduced.
+Mandatory disposable Redis test exercises the pinned real H3 adapter and
+checks before/after cache contents and candidate parity, including current
+revocation. Pure tests cover disabled library/data isolation, degraded
+output, duplicate/invalid observations and real-cell boundaries when H3 is
+installed. Run with requirements-h3.txt installed; a skip is not a geometry
+pass. The module is intentionally not wired to the #202 profile yet.
+Integration and Redis-vs-H3 workload/cost benchmarking remain before any
+enablement decision. No Railway or Docker changes in this slice.
