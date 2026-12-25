@@ -12,6 +12,8 @@ from backend.postgres_console_reads import PostgresConsoleReads, ride_ref, _curs
 from backend.postgres_pilot_accounts import PostgresPilotAccounts
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_reservations import PostgresReservations, ReservationError
+from backend.postgres_staff_access import PostgresStaffAccess
+from backend.postgres_support_compliance import PostgresSupportCompliance
 
 DSN = os.environ.get("RIDEGURU_TEST_PG_DSN")
 REQUIRED = os.environ.get("RIDEGURU_REQUIRE_PG_TESTS") == "1"
@@ -235,6 +237,73 @@ class ConsoleReadTests(unittest.TestCase):
             self.code("FORBIDDEN", lambda: fn(frozenset({"rides.read"})))
         self.code("FORBIDDEN", lambda: self.reads.ops_overview(["rides.read"]))
 
+    def test_staff_ops_reads_require_active_session_membership_and_grant(self):
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        operations = staff.provision_test_member("ops_one", SECRET, "OPERATIONS")
+        token = staff.login("ops_one", SECRET)["token"]
+        ride = self.requested()
+        other = self.requested(rider=self.other)
+        self.assertEqual(self.reads.staff_ops_overview(token)["rides"], 2)
+        self.assertEqual(self.reads.staff_ops_attention(token, limit=1)["items"], [])
+        detail = self.reads.staff_ops_ride(token, ride)
+        self.assertEqual(detail["ride_id"], ride)
+        self.assertFalse(detail["reservations_truncated"])
+        self.assertFalse(detail["assignments_truncated"])
+        first = self.reads.staff_ops_rides(token, limit=1)
+        second = self.reads.staff_ops_rides(token, limit=1, before=first["next"])
+        self.assertIsNone(second["next"])
+        self.assertEqual({first["items"][0]["ride_id"], second["items"][0]["ride_id"]}, {ride, other})
+        self.assertEqual(len(self.reads.staff_ops_drivers(token)["items"]), 2)
+        self.assertEqual(len(self.reads.staff_ops_riders(token)["items"]), 2)
+        for unauthorized in (self.rt, self.dt):
+            self.code("FORBIDDEN", lambda: self.reads.staff_ops_rides(unauthorized))
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_rides({"rides.read"}))
+        self.code("INVALID_FILTER", lambda: self.reads.staff_ops_rides(token, filters={"caps": ["rides.read"]}))
+        self.code("INVALID_NUMBER", lambda: self.reads.staff_ops_attention(token, limit=101))
+
+        staff.provision_test_staff_account("nonmember_one", SECRET)
+        self.code("FORBIDDEN", lambda: self.reads.staff_ops_overview(staff.login("nonmember_one", SECRET)["token"]))
+        expired = staff.provision_test_staff_account("expired_one", SECRET)
+        with self.db.transaction() as cur:
+            cur.execute("INSERT INTO staff_member(principal_id,status) VALUES (%s,'ACTIVE')", (expired,))
+            cur.execute("""INSERT INTO staff_role_grant(id,principal_id,role,granted_at,expires_at)
+                           VALUES (%s,%s,'SUPPORT',clock_timestamp()-interval '2 hours',
+                                                  clock_timestamp()-interval '1 hour')""", (uid(), expired))
+        expired_token = staff.login("expired_one", SECRET)["token"]
+        self.code("FORBIDDEN", lambda: self.reads.staff_ops_overview(expired_token))
+        staff.logout(token)
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_rides(token, before=first["next"]))
+        session = staff.login("ops_one", SECRET)["token"]
+        with self.db.transaction() as cur:
+            cur.execute("""UPDATE pilot_session SET issued_at=clock_timestamp()-interval '2 hours',
+                               expires_at=clock_timestamp()-interval '1 hour' WHERE principal_id=%s""", (operations,))
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_overview(session))
+
+    def test_staff_ops_authorization_and_ride_data_share_one_read_only_snapshot(self):
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        staff.provision_test_member("lead_one", SECRET, "LEAD")
+        operations = staff.provision_test_member("ops_one", SECRET, "OPERATIONS")
+        lead_token = staff.login("lead_one", SECRET)["token"]
+        ops_token = staff.login("ops_one", SECRET)["token"]
+        self.requested()
+        test = self
+
+        class SnapshotProbe(PostgresConsoleReads):
+            @staticmethod
+            def _ride_phases(cur):
+                cur.execute("SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')")
+                test.assertEqual(cur.fetchone(), ("repeatable read", "on"))
+                # The real concurrent commits advance the data and revoke the
+                # caller after the report took its snapshot.
+                test.requested(rider=test.other)
+                staff.set_status(lead_token, uid(), operations, 1, "SUSPENDED", "test membership review")
+                return PostgresConsoleReads._ride_phases(cur)
+
+        probe = SnapshotProbe(self.connect, self.schema)
+        self.assertEqual(probe.staff_ops_overview(ops_token)["rides"], 1)
+        self.assertEqual(self.reads.staff_ops_overview(lead_token)["rides"], 2)
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_overview(ops_token))
+
     def test_ride_search_filters_paging_and_detail(self):
         ride, offer = self.offered()
         self.accounts.reserve(self.rt, uid(), ride, 1, offer)
@@ -306,6 +375,46 @@ class ConsoleReadTests(unittest.TestCase):
         counts = self.reads.ops_overview(OPS)["attention"]
         self.assertEqual(counts, {k: 1 for k in ATTENTION})
         self.assertEqual(self.reads.ops_overview(OPS)["drivers_eligible_now"], 2)
+
+    def test_eligible_now_follows_the_canonical_compliance_hold_predicate(self):
+        # Reported on #240: a driver whose only vehicle had an active hold still read eligible_now.
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        staff.provision_test_member("lead_one", SECRET, "LEAD")
+        lead = staff.login("lead_one", SECRET)["token"]
+        support = PostgresSupportCompliance(self.connect, self.schema)
+        spare = uid()
+        with self.db.transaction() as c:
+            c.execute("""INSERT INTO synthetic_vehicle(id,driver_id,seat_capacity,ready,verified_until)
+                VALUES (%s,%s,4,true,%s)""", (spare, self.driver2, self.end + timedelta(days=30)))
+
+        def view():
+            o = self.reads.ops_overview(OPS)
+            return o, {d["driver_id"]: d for d in self.reads.ops_drivers(OPS, limit=10)["items"]}
+
+        o, d = view()
+        self.assertEqual((o["drivers_eligible_now"], o["compliance_holds"], o["drivers_on_hold"]), (2, 0, 0))
+        self.assertEqual((d[self.driver]["eligible_now"], d[self.driver]["compliance_holds"]), (True, 0))
+        # A hold on the driver's only vehicle: not dispatchable, so not eligible now.
+        held = support.place_hold(lead, uid(), self.driver, "VEHICLE_INSPECTION", vehicle=self.vehicle)
+        # A hold on one of two vehicles: still dispatchable with the other one.
+        support.place_hold(lead, uid(), self.driver2, "VEHICLE_INSPECTION", vehicle=self.vehicle2)
+        o, d = view()
+        self.assertEqual((d[self.driver]["eligible_now"], d[self.driver]["vehicles_dispatchable"],
+                          d[self.driver]["compliance_holds"], d[self.driver]["flags"]), (False, 0, 1, ["COMPLIANCE_HOLD"]))
+        self.assertEqual((d[self.driver2]["eligible_now"], d[self.driver2]["vehicles_dispatchable"]), (True, 1))
+        self.assertEqual((o["drivers_eligible_now"], o["compliance_holds"], o["drivers_on_hold"]), (1, 2, 2))
+        # Compliance holds are not reservation holds.
+        self.assertEqual((o["held_reservations"], o["active_holds"], d[self.driver]["held_reservations"]), (0, 0, 0))
+        # A driver-wide hold blocks every vehicle.
+        support.place_hold(lead, uid(), self.driver2, "SAFETY_REVIEW")
+        o, d = view()
+        self.assertEqual((d[self.driver2]["eligible_now"], d[self.driver2]["vehicles_dispatchable"]), (False, 0))
+        self.assertEqual(o["drivers_eligible_now"], 0)
+        # Lifting the vehicle hold restores eligibility, from the same canonical view.
+        support.lift_hold(lead, uid(), held["hold_id"], "Inspection passed")
+        o, d = view()
+        self.assertEqual((d[self.driver]["eligible_now"], d[self.driver]["compliance_holds"]), (True, 0))
+        self.assertEqual(o["drivers_eligible_now"], 1)
 
     def test_driver_and_rider_lists(self):
         ride, offer = self.offered()

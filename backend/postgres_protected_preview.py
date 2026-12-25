@@ -7,7 +7,7 @@ The transport must independently enforce protected-mode, Host/Origin, CSRF,
 request size and session transport before invoking this module. No SQLite path.
 """
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
@@ -20,13 +20,16 @@ import re
 from .h3_candidates import Observation
 from .local_routing import POINTS
 from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresence
-from .postgres_console_reads import DASHBOARD_MAX, PostgresConsoleReads, _cursor
+from .postgres_console_reads import DASHBOARD_MAX, LIST_MAX, PostgresConsoleReads, _cursor
 from .postgres_driver_business import (CODE_HOURS, NOTE_MAX, PAGE_MAX, POLICIES, REASONS,
                                        PostgresDriverBusiness, settings as business_settings)
 from . import pilot_accounts
 from .app import Problem
 from .postgres_pilot_accounts import _digest, _principal
+from .postgres_finance_reconcile import EXCEPTIONS, PAYMENT_STATES, PostgresFinanceReconcile
 from .postgres_reservations import PostgresReservations, ReservationError, bounded, identifier, instant
+from .postgres_staff_access import PostgresStaffAccess, capabilities
+from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
 from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
 from .redis_geo_presence import MAX_VERSION, RedisGeoPresence
@@ -155,6 +158,63 @@ _BUSINESS_ERRORS = frozenset({
 })
 
 
+def _nested(validators):
+    def validate(value):
+        if value is None:
+            return None
+        if type(value) is not dict or value.keys() - validators.keys():
+            raise ReservationError("INVALID_FILTER")
+        return {key: validators[key](item) for key, item in value.items()}
+    return validate
+
+
+def _calendar_date(value):
+    if type(value) is not str or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ReservationError("INVALID_PERIOD")
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise ReservationError("INVALID_PERIOD") from None
+    return value
+
+
+def _case_owner(value):
+    return "me" if value == "me" else _id(value)
+
+
+_staff_limit = ("limit", _number(1, LIST_MAX))
+_staff_offset = ("offset", _number(0, 5000))
+_staff_ids = (("after", _optional_id),)
+_period_fields = {"from": _calendar_date, "to": _calendar_date}
+_page_fields = dict((_staff_limit, _staff_offset))
+_STAFF_FIELDS = MappingProxyType({
+    "staff_session": (), "ops_overview": (), "ops_attention": (_staff_limit,),
+    "ops_rides": (("filters", _nested({"status": lambda v: _text(v, 1, 32), "driver": _id, "rider": _id,
+                                      "window_from": _when, "window_to": _when})),
+                  _staff_limit, ("before", _dashboard_cursor)),
+    "ops_ride": (("ride_id", _id),),
+    "ops_drivers": (("filters", _nested({"eligible": _strict_bool})), _staff_limit) + _staff_ids,
+    "ops_riders": (("filters", _nested({})), _staff_limit) + _staff_ids,
+    "staff_roster": (_staff_limit,) + _staff_ids,
+    "staff_audit": (_staff_limit, ("before", _optional_id), ("target", _optional_id)),
+    "support_queue": (("filters", _nested({"state": _choice(STATES), "category": _choice(CATEGORIES),
+                                           "priority": _choice(PRIORITY_DUE), "owner": _case_owner,
+                                           "overdue": _strict_bool})), _staff_limit, _staff_offset),
+    "support_detail": (("case_id", _id),),
+    "compliance_holds": (("driver", _optional_id), ("active_only", _strict_bool), _staff_limit),
+    "finance_summary": (("query", _nested(_period_fields)),),
+    "finance_rides": (("query", _nested({**_period_fields, **_page_fields,
+                                        "payment_state": _choice(PAYMENT_STATES), "driver": _id})),),
+    "finance_drivers": (("query", _nested(_period_fields)),),
+    "finance_exceptions": (("query", _nested({**_period_fields, **_page_fields, "code": _choice(EXCEPTIONS),
+                                             "status": _choice(("OPEN", "ACKNOWLEDGED", "EXPLAINED"))})),),
+})
+_STAFF_ERRORS = frozenset({"UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "UNKNOWN_ACTION", "UNAVAILABLE",
+                           "INVALID_FIELDS", "INVALID_FILTER", "INVALID_NUMBER", "INVALID_ID", "INVALID_TIME",
+                           "INVALID_PERIOD", "INVALID_CHOICE", "INVALID_CURSOR", "INVALID_PAGE", "UNKNOWN_FILTER",
+                           "FINANCE_SOURCE_MISSING"})
+
+
 # All public fields are explicitly enumerated. Neither a caller-supplied actor
 # nor a provider/payment evidence flag nor arbitrary coordinates can enter.
 _FIELDS = MappingProxyType({
@@ -193,6 +253,7 @@ _FIELDS = MappingProxyType({
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
+    **_STAFF_FIELDS,
 })
 
 
@@ -223,7 +284,7 @@ class PostgresProtectedPreview:
     call is performed here. The existing command engines recheck session,
     ownership, versions, idempotency and durable eligibility.
     """
-    def __init__(self, connect, schema, presence, *, pickup_key):
+    def __init__(self, connect, schema, presence, *, pickup_key, staff_enabled=False):
         self._db = PostgresReservations(connect, schema)
         self._rides = PostgresTripCompletion(connect, schema, pickup_key=pickup_key)
         self._dispatch = PostgresDispatchPresence(connect, schema, presence)
@@ -231,6 +292,10 @@ class PostgresProtectedPreview:
         self._capture = TestCaptureEvidenceStore(connect, schema)
         self._console = PostgresConsoleReads(connect, schema)
         self._business = PostgresDriverBusiness(connect, schema)
+        self.staff_enabled = staff_enabled is True
+        self._staff = PostgresStaffAccess(connect, schema)
+        self._support = PostgresSupportCompliance(connect, schema)
+        self._finance = PostgresFinanceReconcile(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -258,6 +323,14 @@ class PostgresProtectedPreview:
             "answer": self._business.answer, "my_drivers": self._business.my_drivers,
             "passenger_proposals": self._passenger_proposals,
             "publish_catalog": self._publish_catalog,
+            "staff_session": self._staff_session, "ops_overview": self._console.staff_ops_overview,
+            "ops_attention": self._console.staff_ops_attention, "ops_rides": self._console.staff_ops_rides,
+            "ops_ride": self._console.staff_ops_ride, "ops_drivers": self._console.staff_ops_drivers,
+            "ops_riders": self._console.staff_ops_riders, "staff_roster": self._staff.roster,
+            "staff_audit": self._staff.audit_page, "support_queue": self._support.queue,
+            "support_detail": self._support_detail, "compliance_holds": self._support.holds,
+            "finance_summary": self._finance.summary, "finance_rides": self._finance.rides,
+            "finance_drivers": self._finance_drivers, "finance_exceptions": self._finance.exceptions,
         })
 
     def execute(self, action, body, *, token=None):
@@ -266,8 +339,19 @@ class PostgresProtectedPreview:
             if token is not None:
                 raise ReservationError("INVALID_SESSION_CONTEXT")
             # Internal session token for the future protected transport only.
-            return self._rides.login(*args)
+            result = self._rides.login(*args)
+            if result["role"] == "staff":
+                try:
+                    if not self.staff_enabled:
+                        raise ReservationError("FORBIDDEN")
+                    self._staff_session(result["token"])
+                except ReservationError:
+                    self._rides.logout(result["token"])
+                    raise ReservationError("UNAUTHENTICATED") from None
+            return result
         _digest(token)
+        if action in _STAFF_FIELDS and not self.staff_enabled:
+            raise ReservationError("FORBIDDEN")
         if action == "logout":
             self._rides.logout(token)
             return {"logged_out": True, "synthetic": True}
@@ -278,6 +362,28 @@ class PostgresProtectedPreview:
         else:
             result = self._commands[action](token, *args)
         return _json_safe(result)
+
+    def _staff_session(self, token):
+        session = self._staff.session(token)
+        if not session["capabilities"]:
+            raise ReservationError("FORBIDDEN")
+        return {"role": session["role"], "role_label": session["role_label"], "status": session["status"],
+                "capabilities": session["capabilities"], "read_only": True, "synthetic": True}
+
+    def _support_detail(self, token, case_id):
+        result = self._support.detail(token, case_id)
+        for field in ("events", "holds"):
+            result[field + "_truncated"] = len(result[field]) > LIST_MAX
+            result[field] = result[field][:LIST_MAX]
+        for event in result["events"]:
+            event.pop("data", None)
+        return result
+
+    def _finance_drivers(self, token, query):
+        result = self._finance.drivers(token, query)
+        result["items_truncated"] = len(result["items"]) > LIST_MAX
+        result["items"] = result["items"][:LIST_MAX]
+        return result
 
     def _business_propose(self, token, key, rider, start, end, seats, fare_cents):
         # The canonical command's internal receipt includes private helper
@@ -567,6 +673,10 @@ FIXTURE_ROLES = MappingProxyType({
     "rider_one": "passenger", "rider_two": "passenger",
     "driver_one": "driver", "driver_two": "driver",
 })
+STAFF_FIXTURE_ROLES = MappingProxyType({
+    "staff_lead": "LEAD", "staff_support": "SUPPORT", "staff_operations": "OPERATIONS",
+    "staff_treasurer": "TREASURER", "staff_auditor": "AUDITOR",
+})
 _SCHEMA = re.compile(r"rg_test_preview_[a-z0-9_]{1,30}")
 
 
@@ -583,6 +693,21 @@ def _unique_object(pairs):
     return result
 
 
+def _fixture_passwords(raw, expected):
+    if not isinstance(raw, str) or len(raw) > 4096:
+        raise ValueError()
+    passwords = json.loads(raw, object_pairs_hook=_unique_object)
+    if type(passwords) is not dict or set(passwords) != set(expected):
+        raise ValueError()
+    for password in passwords.values():
+        if type(password) is not str or not 24 <= len(password) <= 128:
+            raise ValueError()
+        pilot_accounts.password(password)
+    if len(set(passwords.values())) != len(expected):
+        raise ValueError()
+    return passwords
+
+
 @dataclass(frozen=True, repr=False)
 class PreviewSettings:
     schema: str
@@ -591,6 +716,7 @@ class PreviewSettings:
     redis_password: str
     pickup_key: bytes
     passwords: object
+    staff_passwords: object
 
     @classmethod
     def load(cls, env):
@@ -613,24 +739,19 @@ class PreviewSettings:
             redis_port = env["STAGING_PG_REDIS_PORT"]
             redis_password = env["STAGING_PG_REDIS_PASSWORD"]
             key = env["STAGING_PG_PICKUP_KEY"]
-            raw_passwords = env["STAGING_PG_TEST_PASSWORDS"]
             if (not _SCHEMA.fullmatch(schema) or not isinstance(dsn, str) or not 1 <= len(dsn) <= 2048
                     or not re.fullmatch(r"[0-9]{1,5}", redis_port) or not 1 <= int(redis_port) <= 65535
                     or not isinstance(redis_password, str) or not 24 <= len(redis_password) <= 128
-                    or not re.fullmatch(r"[a-fA-F0-9]{64}", key)
-                    or not isinstance(raw_passwords, str) or len(raw_passwords) > 4096):
+                    or not re.fullmatch(r"[a-fA-F0-9]{64}", key)):
                 raise ValueError()
-            passwords = json.loads(raw_passwords, object_pairs_hook=_unique_object)
-            if type(passwords) is not dict or set(passwords) != set(FIXTURE_ROLES):
-                raise ValueError()
-            for password in passwords.values():
-                if type(password) is not str or not 24 <= len(password) <= 128:
-                    raise ValueError()
-                pilot_accounts.password(password)
-            if len(set(passwords.values())) != len(FIXTURE_ROLES):
+            passwords = _fixture_passwords(env["STAGING_PG_TEST_PASSWORDS"], FIXTURE_ROLES)
+            staff_passwords = {}
+            if "STAGING_PG_STAFF_TEST_PASSWORDS" in env:
+                staff_passwords = _fixture_passwords(env["STAGING_PG_STAFF_TEST_PASSWORDS"], STAFF_FIXTURE_ROLES)
+            if set(staff_passwords.values()) & {redis_password, *passwords.values()}:
                 raise ValueError()
             return cls(schema, dsn, int(redis_port), redis_password, bytes.fromhex(key),
-                       MappingProxyType(passwords))
+                       MappingProxyType(passwords), MappingProxyType(staff_passwords))
         except (KeyError, TypeError, ValueError, Problem, RecursionError):
             raise PreviewStartupError("PREVIEW_CONFIG_REJECTED") from None
 
@@ -658,7 +779,8 @@ def _fixture_id(schema, name):
 def _schema_marker(settings):
     # Bind the durable schema to the exact stable pickup key, without storing
     # the key itself. It must be generated randomly and kept server-side.
-    return "rideguru-protected-pg-core-v1:" + sha256(settings.pickup_key).hexdigest()
+    prefix = "rideguru-protected-pg-core-v1-staff:" if settings.staff_passwords else "rideguru-protected-pg-core-v1:"
+    return prefix + sha256(settings.pickup_key).hexdigest()
 
 
 def _schema_info(cur, schema):
@@ -671,7 +793,7 @@ def _schema_info(cur, schema):
 def _verify_fixtures(db, settings):
     expected = {name: _fixture_id(db.schema, name) for name in FIXTURE_ROLES}
     with db.transaction() as cur:
-        cur.execute("SELECT username,role,rider_id,driver_id,salt,password_hash,disabled FROM pilot_principal")
+        cur.execute("SELECT username,role,rider_id,driver_id,salt,password_hash,disabled FROM pilot_principal WHERE role <> 'staff'")
         rows = cur.fetchall()
         if len(rows) != len(expected) or {r[0] for r in rows} != set(expected):
             raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
@@ -687,6 +809,31 @@ def _verify_fixtures(db, settings):
         cur.execute("SELECT id,driver_id FROM synthetic_vehicle")
         if {(str(v),str(d)) for v,d in cur.fetchall()} != {
                 (_fixture_id(db.schema,n+":vehicle"),expected[n]) for n in expected if FIXTURE_ROLES[n]=="driver"}:
+            raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+        _verify_staff_fixtures(cur, settings.staff_passwords)
+
+
+def _verify_staff_fixtures(cur, passwords):
+    if not passwords:
+        cur.execute("SELECT 1 FROM pilot_principal WHERE role='staff' LIMIT 1")
+        if cur.fetchone() is not None:
+            raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+        return
+    cur.execute("""SELECT p.username,p.salt,p.password_hash,p.disabled,m.status,g.role,
+                          a.after->>'role'
+                   FROM pilot_principal p
+                   LEFT JOIN staff_member m ON m.principal_id=p.id
+                   LEFT JOIN staff_role_grant g ON g.principal_id=p.id AND g.ended_at IS NULL
+                   LEFT JOIN staff_audit a ON a.target_id=p.id AND a.action='staff.setup' AND a.actor_id IS NULL
+                   WHERE p.role='staff'""")
+    rows = cur.fetchall()
+    if len(rows) != len(passwords) or {row[0] for row in rows} != set(passwords):
+        raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
+    for name, salt, password_hash, disabled, status, role, setup_role in rows:
+        valid_grant = role is None if status == "REMOVED" else bool(capabilities(role))
+        if (setup_role != STAFF_FIXTURE_ROLES[name] or status not in ("ACTIVE", "SUSPENDED", "REMOVED")
+                or disabled != (status != "ACTIVE") or not valid_grant
+                or not pilot_accounts.matches(passwords[name], {"salt": salt, "password_hash": password_hash})):
             raise PreviewStartupError("PREVIEW_FIXTURE_MISMATCH")
 
 
@@ -731,6 +878,8 @@ def _bootstrap_schema(db, settings, preview, *, cache_empty):
                                          (_fixture_id(db.schema,name+":vehicle"),actor))
                 for name, role in FIXTURE_ROLES.items():
                     preview._rides.provision_test_account(name,settings.passwords[name],role,_fixture_id(db.schema,name))
+                for name, password in settings.staff_passwords.items():
+                    preview._staff.provision_test_member(name, password, STAFF_FIXTURE_ROLES[name])
                 _verify_fixtures(db, settings)
                 # Completion marker is written last. Values are constrained
                 # by the schema regex and a fixed prefix + hexadecimal digest.
@@ -753,7 +902,7 @@ class PreviewRuntime:
                 if _schema_info(cur, db.schema) != (self._marker,True):
                     return False
                 cur.execute("SELECT count(*) FROM pilot_principal")
-                return cur.fetchone()[0] == len(FIXTURE_ROLES)
+                return cur.fetchone()[0] == len(FIXTURE_ROLES) + (len(STAFF_FIXTURE_ROLES) if self.preview.staff_enabled else 0)
         except Exception:
             return False  # no database details or false healthy fallback
 
@@ -786,7 +935,8 @@ def open_preview_runtime(env):
         if not client.ping():
             raise PreviewStartupError("PREVIEW_CACHE_UNAVAILABLE")
         cache_empty = not client.exists(*presence.keys)
-        preview = PostgresProtectedPreview(connect,settings.schema,presence,pickup_key=settings.pickup_key)
+        preview = PostgresProtectedPreview(connect,settings.schema,presence,pickup_key=settings.pickup_key,
+                                           staff_enabled=bool(settings.staff_passwords))
         _bootstrap_schema(preview._db,settings,preview,cache_empty=cache_empty)
         runtime = PreviewRuntime(preview,client,_schema_marker(settings))
         if not runtime.ready():
@@ -855,6 +1005,11 @@ def serve_preview_request(handler, runtime):
                 # Claude #210 driver app: same origin, cookie, CSRF and action allowlist.
                 page = Path(__file__).resolve().parents[1]/"web"/"driver-pg.html"
                 return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+            if path == "/admin" and runtime.preview.staff_enabled:
+                page = Path(__file__).resolve().parents[1]/"web"/"admin-pg.html"
+                if not page.is_file():
+                    raise Problem(404, "Admin console unavailable")
+                return handler.respond(200, page.read_bytes(), "text/html; charset=utf-8")
             raise Problem(403,"Not enabled in PostgreSQL core preview")
         if handler.command != "POST" or not path.startswith("/pg-preview/"):
             raise Problem(403,"Not enabled in PostgreSQL core preview")
@@ -883,12 +1038,16 @@ def serve_preview_request(handler, runtime):
         if not token or not compare_digest(marker.encode(),("Bearer "+handler.marker(token)).encode()):
             raise Problem(401,"Sign in required")
         result = preview.execute(action,body,token=token)
+        if action in _STAFF_FIELDS and len(json.dumps(result, allow_nan=False).encode()) > 262144:
+            raise Problem(413, "Staff view too large")
         return handler.respond(200,result,cookie=handler.cookie() if action == "logout" else None)
     except Problem as exc:
         return handler.respond(exc.status,{"error":exc.message})
     except ReservationError as exc:
         code = exc.code if re.fullmatch(r"[A-Z_]{1,48}",exc.code) else "REQUEST_REJECTED"
         if action in _BUSINESS_FIELDS and code not in _BUSINESS_ERRORS:
+            code = "REQUEST_REJECTED"
+        if action in _STAFF_FIELDS and code not in _STAFF_ERRORS:
             code = "REQUEST_REJECTED"
         status = {"UNAUTHENTICATED":401,"FORBIDDEN":403,"NOT_FOUND":404,
                   "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503,

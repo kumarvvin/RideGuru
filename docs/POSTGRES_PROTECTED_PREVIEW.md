@@ -31,9 +31,62 @@ browser storage, command output, GitHub issues or committed environment files.
 | STAGING_PG_REDIS_PASSWORD | Separate test cache password (24+ characters) |
 | STAGING_PG_PICKUP_KEY | Stable securely random 32-byte key encoded as 64 hex characters |
 | STAGING_PG_TEST_PASSWORDS | JSON object for rider_one, rider_two, driver_one, driver_two, each unique 24+ character secret |
+| STAGING_PG_STAFF_TEST_PASSWORDS | Optional JSON object with independently configured 24–128 character secrets for `staff_lead`, `staff_support`, `staff_operations`, `staff_treasurer` and `staff_auditor` |
 
 No ordinary SQLite staging password/data-dir, parity RIDEGURU_MODE,
 release/proxy flag or ambient libpq PG* settings may be mixed in.
+
+### Protected staff read contract (#228)
+
+Staff mode requires a fresh isolated schema when first enabled. A schema
+created with the default four fixtures cannot adopt staff fixtures. Staff
+credentials are distinct from the ride accounts and Redis password. Restart
+verifies the staff account identities, setup roles and credentials. Canonical
+suspension, removal and grant changes persist. All staff actions are read-only.
+
+`GET /admin` serves the staff UI asset when staff mode and the asset are
+available. Sign in through `POST /pg-preview/login` with `username` and
+`password`. Success returns `role: "staff"` and `csrf`, and sets the same
+HttpOnly session cookie used by the passenger and driver apps. Subsequent
+same-origin requests use that cookie and `Authorization: Bearer <csrf>`.
+Send an empty object to `/pg-preview/logout`. Keep the marker in memory.
+
+Every action below is `POST /pg-preview/<action>` with exactly the listed
+top-level keys. Send explicit `null` for unused filters, query objects,
+`before`, `after`, `target` or `driver`. Use JSON integers (`limit` 1–100,
+`offset` 0–5000), booleans and canonical UUID strings. Nested objects can
+omit unused optional keys. Authorization follows the persisted role matrix.
+
+| Action | Required body keys | View |
+|---|---|---|
+| `staff_session`, `ops_overview` | none | Staff role and capabilities, or operations totals |
+| `ops_attention` | `limit` | Operational flags |
+| `ops_rides` | `filters`, `limit`, `before` | Ride items, total and next cursor |
+| `ops_ride` | `ride_id` | Ride details, reservations, assignments and timeline with truncation flags |
+| `ops_drivers`, `ops_riders` | `filters`, `limit`, `after` | People items and next cursor |
+| `staff_roster` | `limit`, `after` | Members, next cursor and open requests |
+| `staff_audit` | `limit`, `before`, `target` | Audit items and next cursor |
+| `support_queue` | `filters`, `limit`, `offset` | Case items, total and offset |
+| `support_detail` | `case_id` | Authorized case, messages and holds with truncation flags |
+| `compliance_holds` | `driver`, `active_only`, `limit` | List of authorized holds |
+| `finance_summary`, `finance_rides`, `finance_drivers`, `finance_exceptions` | `query` | Actual test ledger views |
+
+`ops_rides.filters` allows `status`, `driver`, `rider`, `window_from` and
+`window_to` (offset-aware timestamps). `ops_drivers.filters` allows `eligible`.
+`ops_riders.filters` is empty. `support_queue.filters` allows `state`, `category`,
+`priority`, `owner` (UUID or `me`) and `overdue`. Every finance query allows
+`from` and `to` as `YYYY-MM-DD` Houston days. `finance_rides` adds `payment_state`,
+`driver`, `limit`, `offset`. `finance_exceptions` adds `code`, `status`, `limit`,
+`offset`. Pass cursors back unchanged from the previous `next` value. A 401
+means sign in again, a 403 means insufficient access and a 404 can indicate
+that a case is outside the session's view.
+
+`ops_overview` adds `compliance_holds`, `drivers_on_hold` and `held_reservations`, which equals `active_holds`. Both of those count `HELD_TEST` reservations, not compliance holds. `ops_drivers` items add `compliance_holds`, `vehicles_dispatchable` and `held_reservations`. Their `eligible_now`, and the overview's `drivers_eligible_now`, apply the canonical `driver_dispatch_blocked` predicate: a driver is eligible now only with at least one ready, verified, unblocked vehicle.
+
+Staff finance shows recorded gross test capture and unallocated funds. Net
+earnings and settlement remain unavailable. `finance_drivers` reports if
+its item list was capped. Support event payload internals are omitted. Case
+messages remain visible only under the canonical case permissions.
 A remote DB/cache or unapproved HTTPS is not supported.
 Ensure the designated DB already has btree_gist in public. Bootstrap does
 not create the extension or adopt unrecognized schemas. A fresh schema

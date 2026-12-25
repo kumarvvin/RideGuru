@@ -16,7 +16,7 @@ import time
 from unittest.mock import patch
 
 import test_pg_redis_dispatch as dispatch
-from backend.postgres_protected_preview import (PostgresProtectedPreview, PreviewStartupError,
+from backend.postgres_protected_preview import (STAFF_FIXTURE_ROLES, PostgresProtectedPreview, PreviewStartupError,
                                                 open_preview_runtime, _pg_parameters)
 from staging import Config, StagingServer
 from backend.redis_geo_presence import RedisGeoPresence
@@ -430,6 +430,144 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         with self.db.transaction(setup=True) as c:
             self.assertIsNotNone(c.execute("SELECT to_regclass(%s)",(schema+".unrelated",)).fetchone()[0])
             self.assertIsNone(c.execute("SELECT to_regclass(%s)",(schema+".schema_migration",)).fetchone()[0])
+
+    def test_staff_opt_in_requires_fresh_schema_and_preserves_revocation(self):
+        env = self._startup_env()
+        default = open_preview_runtime(env)
+        default.close()
+        passwords = {name: secrets.token_hex(24) for name in STAFF_FIXTURE_ROLES}
+        staff_env = {**env, "STAGING_PG_STAFF_TEST_PASSWORDS": json.dumps(passwords)}
+        with self.assertRaisesRegex(PreviewStartupError, "PREVIEW_SCHEMA_UNRECOGNIZED"):
+            open_preview_runtime(staff_env)
+        other_schema = "rg_test_preview_" + secrets.token_hex(12)
+        staff_env["STAGING_PG_SCHEMA"] = other_schema
+
+        def cleanup():
+            with self.db.transaction(setup=True) as cur:
+                cur.execute(f'DROP SCHEMA IF EXISTS "{other_schema}" CASCADE')
+
+        self.addCleanup(cleanup)
+        runtime = open_preview_runtime(staff_env)
+        self.addCleanup(runtime.close)
+        self.assertTrue(runtime.ready())
+        preview = runtime.preview
+        lead = preview.execute("login", {"username": "staff_lead", "password": passwords["staff_lead"]})["token"]
+        support = preview.execute("login", {"username": "staff_support", "password": passwords["staff_support"]})
+        preview._staff.set_status(lead, uid(), support["principal_id"], 1, "SUSPENDED", "test role suspension")
+        runtime.close()
+        wrong_credentials = {**passwords, "staff_support": secrets.token_hex(24)}
+        with self.assertRaisesRegex(PreviewStartupError, "PREVIEW_FIXTURE_MISMATCH"):
+            open_preview_runtime({**staff_env, "STAGING_PG_STAFF_TEST_PASSWORDS": json.dumps(wrong_credentials)})
+        with self.assertRaisesRegex(PreviewStartupError, "PREVIEW_SCHEMA_UNRECOGNIZED"):
+            open_preview_runtime({**env, "STAGING_PG_SCHEMA": other_schema})
+        restarted = open_preview_runtime(staff_env)
+        self.addCleanup(restarted.close)
+        self.assertTrue(restarted.ready())
+        self.assertEqual(restarted.preview.execute("staff_session", {}, token=lead)["role"], "LEAD")
+        self.err("UNAUTHENTICATED", lambda: restarted.preview.execute("staff_session", {}, token=support["token"]))
+        self.err("UNAUTHENTICATED", lambda: restarted.preview.execute("login", {
+            "username": "staff_support", "password": passwords["staff_support"],
+        }))
+
+    def test_actual_protected_staff_http_catalog_with_persisted_evidence(self):
+        env = self._startup_env()
+        staff_passwords = {name: secrets.token_hex(24) for name in STAFF_FIXTURE_ROLES}
+        env["STAGING_PG_STAFF_TEST_PASSWORDS"] = json.dumps(staff_passwords)
+        passwords = {**json.loads(env["STAGING_PG_TEST_PASSWORDS"]), **staff_passwords}
+        runtime = open_preview_runtime(env)
+        self.addCleanup(runtime.close)
+        server = StagingServer(Config(0, "local", "127.0.0.1"), None, ".", pg_runtime=runtime)
+        host = "127.0.0.1:" + str(server.server_port)
+        server.config = Config(server.server_port, "local", host)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+        self.addCleanup(stop)
+
+        def http(action, body, session=None, overrides=None):
+            headers = {"Host": host, "Origin": "http://" + host, "Content-Type": "application/json"}
+            if session:
+                headers.update({"Cookie": session[0], "Authorization": "Bearer " + session[1]})
+            headers.update(overrides or {})
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            try:
+                conn.request("POST", "/pg-preview/" + action, json.dumps(body), headers)
+                response = conn.getresponse()
+                return response.status, json.loads(response.read()), response.getheader("Set-Cookie")
+            finally:
+                conn.close()
+
+        def login(name):
+            status, data, cookie = http("login", {"username": name, "password": passwords[name]})
+            self.assertEqual(status, 200, data)
+            self.assertNotIn("token", data)
+            self.assertIn("HttpOnly", cookie)
+            return cookie.split(";")[0], data["csrf"]
+
+        def run(action, body, session):
+            status, data, _ = http(action, body, session)
+            self.assertEqual(status, 200, (action, data))
+            return data
+
+        rider, driver = login("rider_one"), login("driver_one")
+        lead, support = login("staff_lead"), login("staff_support")
+        ops, finance, auditor = login("staff_operations"), login("staff_treasurer"), login("staff_auditor")
+        self.assertEqual(run("staff_session", {}, ops)["role"], "OPERATIONS")
+        self.assertEqual(http("staff_session", {}, rider)[0], 403)
+        self.assertEqual(http("staff_session", {}, driver)[0], 403)
+        self.assertEqual(http("ops_overview", {}, ops, {"Authorization": ""})[0], 401)
+        self.assertEqual(http("ops_overview", {}, ops, {"Origin": "https://wrong.invalid"})[0], 403)
+        self.assertEqual(http("ops_rides", {"filters": {"role": "LEAD"}, "limit": 5, "before": None}, ops)[0], 400)
+        self.assertEqual(http("finance_summary", {"query": {}}, support)[0], 403)
+        self.assertEqual(http("support_queue", {"filters": {}, "limit": 5, "offset": 0}, ops)[0], 403)
+        self.assertEqual(http("finance_export", {}, finance)[0], 404)
+
+        start = datetime.now(timezone.utc) + timedelta(seconds=6)
+        request = {"key": uid(), "start": start.isoformat(), "end": (start + timedelta(hours=1)).isoformat(), "seats": 2}
+        ride = run("request", request, rider)["ride_id"]
+        ctx = {"ride_id": ride, "version": 1}
+        run("set_pickup", {**ctx, "pickup": "IAH", "mode": "NEARBY"}, rider)
+        lease = run("enable", {"consent_seconds": 120, "online_seconds": 60}, driver)
+        run("publish_catalog", {"location": "IAH", "epoch": lease["epoch"]}, driver)
+        self.assertGreater(run("discover", {**ctx, "limit": 1}, rider)["created"], 0)
+        offer = run("offer", {**ctx, "key": uid(), "fare_cents": 7500}, driver)["offer_id"]
+        run("reserve", {**ctx, "key": uid(), "offer_id": offer}, rider)
+        vehicle = run("driver_vehicles", {}, driver)["vehicles"][0]["vehicle_id"]
+        run("assign", {**ctx, "version": 2, "key": uid(), "vehicle_id": vehicle}, driver)
+        run("arrive", {**ctx, "version": 3, "key": uid()}, driver)
+        pin = run("issue_pickup_pin", {**ctx, "version": 4, "key": uid()}, rider)["pin"]
+        time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + .05)
+        run("start_ride", {**ctx, "version": 4, "key": uid(), "pin": pin}, driver)
+        run("complete_ride", {**ctx, "version": 5, "key": uid()}, driver)
+
+        rider_token = rider[0].split("=", 1)[1]
+        case = runtime.preview._support.open_case(rider_token, uid(), "SERVICE", ride, "Synthetic help")
+        self.assertEqual(run("support_detail", {"case_id": case["case_id"]}, support)["case_id"], case["case_id"])
+        queue = run("support_queue", {"filters": {}, "limit": 10, "offset": 0}, support)
+        self.assertEqual(queue["items"][0]["case_id"], case["case_id"])
+        self.assertEqual(http("support_detail", {"case_id": case["case_id"]}, finance)[0], 404)
+        detail = run("ops_ride", {"ride_id": ride}, ops)
+        self.assertEqual(detail["status"], "COMPLETED_TEST")
+        self.assertEqual(len(run("staff_roster", {"limit": 10, "after": None}, lead)["members"]), 5)
+        self.assertTrue(run("staff_audit", {"limit": 10, "before": None, "target": None}, auditor)["items"])
+        lead_token = lead[0].split("=", 1)[1]
+        holder = detail["assignments"][0]["driver_id"]
+        hold = runtime.preview._support.place_hold(lead_token, uid(), holder, "SAFETY_REVIEW", vehicle=vehicle)
+        holds = run("compliance_holds", {"driver": holder, "active_only": True, "limit": 10}, lead)
+        self.assertEqual([(h["hold_id"], h["status"]) for h in holds], [(hold["hold_id"], "ACTIVE")])
+        self.assertEqual(run("finance_summary", {"query": {}}, finance)["totals"]["collected_cents"], 7500)
+        self.assertEqual(run("finance_drivers", {"query": {}}, finance)["items"][0]["collected_cents"], 7500)
+        self.assertEqual(run("finance_exceptions", {"query": {}}, finance)["items"], [])
+        report = run("finance_rides", {"query": {"limit": 10}}, finance)
+        self.assertEqual(report["items"][0]["payout_state"], "NOT_MODELLED")
+        self.assertNotIn("provider_reference", json.dumps(report))
+        run("logout", {}, finance)
+        self.assertEqual(http("finance_summary", {"query": {}}, finance)[0], 401)
 
     def test_actual_protected_http_journey_with_two_cookie_sessions(self):
         env = self._startup_env()

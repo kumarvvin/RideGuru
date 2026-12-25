@@ -1,0 +1,282 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RideGuru · Staff console</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1210;--card:#131d1a;--line:#24332e;--ink:#eef5f1;--muted:#9fb3aa;--accent:#3ccf91;--accent-ink:#06261a;--warn:#f2c46d;--bad:#ff8a7a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px max(16px,calc((100% - 980px)/2));border-bottom:1px solid var(--line)}
+header strong{font-size:22px;letter-spacing:-.5px}header small{color:var(--muted)}
+main{max-width:980px;margin:0 auto;padding:18px 16px 64px}
+h1{font-size:clamp(24px,4vw,32px);margin:4px 0 6px;letter-spacing:-.6px}h2{font-size:18px;margin:0 0 10px}p{margin:0 0 10px}
+.muted{color:var(--muted)}.small{font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+label{display:block;font-size:14px;font-weight:600;margin:8px 0 4px;color:var(--muted)}
+input,select,button,a.button{font:inherit;width:100%;min-height:46px;border-radius:10px;padding:9px 12px}
+input,select{background:#0e1714;color:var(--ink);border:1px solid #33463f}
+button,a.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;background:var(--accent);color:var(--accent-ink);border:1px solid transparent;font-weight:700;cursor:pointer}
+button.secondary,a.button.secondary{background:transparent;color:var(--ink);border-color:#3b5249}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.row>*{flex:1 1 150px;width:auto}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;background:#1d2b27;color:var(--muted)}
+.pill.on{background:#123d2c;color:var(--accent)}.pill.warn{background:#3a2f15;color:var(--warn)}
+.state{font-size:22px;font-weight:800}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:10px 0}
+.fact{border-top:1px solid var(--line);padding-top:8px;min-width:0}.fact span{display:block;font-size:13px;color:var(--muted)}.fact strong{overflow-wrap:anywhere}
+.unsupported{border:1px dashed #4a5a54;border-radius:12px;padding:10px 12px;color:var(--muted);font-size:14px;margin-top:10px}
+.unsupported b{color:var(--warn)}
+.invite{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+.money{font-size:28px;font-weight:800}
+.status{position:sticky;bottom:12px;z-index:5;border-radius:12px;padding:12px 14px;margin-top:14px;background:#12302a;overflow-wrap:anywhere;box-shadow:0 6px 24px #000a}.status.error{background:#3a1814;color:#ffd6cf}.status:empty{display:none}
+ul.plain{list-style:none;padding:0;margin:8px 0 0}ul.plain li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}ul.plain li span{min-width:0;overflow-wrap:anywhere}ul.plain li strong,ul.plain li button{flex:0 0 auto;width:auto}ul.plain li span{flex:1 1 auto}
+[hidden]{display:none!important}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #7fe3b5;outline-offset:2px}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:thin}
+nav.tabs button{flex:0 0 auto;width:auto;min-height:40px;padding:6px 14px;background:transparent;color:var(--muted);border-color:#33463f}
+nav.tabs button[aria-selected=true]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:10px 0}
+.tile{border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}.tile span{display:block;font-size:13px;color:var(--muted)}.tile strong{font-size:24px}
+ul.rows{list-style:none;padding:0;margin:8px 0 0}ul.rows li{border-top:1px solid var(--line);padding:9px 0;display:flex;gap:10px;align-items:center;justify-content:space-between}
+ul.rows li>div{min-width:0;flex:1 1 auto;overflow-wrap:anywhere}ul.rows li small{display:block;color:var(--muted);font-size:13px}
+ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px;align-items:end}
+.filters button{min-height:46px}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.detail{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+</style>
+</head>
+<body>
+<header><strong>RideGuru</strong><small>Staff console · read-only · protected PostgreSQL test</small></header>
+<main>
+<section id="signin" class="card" data-screen="signin" style="max-width:460px">
+<h1>Staff sign-in</h1>
+<p class="muted small">Synthetic staff test accounts only. Every view here is read-only and comes from the PostgreSQL test runtime.</p>
+<form id="login">
+<label for="username">Staff account</label>
+<select id="username"><option>staff_lead</option><option>staff_operations</option><option>staff_support</option><option>staff_treasurer</option><option>staff_auditor</option></select>
+<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+<div class="row"><button type="submit">Sign in</button></div>
+</form>
+</section>
+
+<section id="app" hidden>
+<div class="card" style="margin-bottom:14px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+<div><h1 id="role-label" style="margin:0"></h1><span class="small muted">Signed in as <b id="who"></b> · <span class="pill on">Read-only</span> <span class="pill">Synthetic data</span></span></div>
+<div class="row" style="margin:0;flex:0 0 auto"><button id="logout" class="secondary" style="width:auto">Sign out</button></div>
+</div>
+</div>
+<nav class="tabs" role="tablist" aria-label="Console views">
+<button role="tab" data-tab="overview" data-need="rides.read">Overview</button>
+<button role="tab" data-tab="rides" data-need="rides.read">Rides</button>
+<button role="tab" data-tab="people" data-need="people.read">Drivers &amp; riders</button>
+<button role="tab" data-tab="support" data-need="cases.read|finance.decide">Support</button>
+<button role="tab" data-tab="compliance" data-need="drivers.read">Compliance</button>
+<button role="tab" data-tab="finance" data-need="finance.read">Finance</button>
+<button role="tab" data-tab="team" data-need="audit.read">Team &amp; audit</button>
+</nav>
+
+<section class="card view" data-view="overview" role="tabpanel" hidden>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Operations overview</h2><button class="secondary refresh" style="width:auto">Refresh</button></div>
+<p class="small muted" id="ov-asof"></p>
+<div class="tiles" id="ov-tiles"></div>
+<h2>Rides by phase</h2><ul class="rows" id="ov-phases"></ul>
+<h2 style="margin-top:16px">Needs attention</h2><ul class="rows" id="ov-attention"></ul>
+</section>
+
+<section class="card view" data-view="rides" role="tabpanel" hidden>
+<h2>Rides</h2>
+<div class="filters">
+<div><label for="ride-status">Status</label><select id="ride-status"><option value="">Any</option></select></div>
+<div><button id="ride-search">Show rides</button></div>
+</div>
+<p class="small muted" id="rides-summary"></p>
+<ul class="rows" id="rides"></ul>
+<div class="row"><button id="rides-more" class="secondary" hidden>Load more</button></div>
+<div id="ride-detail" class="detail" hidden></div>
+</section>
+
+<section class="card view" data-view="people" role="tabpanel" hidden>
+<h2>Drivers</h2>
+<div class="filters"><div><label for="drv-eligible">Eligibility</label><select id="drv-eligible"><option value="">All</option><option value="true">Eligible</option><option value="false">Not eligible</option></select></div><div><button id="drv-search">Show drivers</button></div></div>
+<ul class="rows" id="drivers"></ul><div class="row"><button id="drivers-more" class="secondary" hidden>Load more</button></div>
+<h2 style="margin-top:18px">Riders</h2>
+<ul class="rows" id="riders"></ul><div class="row"><button id="riders-more" class="secondary" hidden>Load more</button></div>
+</section>
+
+<section class="card view" data-view="support" role="tabpanel" hidden>
+<h2>Support queue</h2>
+<div class="filters">
+<div><label for="case-state">State</label><select id="case-state"><option value="">Any</option></select></div>
+<div><label for="case-priority">Priority</label><select id="case-priority"><option value="">Any</option><option>P1</option><option>P2</option><option>P3</option></select></div>
+<div><label for="case-overdue">Due</label><select id="case-overdue"><option value="">Any</option><option value="true">Overdue only</option></select></div>
+<div><button id="case-search">Show cases</button></div>
+</div>
+<p class="small muted" id="cases-summary"></p>
+<ul class="rows" id="cases"></ul>
+<div class="row"><button id="cases-prev" class="secondary" hidden>Previous</button><button id="cases-next" class="secondary" hidden>Next</button></div>
+<div id="case-detail" class="detail" hidden></div>
+</section>
+
+<section class="card view" data-view="compliance" role="tabpanel" hidden>
+<h2>Compliance holds</h2>
+<div class="filters"><div><label for="holds-active">Show</label><select id="holds-active"><option value="true">Active holds</option><option value="false">All holds</option></select></div><div><button id="holds-search">Show holds</button></div></div>
+<ul class="rows" id="holds"></ul>
+<p class="small muted">Placing or lifting a hold isn't available in this read-only console.</p>
+</section>
+
+<section class="card view" data-view="finance" role="tabpanel" hidden>
+<h2>Finance (test ledger)</h2>
+<div class="filters">
+<div><label for="fin-from">From (Houston day)</label><input id="fin-from" type="date"></div>
+<div><label for="fin-to">To</label><input id="fin-to" type="date"></div>
+<div><button id="fin-search">Show period</button></div>
+</div>
+<p class="small muted" id="fin-period"></p>
+<div class="tiles" id="fin-tiles"></div>
+<p id="fin-journal" class="small"></p>
+<h2>Rides</h2><ul class="rows" id="fin-rides"></ul>
+<div class="row"><button id="fin-prev" class="secondary" hidden>Previous</button><button id="fin-next" class="secondary" hidden>Next</button></div>
+<h2 style="margin-top:16px">By driver</h2><ul class="rows" id="fin-drivers"></ul>
+<h2 style="margin-top:16px">Exceptions</h2><ul class="rows" id="fin-exceptions"></ul>
+<div class="unsupported"><b>Not available yet:</b> net earnings, payouts and settlement aren't modelled; amounts are recorded gross test captures.</div>
+</section>
+
+<section class="card view" data-view="team" role="tabpanel" hidden>
+<h2>Staff roster</h2><ul class="rows" id="roster"></ul>
+<p class="small muted" id="roster-requests"></p>
+<h2 style="margin-top:16px">Audit trail</h2><ul class="rows" id="audit"></ul>
+<div class="row"><button id="audit-more" class="secondary" hidden>Load more</button></div>
+</section>
+</section>
+<div id="message" class="status" role="status" aria-live="polite"></div>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let csrf=null,busy=false,nextTab=null,caps=new Set(),ridesNext=null,driversNext=null,ridersNext=null,auditNext=null,caseOffset=0,finOffset=0;
+const PAGE=20,TZ="America/Chicago";
+const money=c=>c==null?"—":"$"+(c/100).toFixed(2);
+const when=t=>t?new Date(t).toLocaleString([], {timeZone:TZ,month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"—";
+const short=id=>id?String(id).slice(0,8):"—";
+const PHASE={REQUESTED:"Requested",RESERVED_TEST:"Booked",ASSIGNED_TEST:"Heading to pickup",ARRIVED_TEST:"At pickup",IN_PROGRESS_TEST:"In progress",COMPLETED_TEST:"Completed",CANCELED:"Canceled"};
+const CASE_STATE={UNASSIGNED:"Unassigned",ASSIGNED:"Assigned",WAITING:"Waiting on reporter",ESCALATED:"Escalated",RESOLVED:"Resolved"};
+Object.entries(PHASE).forEach(([k,v])=>$("ride-status").add(new Option(v,k)));
+Object.entries(CASE_STATE).forEach(([k,v])=>$("case-state").add(new Option(v,k)));
+function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
+function reset(){csrf=null;caps=new Set();nextTab=null;document.querySelectorAll("#app ul.rows,#ov-tiles,#fin-tiles").forEach(e=>e.replaceChildren());
+ document.querySelectorAll(".detail").forEach(e=>{e.hidden=true;e.replaceChildren();});document.querySelectorAll(".view").forEach(v=>v.hidden=true);
+ delete $("app").dataset.ready;$("app").hidden=true;$("signin").hidden=false;$("password").value="";}
+async function api(action,body={}){const headers={"Content-Type":"application/json"};if(csrf)headers.Authorization="Bearer "+csrf;let r;
+ try{r=await fetch("/pg-preview/"+action,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify(body),cache:"no-store"});}
+ catch{throw new Error("Couldn't reach the server. Check your connection and try again.");}
+ let data;try{data=await r.json();}catch{throw new Error("The server sent an invalid response.");}
+ if(r.status===401&&action!=="login"){reset();throw new Error("Your session ended (signed out, or signed in somewhere else). Sign in again.");}
+ if(r.status===403)throw new Error("Your role can't see this view.");
+ if(r.status===404&&action==="support_detail")throw new Error("That case isn't visible to your role.");
+ if(!r.ok)throw new Error((data.error||"Request failed")+" ("+r.status+")");return data;}
+// One request at a time; a click during another says so rather than being dropped.
+// A tab chosen while a view is loading is remembered and opened next (the latest choice wins).
+async function guard(fn,e){busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}
+ finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");if(nextTab&&csrf){const t=nextTab;nextTab=null;guard(()=>show(t));}}}
+function bind(el,fn,ev="click"){(typeof el==="string"?$(el):el).addEventListener(ev,async e=>{e.preventDefault();if(busy){message("Still loading. Try again in a moment.");return;}
+ await guard(fn,e);});}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
+// A list row: main text, a muted second line, and an optional right-hand value or button.
+function row(main,sub,right,onOpen){const li=el("li"),d=el("div");d.append(el("span",main));if(sub)d.append(el("small",sub));li.append(d);
+ if(onOpen){const b=el("button","Open","secondary");b.addEventListener("click",onOpen);li.append(b);}else if(right!=null)li.append(el("strong",right));return li;}
+function empty(list,text){list.replaceChildren(row(text));}
+function tiles(box,items){box.replaceChildren(...items.map(([k,v])=>{const t=el("div",null,"tile");t.append(el("span",k),el("strong",String(v)));return t;}));}
+const allowed=need=>need.split("|").some(c=>caps.has(c));
+
+// ---------- views ----------
+async function overview(){const o=await api("ops_overview"),a=await api("ops_attention",{limit:PAGE});
+ $("ov-asof").textContent="As of "+when(o.as_of)+" (Houston).";
+ tiles($("ov-tiles"),[["Rides",o.rides],["Open invitations",o.open_invitations],["Drivers eligible now",o.drivers_eligible_now+" of "+o.drivers],["Riders",o.riders],["Compliance holds",o.compliance_holds+" on "+o.drivers_on_hold+" driver"+(o.drivers_on_hold===1?"":"s")],["Held reservations",o.held_reservations]]);
+ $("ov-phases").replaceChildren(...Object.keys(PHASE).filter(k=>k in o.rides_by_phase).map(k=>[k,o.rides_by_phase[k]]).map(([k,v])=>row(PHASE[k]||k,null,String(v))));
+ if(!a.items.length){$("ov-attention").replaceChildren(...Object.entries(o.attention).map(([k,v])=>row(a.kinds[k]||k,null,String(v))));}
+ else $("ov-attention").replaceChildren(...a.items.map(i=>row(a.kinds[i.kind]||i.kind,[i.ride_ref,i.driver_id&&("driver "+short(i.driver_id)),(i.since||i.at)&&when(i.since||i.at),i.vehicle_id&&("vehicle "+short(i.vehicle_id))].filter(Boolean).join(" · "))));}
+async function rides(more){const f={};if($("ride-status").value)f.status=$("ride-status").value;
+ const r=await api("ops_rides",{filters:f,limit:PAGE,before:more?ridesNext:null});ridesNext=r.next;
+ if(!more)$("rides").replaceChildren();
+ for(const i of r.items)$("rides").append(row(i.ride_ref+" · "+(PHASE[i.status]||i.status),when(i.window_start)+" · "+i.seats+" seats"+(i.fare_cents!=null?" · "+money(i.fare_cents):"")+(i.flags.length?" · "+i.flags.join(", "):""),null,()=>rideDetail(i.ride_id)));
+ if(!$("rides").children.length)empty($("rides"),"No rides match.");
+ $("rides-summary").textContent="Showing "+$("rides").querySelectorAll("button").length+" of "+r.total+", newest first.";$("rides-more").hidden=!r.next;}
+async function rideDetail(id){const d=await api("ops_ride",{ride_id:id}),box=$("ride-detail");box.replaceChildren();box.hidden=false;
+ box.append(el("h2",d.ride_ref+" · "+(PHASE[d.status]||d.status)),el("p",when(d.window_start)+"–"+when(d.window_end)+" · "+d.seats+" seats · "+d.service_type.replace(/_/g," ").toLowerCase()+" · version "+d.version,"small muted"));
+ const res=el("ul",null,"rows");d.reservations.forEach(x=>res.append(row("Reservation · driver "+short(x.driver_id),(x.status||"")+" · "+when(x.created_at),money(x.fare_cents))));
+ const as=el("ul",null,"rows");d.assignments.forEach(x=>as.append(row("Vehicle "+short(x.vehicle_id)+" · "+x.vehicle_seats+" seats","assigned "+when(x.assigned_at),money(x.fare_cents))));
+ const tl=el("ul",null,"rows");d.timeline.forEach(x=>tl.append(row(x.kind.replace(/_/g," ").toLowerCase(),"v"+x.ride_version+" · "+when(x.at))));
+ box.append(el("h2","Reservations"),res.children.length?res:el("p","None.","muted"),el("h2","Assignments"),as.children.length?as:el("p","None.","muted"),
+  el("p","Offers: "+d.offers.total+" ("+d.offers.unexpired+" open) · Invitations: "+d.invitations.total+" ("+d.invitations.unexpired+" open)","small"),el("h2","Timeline"),tl);
+ if(d.timeline_truncated||d.reservations_truncated||d.assignments_truncated)box.append(el("p","Some lists are truncated by the server.","small muted"));
+ box.scrollIntoView({block:"nearest"});}
+async function drivers(more){const f={};if($("drv-eligible").value)f.eligible=$("drv-eligible").value==="true";
+ const r=await api("ops_drivers",{filters:f,limit:PAGE,after:more?driversNext:null});driversNext=r.next;if(!more)$("drivers").replaceChildren();
+ for(const d of r.items)$("drivers").append(row("Driver "+short(d.driver_id)+" · "+(d.eligible_now?"dispatchable now":d.eligible?"not dispatchable now":"not eligible"),
+  "verified until "+when(d.verified_until)+" · "+d.vehicles_dispatchable+"/"+d.vehicles+" vehicles dispatchable · "+d.compliance_holds+" compliance hold"+(d.compliance_holds===1?"":"s")+" · "+d.held_reservations+" held reservations · account "+d.account.toLowerCase()+(d.flags.length?" · "+d.flags.join(", "):""),d.seat_capacity+" seats"));
+ if(!$("drivers").children.length)empty($("drivers"),"No drivers match.");$("drivers-more").hidden=!r.next;}
+async function riders(more){const r=await api("ops_riders",{filters:{},limit:PAGE,after:more?ridersNext:null});ridersNext=r.next;if(!more)$("riders").replaceChildren();
+ for(const p of r.items)$("riders").append(row("Rider "+short(p.rider_id),p.open_rides+" open · "+p.canceled_rides+" canceled · account "+p.account.toLowerCase(),p.rides+" rides"));
+ if(!$("riders").children.length)empty($("riders"),"No riders.");$("riders-more").hidden=!r.next;}
+async function cases(){const f={};["state","priority"].forEach(k=>{if($("case-"+k).value)f[k]=$("case-"+k).value;});if($("case-overdue").value)f.overdue=true;
+ const q=await api("support_queue",{filters:f,limit:PAGE,offset:caseOffset});$("cases").replaceChildren();
+ for(const c of q.items)$("cases").append(row(c.case_ref+" · "+c.category.toLowerCase().replace(/_/g," ")+" · "+c.priority,(CASE_STATE[c.state]||c.state)+(c.overdue?" · OVERDUE":"")+" · due "+when(c.due_at)+(c.escalated_to?" · escalated to "+c.escalated_to.toLowerCase():""),null,()=>caseDetail(c.case_id)));
+ if(!q.items.length)empty($("cases"),"No cases match.");
+ $("cases-summary").textContent=q.total?"Cases "+(q.offset+1)+"–"+(q.offset+q.items.length)+" of "+q.total+".":"";$("cases-prev").hidden=caseOffset===0;$("cases-next").hidden=q.offset+q.items.length>=q.total;}
+async function caseDetail(id){const d=await api("support_detail",{case_id:id}),box=$("case-detail");box.replaceChildren();box.hidden=false;
+ box.append(el("h2",d.case_ref+" · "+(CASE_STATE[d.state]||d.state)),el("p",d.category.toLowerCase()+" · "+d.priority+" · reported by "+d.reporter_role+(d.ride_id?" · ride "+short(d.ride_id):"")+" · due "+when(d.due_at),"small muted"));
+ const ev=el("ul",null,"rows");d.events.forEach(x=>ev.append(row(x.text||x.kind.toLowerCase(),x.kind.toLowerCase()+" · "+x.visibility.toLowerCase()+" · "+when(x.at))));
+ box.append(el("h2","Messages and events"),ev);if(d.holds.length){const h=el("ul",null,"rows");d.holds.forEach(x=>h.append(row(x.reason_code+" · "+x.status.toLowerCase(),"placed "+when(x.placed_at))));box.append(el("h2","Linked holds"),h);}
+ if(d.closure)box.append(el("p","Closed: "+JSON.stringify(d.closure),"small"));box.scrollIntoView({block:"nearest"});}
+async function holds(){const r=await api("compliance_holds",{driver:null,active_only:$("holds-active").value==="true",limit:50});
+ $("holds").replaceChildren(...r.map(h=>row(h.reason_code.replace(/_/g," ").toLowerCase()+" · driver "+short(h.driver_id)+(h.vehicle_id?" · vehicle "+short(h.vehicle_id):""),
+  "placed "+when(h.placed_at)+(h.lifted_at?" · lifted "+when(h.lifted_at)+(h.lift_reason?" ("+h.lift_reason+")":""):""),h.status.toLowerCase())));
+ if(!r.length)empty($("holds"),"No holds.");}
+function period(){const q={};if($("fin-from").value)q.from=$("fin-from").value;if($("fin-to").value)q.to=$("fin-to").value;return q;}
+async function finance(){const q=period(),s=await api("finance_summary",{query:q});
+ $("fin-period").textContent=s.from+" to "+s.to+" (Houston days, "+s.basis.replace(/_/g," ").toLowerCase()+") · "+s.currency+(s.complete?"":" · incomplete");
+ tiles($("fin-tiles"),[["Rides",s.totals.rides],["Fares",money(s.totals.fare_cents)],["Authorized",money(s.totals.authorized_cents)],["Collected (gross)",money(s.totals.collected_cents)],["Receivable",money(s.totals.receivable_cents)],["Unallocated",money(s.totals.unallocated_cents)],["Open exceptions",s.exceptions_open]]);
+ $("fin-journal").textContent=(s.journal.balanced&&s.agrees_with_journal?"✓ Journal balanced and agrees with ride totals":"⚠ Journal doesn't agree with ride totals")+" · debits "+money(s.journal.debit_cents)+" · credits "+money(s.journal.credit_cents)+".";
+ $("fin-journal").className="small"+(s.journal.balanced&&s.agrees_with_journal?"":" status error");
+ await finRides();const d=await api("finance_drivers",{query:q});
+ $("fin-drivers").replaceChildren(...d.items.map(i=>row("Driver "+short(i.driver),i.rides+" rides · "+i.uncollected_rides+" uncollected · receivable "+money(i.receivable_cents),money(i.collected_cents))));
+ if(!d.items.length)empty($("fin-drivers"),"No drivers in this period.");
+ const x=await api("finance_exceptions",{query:q});$("fin-exceptions").replaceChildren(...x.items.map(e=>row((e.code||"").replace(/_/g," ").toLowerCase()+(e.severity?" · "+e.severity:""),[e.booking_ref,e.status&&e.status.toLowerCase(),e.about].filter(Boolean).join(" · "))));
+ if(!x.items.length)empty($("fin-exceptions"),"No exceptions in this period.");}
+async function finRides(){const r=await api("finance_rides",{query:{...period(),limit:PAGE,offset:finOffset}});
+ $("fin-rides").replaceChildren(...r.items.map(i=>row(i.booking_ref+" · "+i.payment_state.replace(/_/g," ").toLowerCase(),i.day+" · driver "+short(i.driver)+" · fare "+money(i.fare_cents)+" · payout "+i.payout_state.replace(/_/g," ").toLowerCase()+(i.exceptions.length?" · "+i.exceptions.length+" exception(s)":""),money(i.collected_cents))));
+ if(!r.items.length)empty($("fin-rides"),"No completed rides in this period.");$("fin-prev").hidden=finOffset===0;$("fin-next").hidden=r.offset+r.items.length>=r.total;}
+async function team(){const r=await api("staff_roster",{limit:50,after:null});
+ $("roster").replaceChildren(...r.members.map(m=>row(m.username+" · "+(m.role_label||"no role"),m.status.toLowerCase()+(m.role_expires_at?" · role ends "+when(m.role_expires_at):"")+" · updated "+when(m.updated_at))));
+ $("roster-requests").textContent=r.open_requests.length?r.open_requests.length+" open role request(s).":"No open role requests.";await audit(false);}
+async function audit(more){const r=await api("staff_audit",{limit:PAGE,before:more?auditNext:null,target:null});auditNext=r.next;if(!more)$("audit").replaceChildren();
+ for(const a of r.items)$("audit").append(row(a.action+(a.reason?" · "+a.reason:""),"by "+short(a.actor_id)+(a.target_id?" on "+short(a.target_id):"")+" · "+when(a.at)));
+ if(!$("audit").children.length)empty($("audit"),"No audit entries.");$("audit-more").hidden=!r.next;}
+const LOAD={overview,rides:()=>rides(false),people:async()=>{await drivers(false);await riders(false);},support:()=>{caseOffset=0;return cases();},compliance:holds,finance:()=>{finOffset=0;return finance();},team};
+async function show(tab){document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===tab)));
+ document.querySelectorAll(".view").forEach(v=>v.hidden=v.dataset.view!==tab);await LOAD[tab]();message("");}
+
+// ---------- events ----------
+bind("login",async()=>{const username=$("username").value,d=await api("login",{username,password:$("password").value});$("password").value="";csrf=d.csrf;
+ if(d.role!=="staff"){await api("logout");reset();throw new Error("This is the staff console. Use a staff test account.");}
+ const s=await api("staff_session");caps=new Set(s.capabilities);$("who").textContent=username;$("role-label").textContent=s.role_label;
+ let first=null;document.querySelectorAll("nav.tabs button").forEach(b=>{b.hidden=!allowed(b.dataset.need);if(!b.hidden&&!first)first=b.dataset.tab;});
+ $("signin").hidden=true;$("app").hidden=false;if(first)await show(first);$("app").dataset.ready="true";message("Signed in as "+s.role_label+". Read-only, synthetic data.");},"submit");
+bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
+document.querySelectorAll("nav.tabs button").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();
+ if(busy){nextTab=b.dataset.tab;message("Opening "+b.textContent+" when this view finishes loading.");return;}guard(()=>show(b.dataset.tab));}));
+document.querySelectorAll(".refresh").forEach(b=>bind(b,overview));
+bind("ride-search",()=>rides(false));bind("rides-more",()=>rides(true));
+bind("drv-search",()=>drivers(false));bind("drivers-more",()=>drivers(true));bind("riders-more",()=>riders(true));
+bind("case-search",()=>{caseOffset=0;return cases();});bind("cases-prev",()=>{caseOffset=Math.max(0,caseOffset-PAGE);return cases();});bind("cases-next",()=>{caseOffset+=PAGE;return cases();});
+bind("holds-search",holds);bind("fin-search",()=>{finOffset=0;return finance();});
+bind("fin-prev",()=>{finOffset=Math.max(0,finOffset-PAGE);return finRides();});bind("fin-next",()=>{finOffset+=PAGE;return finRides();});
+bind("audit-more",()=>audit(true));
+</script>
+</body>
+</html>
