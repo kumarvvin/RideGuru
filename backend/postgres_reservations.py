@@ -310,6 +310,52 @@ class PostgresReservations:
                     "declined_at":declined_at.isoformat(),"synthetic":True}
         return self._command(driver,"decline_invitation",key,[ride,version],action)
 
+    def set_dropoff(self, rider, key, ride, version, dropoff):
+        """Set an immutable coarse test destination before any invitation."""
+        from .local_routing import POINTS
+        ride, version = identifier(ride), bounded(version, 1, 2**63-1)
+        if type(dropoff) is not str or dropoff not in POINTS:
+            raise ReservationError("INVALID_FIELDS")
+        def action(cur, actor):
+            row = self._ride(cur, ride)
+            self._owner(row, actor)
+            self._version(row, version, "REQUESTED")
+            cur.execute("""SELECT EXISTS (SELECT 1 FROM invitation WHERE ride_id=%s),
+                           EXISTS (SELECT 1 FROM fixture_ride_itinerary WHERE ride_id=%s)""", (ride,ride))
+            if any(cur.fetchone()):
+                raise ReservationError("DISPATCH_STALE")
+            cur.execute("""INSERT INTO fixture_ride_itinerary(ride_id,ride_version,dropoff_catalog)
+                           VALUES (%s,%s,%s)""", (ride,version,dropoff))
+            self._event(cur,ride,version,actor,"DROPOFF_SET")
+            return {"ride_id":ride,"version":version,"dropoff":dropoff,"synthetic":True}
+        return self._command(rider,"set_dropoff",key,[ride,version,dropoff],action)
+
+    def set_readiness(self, rider, key, ride, version, state):
+        """Record the passenger's own readiness for the current pre-start assignment."""
+        ride, version = identifier(ride), bounded(version, 1, 2**63-1)
+        if type(state) is not str or state not in ("COMING_OUT","AT_CAR"):
+            raise ReservationError("INVALID_FIELDS")
+        def action(cur, actor):
+            row = self._ride(cur,ride)
+            self._owner(row,actor)
+            if row[1] not in ("ASSIGNED_TEST","ARRIVED_TEST") or row[2]!=version:
+                raise ReservationError("STALE_RIDE")
+            cur.execute("""SELECT h.id FROM reservation h JOIN synthetic_assignment_snapshot a
+                             ON a.reservation_id=h.id
+                           WHERE h.ride_id=%s AND h.status='HELD_TEST' FOR UPDATE OF h""",(ride,))
+            held=cur.fetchone()
+            if held is None:
+                raise ReservationError("NOT_FOUND")
+            cur.execute("""INSERT INTO fixture_passenger_readiness(reservation_id,ride_version,state)
+                           VALUES (%s,%s,%s) ON CONFLICT (reservation_id) DO UPDATE
+                           SET ride_version=EXCLUDED.ride_version,state=EXCLUDED.state
+                           RETURNING updated_at""",(held[0],version,state))
+            updated=cur.fetchone()[0]
+            self._event(cur,ride,version,actor,"READINESS_SET")
+            return {"ride_id":ride,"version":version,"state":state,
+                    "updated_at":updated.isoformat(),"synthetic":True}
+        return self._command(rider,"set_readiness",key,[ride,version,state],action)
+
     def reserve(self, rider, key, ride, version, offer):
         ride, offer = identifier(ride), identifier(offer)
         version = bounded(version,1,2**63-1)
