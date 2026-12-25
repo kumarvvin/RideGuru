@@ -187,7 +187,7 @@ details are reduced to a generic rejection. Existing domain codes convey
 version, code consent/expiry/reuse, ownership, scheduling and retry conflicts;
 rate-limited joins return 429. No new Redis calls, provider, migration, SQL
 command, admin route, AI action, or production enablement.
- 
+
 
 ### Explicit passenger browser acceptance (development only)
 
@@ -254,3 +254,26 @@ second completed ride using existing canonical commands on real PG/Redis,
 reads its receipt after re-login, asserts balanced journal rows and checks
 that changing back to the canceled ride clears the receipt. It does not
 stub a response or write artificial rows into database tables.
+
+### Passenger business UI (#221 B, protected profile)
+
+The passenger test app loads connected businesses and role-scoped proposals on
+sign-in and on explicit refresh. A one-time code requires checked consent, is
+cleared after submission and is never retained in the browser retry map,
+local/session storage, or URL. Leave, preference and proposal decisions require
+explicit confirmation. Only a confirmed proposal with its server ride ID
+opens a REQUESTED ride; the passenger chooses a fixture pickup and dispatch
+mode before discovering drivers. The proposed fare is not an accepted offer,
+assignment or payment. Preference is set once using the loaded ride version
+and connected driver's server ID; the existing ride read does not expose
+stored preference details, so after re-login the UI does not claim a stored
+preference except where a confirmed proposal supplies it. Existing business
+rules remain authoritative. Response uncertainty is shown as an error; refresh
+the server data before another action.
+
+The existing explicit `PassengerBrowserAcceptance.browser_passenger_recovery`
+selector also checks code consent/reuse, cross-passenger isolation, confirmation
+and decline, proposal pickup, preference, re-login, leave, and durable state at
+desktop and 390px. The driver fixture is configured through real canonical
+commands, with no mocked passenger API. Confirmed and preference-only requests
+must have no reservation or payment capture.

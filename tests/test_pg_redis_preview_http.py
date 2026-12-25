@@ -930,6 +930,105 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                             expect(rider.locator("#receipt-panel")).to_be_hidden()
                             self.assertEqual(rider.locator("#receipt-amount").text_content(),"")
 
+                            # Business B: configure and issue a code through
+                            # the actual canonical adapter; passenger actions
+                            # below use the real browser and HTTP transport.
+                            from zoneinfo import ZoneInfo
+                            settings={"name":"Synthetic Airport Service","booking_days":7,
+                                      "notice_minutes":30,"buffer_minutes":15,"max_rides_per_day":10,
+                                      "marketplace":"FILL_GAPS","workdays":[0,1,2,3,4,5,6],
+                                      "day_start":"00:00","day_end":"23:59"}
+                            cfg=run("configure",{"key":uid(),"expected_version":0,"body":settings},token=driver_token)
+                            driver_id=cfg["driver_id"]
+                            code=run("issue_code",{"key":uid(),"hours":24},token=driver_token)["code"]
+                            expect(rider.locator("#business-state")).to_have_text("No connected driver businesses.")
+                            rider.locator("#business-code").fill(code)
+                            rider.locator("#business-join").click()
+                            expect(rider.locator("#message")).to_have_text("Enter a code and confirm your consent.")
+                            rider.locator("#business-consent").check()
+                            rider.locator("#business-join").click()
+                            expect(rider.locator("#message")).to_have_text("Business membership: ACTIVE")
+                            expect(rider.locator("#business-list")).to_contain_text(settings["name"])
+                            self.assertEqual(rider.locator("#business-code").input_value(),"")
+                            expect(rider.locator("#business-consent")).not_to_be_checked()
+                            self.assertTrue(rider.evaluate("localStorage.length === 0 && sessionStorage.length === 0"))
+                            other.locator("#business-code").fill(code)
+                            other.locator("#business-consent").check()
+                            with other.expect_response(lambda r:r.url==origin+"/pg-preview/join") as denied:
+                                other.locator("#business-join").click()
+                            self.assertEqual(denied.value.status,409)
+                            expect(other.locator("#message")).to_have_text("CODE_USED")
+                            expect(other.locator("#business-state")).to_have_text("No connected driver businesses.")
+                            customer=run("customers",{"limit":10,"after":None},token=driver_token)["customers"][0]
+                            t=(datetime.now(ZoneInfo("America/Chicago"))+timedelta(days=1)).replace(hour=10,minute=0,second=0,microsecond=0)
+                            def make_proposal(start):
+                                return run("propose",{"key":uid(),"rider":customer["rider_id"],
+                                    "start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),
+                                    "seats":2,"fare_cents":7800},token=driver_token)
+                            accepted=make_proposal(t)
+                            declined=make_proposal(t+timedelta(hours=2))
+                            rider.locator("#business-refresh").click()
+                            expect(rider.locator("#message")).to_have_text("Driver businesses and proposals refreshed.")
+                            other.locator("#business-refresh").click()
+                            expect(other.locator("#business-proposals")).to_have_text("No ride proposals.")
+                            expect(other.locator("#business-proposals [data-proposal]")).to_have_count(0)
+                            row=rider.locator('[data-proposal="'+accepted["proposal_id"]+'"]')
+                            expect(row).to_contain_text("Proposed fare $78.00 USD")
+                            rider.once("dialog",lambda d:d.accept())
+                            row.get_by_role("button",name="Confirm request").click()
+                            expect(rider.locator("#message")).to_contain_text("Proposal: CONFIRMED")
+                            expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                            expect(rider.locator("#missing-pickup")).to_be_visible()
+                            expect(rider.locator("#discover")).to_be_disabled()
+                            confirmed_id=rider.locator("#ride-id").input_value()
+                            rider.locator("#proposal-pickup").select_option("IAH")
+                            rider.locator("#proposal-save-pickup").click()
+                            expect(rider.locator("#message")).to_have_text("Pickup saved. Continue with driver discovery.")
+                            expect(rider.locator("#ride-pickup")).to_have_text("IAH")
+                            expect(rider.locator("#discover")).to_be_enabled()
+                            expect(rider.locator("#missing-pickup")).to_be_hidden()
+                            expect(rider.locator("#save-preference")).to_be_disabled()
+                            row=rider.locator('[data-proposal="'+declined["proposal_id"]+'"]')
+                            rider.once("dialog",lambda d:d.accept())
+                            row.get_by_role("button",name="Decline proposal").click()
+                            expect(rider.locator("#message")).to_have_text("Proposal: DECLINED")
+                            expect(row).to_contain_text("Proposal: DECLINED")
+                            rider.locator("#delay").fill("120")
+                            rider.locator("#request").click()
+                            expect(rider.locator("#message")).to_contain_text("Request created")
+                            preferred_id=rider.locator("#ride-id").input_value()
+                            rider.locator("#preferred-driver").select_option(driver_id)
+                            rider.locator("#preferred-policy").select_option("FIRST")
+                            rider.once("dialog",lambda d:d.accept())
+                            rider.locator("#save-preference").click()
+                            expect(rider.locator("#message")).to_have_text("Driver preference recorded: FIRST")
+                            expect(rider.locator("#save-preference")).to_be_disabled()
+                            rider.locator("#logout").click()
+                            expect(rider.locator("#message")).to_have_text("Signed out.")
+                            expect(rider.locator("#business-list [data-driver]")).to_have_count(0)
+                            login(rider,"rider_one","passenger")
+                            expect(rider.locator("#business-list")).to_contain_text(settings["name"])
+                            expect(rider.locator('[data-proposal="'+accepted["proposal_id"]+'"]')).to_contain_text("CONFIRMED")
+                            rider.once("dialog",lambda d:d.accept())
+                            rider.get_by_role("button",name="Leave "+settings["name"]).click()
+                            expect(rider.locator("#message")).to_have_text("Business membership: LEFT")
+                            expect(rider.locator("#business-state")).to_have_text("No connected driver businesses.")
+                            with runtime.preview._db.transaction() as c:
+                                self.assertEqual(c.execute("SELECT status FROM business_customer WHERE driver_id=%s AND rider_id=%s",
+                                                           (driver_id,customer["rider_id"])).fetchone()[0],"LEFT")
+                                confirmed_row=c.execute("SELECT status,ride_id FROM business_proposal WHERE id=%s",
+                                                        (accepted["proposal_id"],)).fetchone()
+                                self.assertEqual((confirmed_row[0],str(confirmed_row[1])),("CONFIRMED",confirmed_id))
+                                self.assertEqual(c.execute("SELECT status,ride_id FROM business_proposal WHERE id=%s",
+                                                           (declined["proposal_id"],)).fetchone(),("DECLINED",None))
+                                self.assertEqual(c.execute("SELECT policy FROM ride_driver_preference WHERE ride_id=%s",
+                                                           (confirmed_id,)).fetchone()[0],"ONLY")
+                                self.assertEqual(c.execute("SELECT policy FROM ride_driver_preference WHERE ride_id=%s",
+                                                           (preferred_id,)).fetchone()[0],"FIRST")
+                                self.assertEqual(c.execute("SELECT count(*) FROM reservation WHERE ride_id IN (%s,%s)",
+                                                           (confirmed_id,preferred_id)).fetchone()[0],0)
+                                self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],1)
+
                             # No overflow or JS errors at either viewport.
                             for page in (rider,driver,other):
                                 self.assertTrue(page.evaluate(
