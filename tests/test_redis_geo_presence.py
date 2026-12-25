@@ -250,6 +250,79 @@ class GeoServiceTests(unittest.TestCase):
             limit=10,authorize=lambda *_:True)
         self.assertEqual((isolated.drivers,isolated.source),((),"REDIS_UNAVAILABLE"))
 
+    def test_optional_h3_grid_and_redis_discovery_are_independent(self):
+        try:
+            import h3
+        except ImportError:
+            if REQUIRED:
+                self.fail("Install pinned h3 dependency for mandatory grid comparison")
+            self.skipTest("Optional H3 comparison dependency absent")
+        from backend.h3_dispatch_grid import H3DispatchGrid, DemandObservation
+        rows = []
+        for driver in ("grid-a","grid-b","grid-c"):
+            obs,status = self.put(driver)
+            self.assertEqual(status,"UPDATED")
+            rows.append(obs)
+        now=datetime.now(timezone.utc)
+        demand=[DemandObservation(str(i),self.geo.scope,29.76,-95.37,
+                                  now-timedelta(seconds=1)) for i in range(3)]
+        args=dict(scope=self.geo.scope,now=now,window_start=now-timedelta(minutes=1),
+                  window_end=now,authorize_supply=lambda d:self.auth(d,1),
+                  authorize_request=lambda _:True)
+        baseline=self.nearby()
+        self.assertEqual(set(baseline.drivers),{"grid-a","grid-b","grid-c"})
+        keys_before=set(self.client.scan_iter())
+        data_before={k:self.client.dump(k) for k in keys_before}
+        self.assertEqual(H3DispatchGrid.from_env({}).aggregate(rows,demand,**args).status,
+                         "DISABLED")
+        grid=H3DispatchGrid.from_env({"RIDEGURU_H3_ENABLED":"1"})
+        result=grid.aggregate(rows,demand,**args)
+        self.assertEqual(result.status,"H3_OK")
+        parent=h3.cell_to_parent(h3.latlng_to_cell(29.76,-95.37,8),7)
+        self.assertEqual([(x.cell,x.available_supply,x.request_count) for x in result.cells],
+                         [(parent,3,3)])
+        index=grid.proximity(rows,scope=self.geo.scope,now=now)
+        hint=index.query(scope=self.geo.scope,now=now,lat=29.76,lon=-95.37,
+                         radius_m=3000,authorize=args["authorize_supply"])
+        self.assertEqual(hint.source,"H3")
+        self.assertEqual(set(hint.drivers),set(baseline.drivers))
+        # Grid functions don't touch Redis, even when enabled.
+        self.assertEqual(set(self.client.scan_iter()),keys_before)
+        self.assertEqual({k:self.client.dump(k) for k in keys_before},data_before)
+        self.assertEqual(self.nearby().drivers,baseline.drivers)
+        self.authority.pop("grid-a")
+        result=grid.aggregate(rows,demand,**args)
+        self.assertEqual([(x.available_supply,x.request_count) for x in result.cells],[(None,3)])
+        self.assertEqual(set(self.nearby().drivers),{"grid-b","grid-c"})
+
+    def test_paired_advisory_benchmark_smoke(self):
+        try:
+            import h3
+        except ImportError:
+            if REQUIRED:
+                self.fail("Install pinned h3 dependency for mandatory benchmark smoke")
+            self.skipTest("Optional H3 benchmark dependency absent")
+        from backend.postgres_dispatch_presence import RADIUS_M
+        from scripts.benchmark_h3_candidates import benchmark_advisory
+        keys = set(self.client.scan_iter())
+        for dispatch_radius, drivers, radii in ((False, 100, [1000, 2000, 5000]),
+                                                  (True, 400, [RADIUS_M])):
+            with self.subTest(dispatch_radius=dispatch_radius):
+                result = benchmark_advisory(self.client, drivers=drivers, queries=30, seed=209,
+                                            dispatch_radius=dispatch_radius)
+                self.assertEqual(result["h3_version"], "4.3.1")
+                self.assertEqual(result["query_radii_m"], radii)
+                self.assertEqual(result["redis_eval_by_mode"], {"redis_only": 30, "redis_plus_h3": 30})
+                self.assertEqual(result["advisory_changed_redis_results"], 0)
+                self.assertEqual(result["h3_oracle_mismatches"], 0)
+                self.assertGreaterEqual(result["redis_refresh_writes"], drivers)
+                self.assertGreater(result["redis_namespace_peak_bytes"], 0)
+                self.assertGreater(result["h3_index_peak_python_allocated_bytes"], 0)
+                self.assertGreater(result["redis_matched_hints"], 0)
+                if dispatch_radius:
+                    self.assertGreater(result["redis_truncated_queries"], 0)
+                self.assertTrue(set(self.client.scan_iter()) <= keys)
+
     def test_h3_and_redis_agree_on_interior_fixture(self):
         try:
             import h3
