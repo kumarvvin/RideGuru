@@ -158,7 +158,7 @@ ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-let csrf=null,busy=false,caps=new Set(),ridesNext=null,driversNext=null,ridersNext=null,auditNext=null,caseOffset=0,finOffset=0;
+let csrf=null,busy=false,nextTab=null,caps=new Set(),ridesNext=null,driversNext=null,ridersNext=null,auditNext=null,caseOffset=0,finOffset=0;
 const PAGE=20,TZ="America/Chicago";
 const money=c=>c==null?"—":"$"+(c/100).toFixed(2);
 const when=t=>t?new Date(t).toLocaleString([], {timeZone:TZ,month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"—";
@@ -168,7 +168,7 @@ const CASE_STATE={UNASSIGNED:"Unassigned",ASSIGNED:"Assigned",WAITING:"Waiting o
 Object.entries(PHASE).forEach(([k,v])=>$("ride-status").add(new Option(v,k)));
 Object.entries(CASE_STATE).forEach(([k,v])=>$("case-state").add(new Option(v,k)));
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
-function reset(){csrf=null;caps=new Set();document.querySelectorAll("#app ul.rows,#ov-tiles,#fin-tiles").forEach(e=>e.replaceChildren());
+function reset(){csrf=null;caps=new Set();nextTab=null;document.querySelectorAll("#app ul.rows,#ov-tiles,#fin-tiles").forEach(e=>e.replaceChildren());
  document.querySelectorAll(".detail").forEach(e=>{e.hidden=true;e.replaceChildren();});document.querySelectorAll(".view").forEach(v=>v.hidden=true);
  delete $("app").dataset.ready;$("app").hidden=true;$("signin").hidden=false;$("password").value="";}
 async function api(action,body={}){const headers={"Content-Type":"application/json"};if(csrf)headers.Authorization="Bearer "+csrf;let r;
@@ -180,9 +180,11 @@ async function api(action,body={}){const headers={"Content-Type":"application/js
  if(r.status===404&&action==="support_detail")throw new Error("That case isn't visible to your role.");
  if(!r.ok)throw new Error((data.error||"Request failed")+" ("+r.status+")");return data;}
 // One request at a time; a click during another says so rather than being dropped.
+// A tab chosen while a view is loading is remembered and opened next (the latest choice wins).
+async function guard(fn,e){busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}
+ finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");if(nextTab&&csrf){const t=nextTab;nextTab=null;guard(()=>show(t));}}}
 function bind(el,fn,ev="click"){(typeof el==="string"?$(el):el).addEventListener(ev,async e=>{e.preventDefault();if(busy){message("Still loading. Try again in a moment.");return;}
- busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}
- finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");}},);}
+ await guard(fn,e);});}
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 // A list row: main text, a muted second line, and an optional right-hand value or button.
 function row(main,sub,right,onOpen){const li=el("li"),d=el("div");d.append(el("span",main));if(sub)d.append(el("small",sub));li.append(d);
@@ -266,7 +268,8 @@ bind("login",async()=>{const username=$("username").value,d=await api("login",{u
  let first=null;document.querySelectorAll("nav.tabs button").forEach(b=>{b.hidden=!allowed(b.dataset.need);if(!b.hidden&&!first)first=b.dataset.tab;});
  $("signin").hidden=true;$("app").hidden=false;if(first)await show(first);$("app").dataset.ready="true";message("Signed in as "+s.role_label+". Read-only, synthetic data.");},"submit");
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
-document.querySelectorAll("nav.tabs button").forEach(b=>bind(b,()=>show(b.dataset.tab)));
+document.querySelectorAll("nav.tabs button").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();
+ if(busy){nextTab=b.dataset.tab;message("Opening "+b.textContent+" when this view finishes loading.");return;}guard(()=>show(b.dataset.tab));}));
 document.querySelectorAll(".refresh").forEach(b=>bind(b,overview));
 bind("ride-search",()=>rides(false));bind("rides-more",()=>rides(true));
 bind("drv-search",()=>drivers(false));bind("drivers-more",()=>drivers(true));bind("riders-more",()=>riders(true));
