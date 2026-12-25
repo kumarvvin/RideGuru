@@ -30,6 +30,7 @@ from .postgres_finance_reconcile import EXCEPTIONS, PAYMENT_STATES, PostgresFina
 from .postgres_reservations import PostgresReservations, ReservationError, bounded, identifier, instant
 from .postgres_staff_access import PostgresStaffAccess, capabilities
 from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
+from .postgres_vehicle_garage import DECISIONS as GARAGE_DECISIONS, KINDS as GARAGE_KINDS, PostgresVehicleGarage
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
 from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
 from .redis_geo_presence import MAX_VERSION, RedisGeoPresence
@@ -209,10 +210,26 @@ _STAFF_FIELDS = MappingProxyType({
     "finance_exceptions": (("query", _nested({**_period_fields, **_page_fields, "code": _choice(EXCEPTIONS),
                                              "status": _choice(("OPEN", "ACKNOWLEDGED", "EXPLAINED"))})),),
 })
+# #234 garage. Driver actions use the driver session; the review actions need a staff session with
+# drivers.verify and staff mode, like every other staff action.
+_GARAGE_FIELDS = MappingProxyType({
+    "garage": (),
+    "add_vehicle": (("key", _id), ("make", lambda v: _text(v, 1, 30)), ("model", lambda v: _text(v, 1, 40)),
+                    ("plate", lambda v: _text(v, 5, 8)), ("seats", _number(1, 6))),
+    "renew_vehicle": (("key", _id), ("vehicle_id", _id)),
+})
+_GARAGE_STAFF_FIELDS = MappingProxyType({
+    "vehicle_reviews": (("limit", _number(1, 32)),),
+    "review_vehicle": (("key", _id), ("kind", _choice(GARAGE_KINDS)), ("subject_id", _id),
+                       ("evidence_version", _number(1, 100000)), ("decision", _choice(GARAGE_DECISIONS)),
+                       ("reason", lambda v: _text(v, 3, 280))),
+})
 _STAFF_ERRORS = frozenset({"UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "UNKNOWN_ACTION", "UNAVAILABLE",
                            "INVALID_FIELDS", "INVALID_FILTER", "INVALID_NUMBER", "INVALID_ID", "INVALID_TIME",
                            "INVALID_PERIOD", "INVALID_CHOICE", "INVALID_CURSOR", "INVALID_PAGE", "UNKNOWN_FILTER",
                            "FINANCE_SOURCE_MISSING"})
+_GARAGE_STAFF_ERRORS = _STAFF_ERRORS | {"ALREADY_DECIDED", "STALE_EVIDENCE", "FIXTURE_PLATE_IN_USE", "INVALID_REVIEW",
+                                         "INVALID_REASON", "IDEMPOTENCY_MISMATCH", "CONFLICT", "RETRY_SAME_KEY"}
 
 
 # All public fields are explicitly enumerated. Neither a caller-supplied actor
@@ -254,6 +271,8 @@ _FIELDS = MappingProxyType({
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
     **_STAFF_FIELDS,
+    **_GARAGE_FIELDS,
+    **_GARAGE_STAFF_FIELDS,
 })
 
 
@@ -296,6 +315,7 @@ class PostgresProtectedPreview:
         self._staff = PostgresStaffAccess(connect, schema)
         self._support = PostgresSupportCompliance(connect, schema)
         self._finance = PostgresFinanceReconcile(connect, schema)
+        self._garage = PostgresVehicleGarage(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -323,6 +343,9 @@ class PostgresProtectedPreview:
             "answer": self._business.answer, "my_drivers": self._business.my_drivers,
             "passenger_proposals": self._passenger_proposals,
             "publish_catalog": self._publish_catalog,
+            "garage": self._garage.garage, "add_vehicle": self._add_vehicle,
+            "renew_vehicle": self._garage.request_renewal, "vehicle_reviews": self._garage.review_queue,
+            "review_vehicle": self._garage.review,
             "staff_session": self._staff_session, "ops_overview": self._console.staff_ops_overview,
             "ops_attention": self._console.staff_ops_attention, "ops_rides": self._console.staff_ops_rides,
             "ops_ride": self._console.staff_ops_ride, "ops_drivers": self._console.staff_ops_drivers,
@@ -350,7 +373,7 @@ class PostgresProtectedPreview:
                     raise ReservationError("UNAUTHENTICATED") from None
             return result
         _digest(token)
-        if action in _STAFF_FIELDS and not self.staff_enabled:
+        if (action in _STAFF_FIELDS or action in _GARAGE_STAFF_FIELDS) and not self.staff_enabled:
             raise ReservationError("FORBIDDEN")
         if action == "logout":
             self._rides.logout(token)
@@ -368,7 +391,28 @@ class PostgresProtectedPreview:
         if not session["capabilities"]:
             raise ReservationError("FORBIDDEN")
         return {"role": session["role"], "role_label": session["role_label"], "status": session["status"],
-                "capabilities": session["capabilities"], "read_only": True, "synthetic": True}
+                "capabilities": session["capabilities"],
+                # Vehicle review (#234) is the one staff decision; everything else stays read-only.
+                "read_only": "drivers.verify" not in session["capabilities"], "synthetic": True}
+
+    def _add_vehicle(self, token, key, make, model, plate, seats):
+        return self._garage.submit_registration(token, key, make=make, model=model, plate=plate, seats=seats)
+
+    @staticmethod
+    def _assigned_vehicle(cur, ride, driver=None):
+        # The car actually booked: the immutable assignment snapshot, with the label captured at
+        # assignment when the vehicle had approved garage details (older rows: unavailable).
+        cur.execute("""SELECT a.vehicle_seats, l.make, l.model, l.plate FROM reservation h
+                       JOIN synthetic_assignment_snapshot a ON a.reservation_id = h.id
+                       LEFT JOIN fixture_assignment_vehicle_label l ON l.reservation_id = a.reservation_id
+                       WHERE h.ride_id=%s AND h.status IN ('HELD_TEST','COMPLETED_TEST')
+                         AND (%s::uuid IS NULL OR h.driver_id=%s::uuid)
+                       ORDER BY h.status='HELD_TEST' DESC LIMIT 1""", (ride, driver, driver))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {"seats": row[0], "details_available": row[1] is not None,
+                "make": row[1], "model": row[2], "plate": row[3]}
 
     def _support_detail(self, token, case_id):
         result = self._support.detail(token, case_id)
@@ -519,7 +563,9 @@ class PostgresProtectedPreview:
             row=cur.fetchone()
             if row is None or row[1]!=result["version"] or row[0]!=result["status"]:
                 raise ReservationError("STALE_RIDE")
+            vehicle = self._assigned_vehicle(cur, ride, actor if role == "driver" else None)
         result.update(self._fixture_context(row[0],row[2],row[3],True,row[4],row[5],driver=role=="driver"))
+        result["assigned_vehicle"] = vehicle
         return result
 
     def _passenger_ride(self, token, ride):
@@ -548,7 +594,8 @@ class PostgresProtectedPreview:
                            ORDER BY fare_cents,id LIMIT 32""", (ride, row[1]))
             offers = [{"offer_id": str(o), "fare_cents": fare, "currency": currency, "expires_at": exp}
                       for o, fare, currency, exp in cur.fetchall()] if row[0]=="REQUESTED" else []
-        return {"ride_id": ride, "status": row[0], "version": row[1], "start": row[2],
+            vehicle = self._assigned_vehicle(cur, ride)
+        return {"ride_id": ride, "status": row[0], "version": row[1], "start": row[2], "assigned_vehicle": vehicle,
                 "end": row[3], "seats": row[4], "pickup": row[5], "mode": row[6],
                 "offers": offers, "synthetic": True,"dropoff_editable":row[8],
                 **self._fixture_context(row[0],row[5],row[7],row[9],row[10],row[11],driver=False)}
@@ -650,7 +697,8 @@ class PostgresProtectedPreview:
             row = cur.fetchone()
             if row is None:
                 raise ReservationError("NOT_FOUND")
-        return self._driver_ride_view(row)
+            vehicle = self._assigned_vehicle(cur, ride, actor)
+        return {**self._driver_ride_view(row), "assigned_vehicle": vehicle}
 
     def _driver_vehicles(self, token):
         with self._db.transaction() as cur:
@@ -1048,6 +1096,8 @@ def serve_preview_request(handler, runtime):
         if action in _BUSINESS_FIELDS and code not in _BUSINESS_ERRORS:
             code = "REQUEST_REJECTED"
         if action in _STAFF_FIELDS and code not in _STAFF_ERRORS:
+            code = "REQUEST_REJECTED"
+        if action in _GARAGE_STAFF_FIELDS and code not in _GARAGE_STAFF_ERRORS:
             code = "REQUEST_REJECTED"
         status = {"UNAUTHENTICATED":401,"FORBIDDEN":403,"NOT_FOUND":404,
                   "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503,

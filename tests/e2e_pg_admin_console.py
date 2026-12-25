@@ -17,13 +17,14 @@ import time
 import unittest
 
 import test_pg_redis_preview_http as preview
-from backend.postgres_protected_preview import STAFF_FIXTURE_ROLES, _STAFF_FIELDS
+from backend.postgres_protected_preview import STAFF_FIXTURE_ROLES, _GARAGE_STAFF_FIELDS, _STAFF_FIELDS
 from staging import Config, StagingServer
 
 uid = preview.uid
 PAGE = Path(__file__).resolve().parents[1] / "web" / "admin-pg.html"
 LAYOUTS = {"desktop": {"width": 1280, "height": 800}, "mobile": {"width": 390, "height": 844}}
 TABS = ["Overview", "Rides", "Drivers & riders", "Support", "Compliance", "Finance", "Team & audit"]
+LEAD_TABS = TABS[:5] + ["Vehicle review"] + TABS[5:]          # drivers.verify: the #234 review queue
 
 
 class StaticConsoleContract(unittest.TestCase):
@@ -32,7 +33,9 @@ class StaticConsoleContract(unittest.TestCase):
         self.assertIn("SPDX-License-Identifier: AGPL-3.0-only", text)
         used = set(re.findall(r'api\("([a-z_]+)"', text)) - {"login", "logout"}
         self.assertTrue(used)
-        self.assertLessEqual(used, set(_STAFF_FIELDS))              # read-only staff catalog only
+        # Staff catalog only: the read-only views plus the #234 vehicle review (the one decision).
+        self.assertLessEqual(used, set(_STAFF_FIELDS) | set(_GARAGE_STAFF_FIELDS))
+        self.assertEqual(used & set(_GARAGE_STAFF_FIELDS), {"vehicle_reviews", "review_vehicle"})
         for banned in ("localStorage", "sessionStorage", "document.cookie", "innerHTML", "outerHTML",
                        "insertAdjacentHTML", "document.write", "eval(", "new Function", "http://", "https://"):
             self.assertNotIn(banned, text, banned)
@@ -158,7 +161,8 @@ class StaffConsoleBrowser(preview.PreviewCompositionTests):
             # Lead, desktop: every view, real rows.
             self.sign_in(page, "staff_lead", pw["staff_lead"])
             expect(page.locator("#role-label")).to_have_text("Operations lead")
-            self.assertEqual(self.visible_tabs(page), TABS)
+            self.assertEqual(self.visible_tabs(page), LEAD_TABS)
+            expect(page.locator("#mode-pill")).to_have_text("Read-only · vehicle review")
             expect(page.locator("#ov-tiles")).to_contain_text("Rides1")
             expect(page.locator("#ov-tiles")).to_contain_text("Held reservations0")   # completed: no held seats
             # The seeded hold is on driver_one's only vehicle: compliance hold counted, driver not dispatchable.
@@ -252,6 +256,8 @@ class StaffConsoleBrowser(preview.PreviewCompositionTests):
             page, outside = open_page("mobile")
             self.sign_in(page, "staff_auditor", pw["staff_auditor"])
             self.assertEqual(self.visible_tabs(page), TABS)
+            expect(page.locator("#mode-pill")).to_have_text("Read-only")
+            self.assertEqual(self.refused(page, "vehicle_reviews", {"limit": 5}), "Your role can't see this view.")
             page.click("nav.tabs >> text=Team & audit")
             expect(page.locator("#audit")).to_contain_text("staff.hold")
             self.no_overflow(page)

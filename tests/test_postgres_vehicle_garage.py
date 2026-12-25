@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_reservations import PostgresReservations, ReservationError
+from backend.postgres_staff_access import PostgresStaffAccess
+from backend.postgres_support_compliance import PostgresSupportCompliance
 from backend.postgres_vehicle_garage import PostgresVehicleGarage
 
 
@@ -143,3 +145,147 @@ class VehicleGarageTests(unittest.TestCase):
         with self.db.transaction() as cur:
             cur.execute("SELECT count(*) FROM synthetic_vehicle")
             self.assertEqual(cur.fetchone(), (1,))
+
+
+@unittest.skipUnless(DSN or REQUIRED, "Isolated PostgreSQL DSN not configured")
+class VehicleGarageReviewTests(VehicleGarageTests):
+    """#234 renewal and independent staff review on real PostgreSQL."""
+    # Run only the review tests here, not the inherited submission tests a second time.
+    test_normalized_receipt_owner_access_and_revocation = None
+    test_input_and_concurrent_duplicate_plate = None
+    test_pending_registration_cannot_be_assigned = None
+
+    def setUp(self):
+        super().setUp()
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        for name, role in (("lead_one", "LEAD"), ("auditor_one", "AUDITOR"), ("membership_one", "MEMBERSHIP")):
+            staff.provision_test_member(name, PASSWORD, role)
+        self.lead = staff.login("lead_one", PASSWORD)["token"]
+        self.auditor = staff.login("auditor_one", PASSWORD)["token"]
+        self.membership = staff.login("membership_one", PASSWORD)["token"]
+
+    def review(self, token, kind, subject, decision="APPROVED", version=1, key=None, reason="Synthetic evidence checked"):
+        return self.garage.review(token, key or uuid4(), kind, subject, version, decision, reason)
+
+    def rows(self, sql, args=()):
+        with self.db.transaction() as cur:
+            cur.execute(sql, args)
+            return cur.fetchall()
+
+    def test_add_review_and_garage_state(self):
+        reg = self.submit()["registration_id"]
+        g = self.garage.garage(self.tokens["driver_one"])
+        self.assertEqual([(r["registration_id"], r["status"]) for r in g["registrations"]], [(reg, "PENDING_REVIEW")])
+        self.assertEqual(len(g["vehicles"]), 1)                       # pending is not a vehicle
+        self.assertFalse(g["vehicles"][0]["details_available"])       # seeded vehicle: no garage details
+        queue = self.garage.review_queue(self.lead)["items"]
+        self.assertEqual([(i["kind"], i["subject_id"], i["plate"]) for i in queue], [("REGISTRATION", reg, "TEST101")])
+        # Unauthorized reviewers: a driver, a passenger and an auditor without drivers.verify.
+        for token in (self.tokens["driver_one"], self.tokens["rider_one"]):
+            with self.assertRaises(ReservationError):
+                self.review(token, "REGISTRATION", reg)
+        self.assert_error("FORBIDDEN", self.review, self.auditor, "REGISTRATION", reg)
+        self.assert_error("FORBIDDEN", self.garage.review_queue, self.auditor)
+        self.assert_error("STALE_EVIDENCE", self.review, self.lead, "REGISTRATION", reg, version=2)
+        key = uuid4()
+        approved = self.review(self.lead, "REGISTRATION", reg, key=key)
+        self.assertEqual(approved, self.review(self.lead, "REGISTRATION", reg, key=key))   # same-key retry
+        self.assert_error("IDEMPOTENCY_MISMATCH", self.review, self.lead, "REGISTRATION", reg, "REJECTED", key=key)
+        self.assert_error("ALREADY_DECIDED", self.review, self.membership, "REGISTRATION", reg, "REJECTED")
+        self.assertEqual(self.rows("SELECT count(*) FROM fixture_vehicle_review"), [(1,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM staff_audit WHERE action='staff.vehicle_review'"), [(1,)])
+        g = PostgresVehicleGarage(self.connect, self.schema).garage(self.tokens["driver_one"])   # restart
+        new = next(v for v in g["vehicles"] if v["vehicle_id"] == approved["vehicle_id"])
+        self.assertEqual((new["make"], new["model"], new["plate"], new["seats"], new["dispatchable"]),
+                         ("HONDA", "Civic", "TEST101", 4, True))
+        self.assertEqual(g["registrations"][0]["status"], "APPROVED")
+        self.assertEqual(self.garage.garage(self.tokens["driver_two"])["vehicles"], [])   # no foreign data
+        self.assertEqual(self.garage.review_queue(self.lead)["items"], [])
+
+    def test_rejected_registration_creates_no_vehicle(self):
+        reg = self.submit()["registration_id"]
+        self.review(self.membership, "REGISTRATION", reg, "REJECTED", reason="Plate photo unreadable")
+        g = self.garage.garage(self.tokens["driver_one"])
+        self.assertEqual((g["registrations"][0]["status"], g["registrations"][0]["decision_reason"]),
+                         ("REJECTED", "Plate photo unreadable"))
+        self.assertEqual(self.rows("SELECT count(*) FROM synthetic_vehicle"), [(1,)])
+
+    def test_renewal_expired_rejected_stale_and_hold(self):
+        driver = self.tokens["driver_one"]
+        vehicle = str(self.verified_vehicle)
+        with self.db.transaction() as cur:             # an expired vehicle
+            cur.execute("UPDATE synthetic_vehicle SET verified_until=clock_timestamp()-interval '1 day' WHERE id=%s",
+                        (vehicle,))
+        before = self.rows("SELECT verified_until FROM synthetic_vehicle WHERE id=%s", (vehicle,))[0][0]
+        g = self.garage.garage(driver)["vehicles"][0]
+        self.assertEqual((g["verification_expired"], g["dispatchable"], g["can_renew"]), (True, False, True))
+        self.assert_error("NOT_FOUND", self.garage.request_renewal, self.tokens["driver_two"], uuid4(), vehicle)
+        key = uuid4()
+        first = self.garage.request_renewal(driver, key, vehicle)
+        self.assertEqual(first, self.garage.request_renewal(driver, key, vehicle))
+        self.assert_error("RENEWAL_PENDING", self.garage.request_renewal, driver, uuid4(), vehicle)
+        # Pending evidence changes nothing.
+        self.assertEqual(self.rows("SELECT verified_until FROM synthetic_vehicle WHERE id=%s", (vehicle,))[0][0], before)
+        self.review(self.lead, "RENEWAL", first["renewal_id"], "REJECTED", reason="Inspection overdue")
+        g = self.garage.garage(driver)["vehicles"][0]
+        self.assertEqual((g["renewal"]["status"], g["verification_expired"], g["can_renew"]), ("REJECTED", True, True))
+        second = self.garage.request_renewal(driver, uuid4(), vehicle)
+        self.assertEqual(second["evidence_version"], 2)
+        self.assert_error("ALREADY_DECIDED", self.review, self.lead, "RENEWAL", first["renewal_id"])
+        self.assert_error("STALE_EVIDENCE", self.review, self.lead, "RENEWAL", second["renewal_id"], version=1)
+        # A compliance hold is separate from verification: approval renews but doesn't lift the hold.
+        PostgresSupportCompliance(self.connect, self.schema).place_hold(self.lead, uuid4(), self.driver,
+                                                                        "VEHICLE_INSPECTION", vehicle=vehicle)
+        approved = self.review(self.lead, "RENEWAL", second["renewal_id"], version=2)
+        g = self.garage.garage(driver)["vehicles"][0]
+        self.assertEqual((g["verification_expired"], g["on_hold"], g["dispatchable"], g["renewal"]["status"]),
+                         (False, True, False, "APPROVED"))
+        self.assertGreater(datetime.fromisoformat(approved["verified_until"]), datetime.now(timezone.utc) + timedelta(days=360))
+
+    def test_booked_snapshot_and_label_survive_renewal(self):
+        reg = self.submit(plate="TEST301")["registration_id"]
+        vehicle = self.review(self.lead, "REGISTRATION", reg)["vehicle_id"]
+        rider, driver = self.tokens["rider_one"], self.tokens["driver_one"]
+        rides = []
+        for car in (vehicle, str(self.verified_vehicle)):
+            ride = self.accounts.request(rider, uuid4(), self.start + timedelta(hours=3 * len(rides)),
+                                         self.end + timedelta(hours=3 * len(rides)), 2)["ride_id"]
+            with self.db.transaction() as cur:
+                cur.execute("""INSERT INTO invitation(ride_id, ride_version, driver_id, expires_at)
+                               VALUES (%s,1,%s,clock_timestamp()+interval '10 minutes')""", (ride, self.driver))
+            offer = self.accounts.offer(driver, uuid4(), ride, 1, 7500)["offer_id"]
+            held = self.accounts.reserve(rider, uuid4(), ride, 1, offer)
+            self.accounts.assign(driver, uuid4(), ride, held["version"], car)
+            rides.append(ride)
+        snap = self.rows("""SELECT a.vehicle_verified_until, l.plate FROM synthetic_assignment_snapshot a
+                            LEFT JOIN fixture_assignment_vehicle_label l ON l.reservation_id=a.reservation_id
+                            JOIN reservation h ON h.id=a.reservation_id WHERE h.ride_id=%s""", (rides[0],))
+        self.assertEqual(snap[0][1], "TEST301")
+        renewal = self.garage.request_renewal(driver, uuid4(), vehicle)
+        self.review(self.lead, "RENEWAL", renewal["renewal_id"])
+        after = self.rows("""SELECT a.vehicle_verified_until, l.plate FROM synthetic_assignment_snapshot a
+                             LEFT JOIN fixture_assignment_vehicle_label l ON l.reservation_id=a.reservation_id
+                             JOIN reservation h ON h.id=a.reservation_id WHERE h.ride_id=%s""", (rides[0],))
+        self.assertEqual(after, snap)                                # booked history is not rewritten
+        legacy = self.rows("""SELECT l.plate FROM synthetic_assignment_snapshot a
+                              LEFT JOIN fixture_assignment_vehicle_label l ON l.reservation_id=a.reservation_id
+                              JOIN reservation h ON h.id=a.reservation_id WHERE h.ride_id=%s""", (rides[1],))
+        self.assertEqual(legacy, [(None,)])                          # pre-garage vehicle: label unavailable
+        with self.assertRaises(self.check_violation), self.db.transaction() as cur:
+            cur.execute("UPDATE fixture_assignment_vehicle_label SET plate='TEST999'")
+
+    def test_concurrent_reviews_decide_once(self):
+        reg = self.submit(plate="TEST401")["registration_id"]
+        barrier = Barrier(2, timeout=10)
+
+        def run(token):
+            barrier.wait()
+            try:
+                return self.review(token, "REGISTRATION", reg)["decision"]
+            except ReservationError as error:
+                return error.code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(run, (self.lead, self.membership)))
+        self.assertEqual(results, ["ALREADY_DECIDED", "APPROVED"])
+        self.assertEqual(self.rows("SELECT count(*) FROM synthetic_vehicle"), [(2,)])

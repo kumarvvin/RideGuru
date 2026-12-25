@@ -66,7 +66,21 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 </div>
 <ul class="plain" id="vehicle-status" style="margin-top:10px"></ul>
 <p class="small muted" id="driver-status"></p>
-<div class="unsupported"><b>Not available yet:</b> make, model and plate aren't in the server contract, and vehicles can't be added or renewed here. Status above is read-only from the server.</div>
+<h3 style="margin:16px 0 6px">My garage</h3>
+<p class="small muted" style="margin:0 0 6px">Every test vehicle on your account, with its verification. New vehicles and renewals change nothing until a RideGuru reviewer decides them.</p>
+<ul class="plain" id="garage"></ul>
+<h3 style="margin:16px 0 6px">Add a test vehicle</h3>
+<div class="row">
+<div style="flex:1 1 140px"><label for="veh-make">Make</label><input id="veh-make" maxlength="30" autocomplete="off" placeholder="e.g. TESTCAR"></div>
+<div style="flex:1 1 140px"><label for="veh-model">Model</label><input id="veh-model" maxlength="40" autocomplete="off"></div>
+</div>
+<div class="row">
+<div style="flex:1 1 140px"><label for="veh-plate">Test plate</label><input id="veh-plate" maxlength="8" autocomplete="off" placeholder="TEST + 1–4 letters/digits"></div>
+<div style="flex:1 1 100px"><label for="veh-seats">Passenger seats</label><select id="veh-seats"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+</div>
+<div class="row"><button id="add-vehicle" class="secondary">Submit for review</button></div>
+<ul class="plain" id="registrations" style="margin-top:8px"></ul>
+<div class="unsupported"><b>Synthetic only:</b> no documents, photos or real plates are uploaded or checked. Plates must start with TEST.</div>
 </section>
 
 <section class="card" data-screen="availability">
@@ -92,6 +106,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 <div class="fact"><span>Pickup area</span><strong id="ride-pickup"></strong></div>
 <div class="fact"><span>Pickup window</span><strong id="ride-window"></strong></div>
 <div class="fact"><span>Seats</span><strong id="ride-seats"></strong></div>
+<div class="fact" id="ride-vehicle-row" hidden><span>Booked vehicle</span><strong id="ride-vehicle"></strong></div>
 <div class="fact"><span>Fare</span><strong id="ride-fare">—</strong></div>
 <div class="fact"><span>Drop-off area</span><strong id="ride-dropoff">—</strong></div>
 <div class="fact" id="fact-passenger" hidden><span>Passenger</span><strong id="ride-passenger"></strong></div>
@@ -194,16 +209,35 @@ async function api(action,body={}){const headers={"Content-Type":"application/js
 // One idempotency key per distinct command, so a retry after a network error never double-books.
 function change(action,fields){const sig=action+":"+JSON.stringify(fields);if(!keys.has(sig))keys.set(sig,crypto.randomUUID());return api(action,{...fields,key:keys.get(sig)});}
 // One action at a time. A click while another is running is not silently dropped: the driver is told to retry.
-function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy){message("Still working on the last action. Try again in a moment.");return;}
- busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");}});}
-function reset(){delete $("app").dataset.ready;$("nav").hidden=true;$("nav-label").hidden=true;$("nav-google").removeAttribute("href");$("nav-apple").removeAttribute("href");bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
+async function run(fn,e){if(busy){message("Still working on the last action. Try again in a moment.");return;}
+ busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");}}
+function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",e=>{e.preventDefault();return run(fn,e);});}
+function reset(){delete $("app").dataset.ready;$("garage").replaceChildren();$("registrations").replaceChildren();$("ride-vehicle-row").hidden=true;$("nav").hidden=true;$("nav-label").hidden=true;$("nav-google").removeAttribute("href");$("nav-apple").removeAttribute("href");bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
 // The badge follows the server's lease end: when it passes, the page says Offline without a new read.
 function setOnline(until,status){clearTimeout(leaseTimer);leaseTimer=null;const ms=until?new Date(until)-Date.now():0,on=ms>0;
  $("online-pill").textContent=on?"Online":"Offline";$("online-pill").className="pill"+(on?" on":"");
  if(on){$("lease").textContent="Passengers can find you until "+time(until)+" (confirmed by the server)"+(status?" · "+status:"")+".";
   leaseTimer=setTimeout(()=>{setOnline(null);$("lease").textContent="Your online time ended at "+time(until)+". Go online again to stay discoverable.";},ms);}}
-async function loadVehicles(){const r=await api("driver_vehicles");const v=r.vehicles;$("vehicle-none").hidden=v.length>0;$("vehicle-some").hidden=v.length===0;
- $("vehicles").replaceChildren(...v.map(x=>new Option(x.seats+" seats · vehicle "+x.vehicle_id.slice(0,8),x.vehicle_id)));$("go-online").disabled=v.length===0;return v;}
+let carNames=new Map();
+const vname=(id,seats)=>(carNames.get(id)||"vehicle "+id.slice(0,8))+" · "+seats+" seats";
+async function loadVehicles(){await loadGarage();const r=await api("driver_vehicles");const v=r.vehicles;$("vehicle-none").hidden=v.length>0;$("vehicle-some").hidden=v.length===0;
+ $("vehicles").replaceChildren(...v.map(x=>new Option(vname(x.vehicle_id,x.seats),x.vehicle_id)));$("go-online").disabled=v.length===0;return v;}
+// #234 garage. The server decides every state; the page only words it.
+const REVIEW={PENDING_REVIEW:"Waiting for review",APPROVED:"Approved",REJECTED:"Not approved"};
+const GERR={INVALID_FIXTURE_PLATE:"Use a test plate: TEST followed by 1–4 letters or digits.",INVALID_VEHICLE_DETAILS:"Use letters, digits, spaces or hyphens for make and model.",
+ FIXTURE_PLATE_IN_USE:"That test plate is already registered.",INVALID_FIELDS:"Check the details: make up to 30, model up to 40, plate 5–8 characters.",RENEWAL_PENDING:"A renewal for this vehicle is already waiting for review."};
+const day=t=>new Date(t).toLocaleDateString([], {month:"short",day:"numeric",year:"numeric"});
+const carName=v=>v.details_available?v.make+" "+v.model+" · "+v.plate:"Vehicle "+v.vehicle_id.slice(0,8)+" (details unavailable)";
+function vehicleState(v){if(v.on_hold)return "On compliance hold";if(v.verification_expired)return "Verification expired "+day(v.verified_until);
+ if(!v.ready)return "Not marked ready";return (v.expiring_soon?"Verification expires soon: ":"Verified until ")+day(v.verified_until);}
+async function loadGarage(){const g=await api("garage");carNames=new Map(g.vehicles.filter(v=>v.details_available).map(v=>[v.vehicle_id,v.make+" "+v.model+" · "+v.plate]));
+ $("garage").replaceChildren(...(g.vehicles.length?g.vehicles.map(v=>{const r=v.renewal,
+   note=r?(r.status==="PENDING_REVIEW"?" · renewal waiting for review":r.status==="REJECTED"?" · last renewal not approved: "+r.decision_reason:""):"",
+   l=li(carName(v)+" · "+v.seats+" seats — "+vehicleState(v)+note,v.can_renew?"Request renewal":null,v.can_renew?()=>run(()=>renew(v)):null);
+   l.style.flexWrap="wrap";l.dataset.vehicle=v.vehicle_id;l.dataset.state=v.dispatchable?"dispatchable":"blocked";return l;}):[li("No vehicles on your account yet.")]));
+ $("registrations").replaceChildren(...g.registrations.map(r=>{const l=li(r.make+" "+r.model+" · "+r.plate+" — "+REVIEW[r.status]+(r.status==="REJECTED"&&r.decision_reason?": "+r.decision_reason:""));l.dataset.status=r.status;return l;}));}
+async function garageCall(action,fields){try{return await change(action,fields);}catch(err){throw new Error(GERR[err.message]||err.message);}}
+async function renew(v){await garageCall("renew_vehicle",{vehicle_id:v.vehicle_id});message("Renewal requested for "+carName(v)+". It stays as it is until a reviewer decides.");await loadGarage();}
 bind("login",async()=>{const username=$("username").value;const d=await api("login",{username,password:$("password").value});$("password").value="";csrf=d.csrf;
  if(d.role!=="driver"){await api("logout");reset();throw new Error("This is the driver app. Use a driver test account.");}
  $("who").textContent=username;message("Signed in. Loading your vehicle, rides and business…");
@@ -214,6 +248,10 @@ bind("login",async()=>{const username=$("username").value;const d=await api("log
   r=await recover();await loadDashboard();await loadBusiness();}
  finally{if(csrf){$("signin").hidden=true;$("app").hidden=false;$("app").dataset.ready="true";}}
  message("Signed in."+(r.rides.length?" Restored "+r.rides.length+" current ride"+(r.rides.length===1?"":"s")+" from the server.":"")+" Synthetic test data only.");});
+bind("add-vehicle",async()=>{const make=$("veh-make").value.trim(),model=$("veh-model").value.trim(),plate=$("veh-plate").value.trim().toUpperCase();
+ if(!make||!model||!plate)throw new Error("Enter the make, model and test plate.");
+ await garageCall("add_vehicle",{make,model,plate,seats:Number($("veh-seats").value)});
+ for(const f of ["veh-make","veh-model","veh-plate"])$(f).value="";message("Submitted "+plate+" for review. You can't drive it until it's approved.");await loadGarage();});
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
 // Online status is the server's (#229): durable lease plus a bounded check of this driver's own published
 // observation. "Online" is shown only for a confirmed publication, and only until it lapses.
@@ -263,6 +301,7 @@ async function openRide(id){ride=null;$("ride").hidden=true;$("nav").hidden=true
  $("ride-fare").textContent=r.fare_cents==null?"—":money(r.fare_cents);
  $("ride-state").textContent=LABEL[r.status]||r.status;$("ride-state").dataset.status=r.status;$("ride-hint").textContent=HINT[r.status]||"";
  $("ride-pickup").textContent=r.pickup;$("ride-window").textContent=time(r.start)+"–"+time(r.end);$("ride-seats").textContent=r.seats;
+ const bv=r.assigned_vehicle;$("ride-vehicle-row").hidden=!bv;$("ride-vehicle").textContent=bv?(bv.details_available?bv.make+" "+bv.model+" · "+bv.plate:bv.seats+" seats (details unavailable)"):"";
  const s=r.status,t=r.navigation_target,[lat,lon]=AREAS[r.pickup]||[];
  $("ride-dropoff").textContent=r.dropoff||"Unavailable";
  // #229: the server names the next stop by phase (pickup while heading there, drop-off during the trip, else none).
@@ -298,7 +337,7 @@ function renderTrips(total){$("earned").textContent=money(trips.reduce((t,c)=>t+
 // Server dashboard (#221): vehicle and driver verification, schedule, closed-trip history with captured gross.
 async function loadDashboard(more=false){const d=await api("driver_dashboard",{closed_limit:10,closed_before:more?tripsNext:null});
  trips=more?trips.concat(d.closed):d.closed;tripsNext=d.closed_next;renderTrips(d.counts.closed);
- $("vehicle-status").replaceChildren(...d.vehicles.map(v=>li(v.seats+" seats · vehicle "+v.vehicle_id.slice(0,8),
+ $("vehicle-status").replaceChildren(...d.vehicles.map(v=>li(vname(v.vehicle_id,v.seats),
    v.verification_expired?"Verification expired":!v.ready?"Not ready":v.expiring_soon?"Expires "+new Date(v.verified_until).toLocaleDateString():"Verified to "+new Date(v.verified_until).toLocaleDateString())));
  const p=d.profile;$("driver-status").textContent="Driver verification "+(p.verification_expired?"expired ":"valid until ")+new Date(p.verified_until).toLocaleDateString()+" · "+(p.eligible_now?"eligible for rides":"not eligible for rides now");
  $("schedule").replaceChildren(...(d.schedule.length?d.schedule.map(r=>li((LABEL[r.phase]||r.phase)+" · "+time(r.window_start)+"–"+time(r.window_end)+" · "+r.seats+" seats · "+money(r.fare_cents),"Open",
