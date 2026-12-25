@@ -661,6 +661,10 @@ def serve_preview_request(handler, runtime):
             if path in ("/","/app","/pg-preview"):
                 page = Path(__file__).resolve().parents[1]/"web"/"postgres-preview.html"
                 return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+            if path == "/driver":
+                # Claude #210 driver app: same origin, cookie, CSRF and action allowlist.
+                page = Path(__file__).resolve().parents[1]/"web"/"driver-pg.html"
+                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
             raise Problem(403,"Not enabled in PostgreSQL core preview")
         if handler.command != "POST" or not path.startswith("/pg-preview/"):
             raise Problem(403,"Not enabled in PostgreSQL core preview")
