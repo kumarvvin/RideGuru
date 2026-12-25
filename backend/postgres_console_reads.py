@@ -6,18 +6,20 @@ vehicles, rides, invitations, offers, reservations, assignment snapshots and aud
 events. Nothing here writes. Every call is one REPEATABLE READ, READ ONLY transaction,
 so a page is one consistent snapshot, and an accidental write fails in the database.
 
-The driver side is authenticated by an existing pilot session (the driver role only).
-Until PostgreSQL staff sign-in lands (#190), the admin side takes a capability set from
-the trusted caller, like the P1a trusted-actor pattern, and enforces it here.
+The driver side is authenticated by the existing pilot session. Staff-session
+methods resolve capabilities in the same snapshot as the requested read. The
+legacy ops methods also accept capability sets from trusted in-process callers.
 Synthetic test schemas only (the schema guard is Codex's `schema_name`).
 """
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import re
 from uuid import UUID
 
 from . import pilot_accounts as accounts
 from .postgres_reservations import PostgresReservations, ReservationError, identifier, bounded
+from .postgres_staff_access import PostgresStaffAccess, capabilities
 
 LIST_MAX = 100
 DASHBOARD_MAX = 50
@@ -83,6 +85,11 @@ def _when(value):
     if not isinstance(value, datetime) or value.tzinfo is None:
         raise ReservationError("INVALID_FILTER")
     return value
+
+
+@dataclass(frozen=True)
+class _StaffSession:
+    token: str = field(repr=False)
 
 
 class PostgresConsoleReads:
@@ -219,6 +226,55 @@ class PostgresConsoleReads:
             }
 
     # ---------- admin operations ----------
+    @contextmanager
+    def _staff_ops_snapshot(self, token, capability):
+        digest = accounts.token_digest(token)
+        if digest is None:
+            raise ReservationError("UNAUTHENTICATED")
+        with self._snapshot() as (cur, now):
+            cur.execute("""SELECT p.id, p.role FROM pilot_session s
+                           JOIN pilot_principal p ON p.id = s.principal_id
+                           WHERE s.digest = %s AND s.expires_at > clock_timestamp() AND NOT p.disabled""",
+                        (digest,))
+            session = cur.fetchone()
+            if session is None:
+                raise ReservationError("UNAUTHENTICATED")
+            principal, kind = session
+            if kind != "staff":
+                raise ReservationError("FORBIDDEN")
+            member = PostgresStaffAccess._member(cur, principal)
+            if member is None:
+                raise ReservationError("FORBIDDEN")
+            status, _, role, _, expired = member
+            if status != "ACTIVE" or not role or expired:
+                raise ReservationError("FORBIDDEN")
+            _need(capabilities(role), capability)
+            yield cur, now
+
+    def _ops_snapshot(self, authority, capability):
+        if isinstance(authority, _StaffSession):
+            return self._staff_ops_snapshot(authority.token, capability)
+        _need(authority, capability)
+        return self._snapshot()
+
+    def staff_ops_overview(self, token):
+        return self.ops_overview(_StaffSession(token))
+
+    def staff_ops_attention(self, token, limit=LIST_MAX):
+        return self.ops_attention(_StaffSession(token), limit=limit)
+
+    def staff_ops_rides(self, token, filters=None, limit=25, before=None):
+        return self.ops_rides(_StaffSession(token), filters=filters, limit=limit, before=before)
+
+    def staff_ops_ride(self, token, ride_id):
+        return self.ops_ride(_StaffSession(token), ride_id)
+
+    def staff_ops_drivers(self, token, filters=None, limit=25, after=None):
+        return self.ops_drivers(_StaffSession(token), filters=filters, limit=limit, after=after)
+
+    def staff_ops_riders(self, token, filters=None, limit=25, after=None):
+        return self.ops_riders(_StaffSession(token), filters=filters, limit=limit, after=after)
+
     @staticmethod
     def _ride_phases(cur):
         """The phases the schema allows now, read from the ride CHECK constraint, so
@@ -231,8 +287,7 @@ class PostgresConsoleReads:
         return set()
 
     def ops_overview(self, caps):
-        _need(caps, "rides.read")
-        with self._snapshot() as (cur, now):
+        with self._ops_snapshot(caps, "rides.read") as (cur, now):
             phases = {p: 0 for p in sorted(self._ride_phases(cur))}
             cur.execute("SELECT status, count(*) FROM ride GROUP BY status")
             for status, n in cur.fetchall():
@@ -274,20 +329,20 @@ class PostgresConsoleReads:
         return items
 
     def ops_attention(self, caps, limit=LIST_MAX):
-        _need(caps, "rides.read")
+        snapshot = self._ops_snapshot(caps, "rides.read")
         limit = bounded(limit, 1, LIST_MAX)
-        with self._snapshot() as (cur, now):
+        with snapshot as (cur, now):
             items = self._attention(cur, now, limit)
             return {"as_of": iso(now), "items": items, "kinds": ATTENTION}
 
     def ops_rides(self, caps, filters=None, limit=25, before=None):
-        _need(caps, "rides.read")
+        snapshot = self._ops_snapshot(caps, "rides.read")
         f = _filters(filters, RIDE_FILTERS)
         limit = bounded(limit, 1, LIST_MAX)
         cursor = _cursor(before)
         if cursor is not None and len(cursor) != 2:
             raise ReservationError("INVALID_CURSOR")
-        with self._snapshot() as (cur, now):
+        with snapshot as (cur, now):
             where, params = [], []
             if "status" in f:
                 if f["status"] not in self._ride_phases(cur):
@@ -331,19 +386,22 @@ class PostgresConsoleReads:
                     "next": f"{iso(last[7])}|{last[0]}" if last else None}
 
     def ops_ride(self, caps, ride_id):
-        _need(caps, "rides.read")
+        snapshot = self._ops_snapshot(caps, "rides.read")
         ride_id = identifier(ride_id)
-        with self._snapshot() as (cur, now):
+        staff = isinstance(caps, _StaffSession)
+        history_limit = f" LIMIT {TIMELINE_MAX + 1}" if staff else ""
+        with snapshot as (cur, now):
             cur.execute("""SELECT rider_id, status, version, window_start, window_end, seats, created_at, service_type
                            FROM ride WHERE id = %s""", (ride_id,))
             r = cur.fetchone()
             if r is None:
                 raise ReservationError("NOT_FOUND")
             cur.execute("""SELECT id, driver_id, offer_id, ride_version, fare_cents, status, created_at, closed_at
-                           FROM reservation WHERE ride_id = %s ORDER BY created_at, id""", (ride_id,))
+                           FROM reservation WHERE ride_id = %s ORDER BY created_at, id""" + history_limit, (ride_id,))
+            hold_rows = cur.fetchall()
             holds = [{"reservation_id": str(h[0]), "driver_id": str(h[1]), "offer_id": str(h[2]),
                       "ride_version": h[3], "fare_cents": h[4], "status": h[5], "created_at": iso(h[6]),
-                      "closed_at": iso(h[7])} for h in cur.fetchall()]
+                      "closed_at": iso(h[7])} for h in (hold_rows[:TIMELINE_MAX] if staff else hold_rows)]
             cur.execute("""SELECT count(*), count(*) FILTER (WHERE expires_at > %s) FROM offer WHERE ride_id = %s""",
                         (now, ride_id))
             offers, live_offers = cur.fetchone()
@@ -351,14 +409,16 @@ class PostgresConsoleReads:
                         (now, ride_id))
             invites, live_invites = cur.fetchone()
             cur.execute("""SELECT reservation_id, driver_id, vehicle_id, vehicle_seats, fare_cents, assigned_at
-                           FROM synthetic_assignment_snapshot WHERE ride_id = %s ORDER BY assigned_at, reservation_id""",
-                        (ride_id,))
+                           FROM synthetic_assignment_snapshot WHERE ride_id = %s ORDER BY assigned_at, reservation_id"""
+                        + history_limit, (ride_id,))
+            assignment_rows = cur.fetchall()
             assignments = [{"reservation_id": str(a[0]), "driver_id": str(a[1]), "vehicle_id": str(a[2]),
-                            "vehicle_seats": a[3], "fare_cents": a[4], "assigned_at": iso(a[5])} for a in cur.fetchall()]
+                            "vehicle_seats": a[3], "fare_cents": a[4], "assigned_at": iso(a[5])}
+                           for a in (assignment_rows[:TIMELINE_MAX] if staff else assignment_rows)]
             cur.execute("""SELECT kind, ride_version, actor_id, occurred_at FROM audit_event WHERE ride_id = %s
                            ORDER BY occurred_at, id LIMIT %s""", (ride_id, TIMELINE_MAX + 1))
             events = cur.fetchall()
-            return {"as_of": iso(now), "ride_id": ride_id, "ride_ref": ride_ref(ride_id), "rider_id": str(r[0]),
+            detail = {"as_of": iso(now), "ride_id": ride_id, "ride_ref": ride_ref(ride_id), "rider_id": str(r[0]),
                     "status": r[1], "version": r[2], "window_start": iso(r[3]), "window_end": iso(r[4]),
                     "seats": r[5], "created_at": iso(r[6]), "service_type": r[7], "reservations": holds,
                     "offers": {"total": offers, "unexpired": live_offers},
@@ -367,9 +427,13 @@ class PostgresConsoleReads:
                     "timeline": [{"kind": e[0], "ride_version": e[1], "actor_id": str(e[2]), "at": iso(e[3])}
                                  for e in events[:TIMELINE_MAX]],
                     "timeline_truncated": len(events) > TIMELINE_MAX}
+            if staff:
+                detail.update(reservations_truncated=len(hold_rows) > TIMELINE_MAX,
+                              assignments_truncated=len(assignment_rows) > TIMELINE_MAX)
+            return detail
 
     def ops_drivers(self, caps, filters=None, limit=25, after=None):
-        _need(caps, "people.read")
+        snapshot = self._ops_snapshot(caps, "people.read")
         f = _filters(filters, DRIVER_FILTERS)
         limit = bounded(limit, 1, LIST_MAX)
         cursor = _cursor(after)
@@ -377,7 +441,7 @@ class PostgresConsoleReads:
             raise ReservationError("INVALID_CURSOR")
         if "eligible" in f and type(f["eligible"]) is not bool:
             raise ReservationError("INVALID_FILTER")
-        with self._snapshot() as (cur, now):
+        with snapshot as (cur, now):
             where, params = [], []
             if "eligible" in f:
                 where.append("(d.eligible AND d.verified_until > %s) = %s"); params += [now, f["eligible"]]
@@ -403,13 +467,13 @@ class PostgresConsoleReads:
             return {"as_of": iso(now), "items": items, "next": str(rows[limit - 1][0]) if len(rows) > limit else None}
 
     def ops_riders(self, caps, filters=None, limit=25, after=None):
-        _need(caps, "people.read")
+        snapshot = self._ops_snapshot(caps, "people.read")
         _filters(filters, RIDER_FILTERS)
         limit = bounded(limit, 1, LIST_MAX)
         cursor = _cursor(after)
         if cursor is not None and len(cursor) != 1:
             raise ReservationError("INVALID_CURSOR")
-        with self._snapshot() as (cur, now):
+        with snapshot as (cur, now):
             clause, params = ("WHERE x.id > %s", [cursor[0]]) if cursor else ("", [])
             cur.execute(f"""SELECT x.id, count(r.id),
                     count(r.id) FILTER (WHERE r.status <> 'CANCELED' AND r.status NOT LIKE 'COMPLETED%%'),

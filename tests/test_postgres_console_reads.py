@@ -12,6 +12,7 @@ from backend.postgres_console_reads import PostgresConsoleReads, ride_ref, _curs
 from backend.postgres_pilot_accounts import PostgresPilotAccounts
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_reservations import PostgresReservations, ReservationError
+from backend.postgres_staff_access import PostgresStaffAccess
 
 DSN = os.environ.get("RIDEGURU_TEST_PG_DSN")
 REQUIRED = os.environ.get("RIDEGURU_REQUIRE_PG_TESTS") == "1"
@@ -234,6 +235,73 @@ class ConsoleReadTests(unittest.TestCase):
         for fn in (lambda c: self.reads.ops_drivers(c), lambda c: self.reads.ops_riders(c)):
             self.code("FORBIDDEN", lambda: fn(frozenset({"rides.read"})))
         self.code("FORBIDDEN", lambda: self.reads.ops_overview(["rides.read"]))
+
+    def test_staff_ops_reads_require_active_session_membership_and_grant(self):
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        operations = staff.provision_test_member("ops_one", SECRET, "OPERATIONS")
+        token = staff.login("ops_one", SECRET)["token"]
+        ride = self.requested()
+        other = self.requested(rider=self.other)
+        self.assertEqual(self.reads.staff_ops_overview(token)["rides"], 2)
+        self.assertEqual(self.reads.staff_ops_attention(token, limit=1)["items"], [])
+        detail = self.reads.staff_ops_ride(token, ride)
+        self.assertEqual(detail["ride_id"], ride)
+        self.assertFalse(detail["reservations_truncated"])
+        self.assertFalse(detail["assignments_truncated"])
+        first = self.reads.staff_ops_rides(token, limit=1)
+        second = self.reads.staff_ops_rides(token, limit=1, before=first["next"])
+        self.assertIsNone(second["next"])
+        self.assertEqual({first["items"][0]["ride_id"], second["items"][0]["ride_id"]}, {ride, other})
+        self.assertEqual(len(self.reads.staff_ops_drivers(token)["items"]), 2)
+        self.assertEqual(len(self.reads.staff_ops_riders(token)["items"]), 2)
+        for unauthorized in (self.rt, self.dt):
+            self.code("FORBIDDEN", lambda: self.reads.staff_ops_rides(unauthorized))
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_rides({"rides.read"}))
+        self.code("INVALID_FILTER", lambda: self.reads.staff_ops_rides(token, filters={"caps": ["rides.read"]}))
+        self.code("INVALID_NUMBER", lambda: self.reads.staff_ops_attention(token, limit=101))
+
+        staff.provision_test_staff_account("nonmember_one", SECRET)
+        self.code("FORBIDDEN", lambda: self.reads.staff_ops_overview(staff.login("nonmember_one", SECRET)["token"]))
+        expired = staff.provision_test_staff_account("expired_one", SECRET)
+        with self.db.transaction() as cur:
+            cur.execute("INSERT INTO staff_member(principal_id,status) VALUES (%s,'ACTIVE')", (expired,))
+            cur.execute("""INSERT INTO staff_role_grant(id,principal_id,role,granted_at,expires_at)
+                           VALUES (%s,%s,'SUPPORT',clock_timestamp()-interval '2 hours',
+                                                  clock_timestamp()-interval '1 hour')""", (uid(), expired))
+        expired_token = staff.login("expired_one", SECRET)["token"]
+        self.code("FORBIDDEN", lambda: self.reads.staff_ops_overview(expired_token))
+        staff.logout(token)
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_rides(token, before=first["next"]))
+        session = staff.login("ops_one", SECRET)["token"]
+        with self.db.transaction() as cur:
+            cur.execute("""UPDATE pilot_session SET issued_at=clock_timestamp()-interval '2 hours',
+                               expires_at=clock_timestamp()-interval '1 hour' WHERE principal_id=%s""", (operations,))
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_overview(session))
+
+    def test_staff_ops_authorization_and_ride_data_share_one_read_only_snapshot(self):
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        staff.provision_test_member("lead_one", SECRET, "LEAD")
+        operations = staff.provision_test_member("ops_one", SECRET, "OPERATIONS")
+        lead_token = staff.login("lead_one", SECRET)["token"]
+        ops_token = staff.login("ops_one", SECRET)["token"]
+        self.requested()
+        test = self
+
+        class SnapshotProbe(PostgresConsoleReads):
+            @staticmethod
+            def _ride_phases(cur):
+                cur.execute("SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')")
+                test.assertEqual(cur.fetchone(), ("repeatable read", "on"))
+                # The real concurrent commits advance the data and revoke the
+                # caller after the report took its snapshot.
+                test.requested(rider=test.other)
+                staff.set_status(lead_token, uid(), operations, 1, "SUSPENDED", "test membership review")
+                return PostgresConsoleReads._ride_phases(cur)
+
+        probe = SnapshotProbe(self.connect, self.schema)
+        self.assertEqual(probe.staff_ops_overview(ops_token)["rides"], 1)
+        self.assertEqual(self.reads.staff_ops_overview(lead_token)["rides"], 2)
+        self.code("UNAUTHENTICATED", lambda: self.reads.staff_ops_overview(ops_token))
 
     def test_ride_search_filters_paging_and_detail(self):
         ride, offer = self.offered()
