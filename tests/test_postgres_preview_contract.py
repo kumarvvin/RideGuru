@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Pure contract tests; no service/network claim."""
+from datetime import timezone
+import json
+from secrets import token_hex
+import unittest
+from uuid import uuid4
+
+from backend.postgres_protected_preview import (FIXTURE_ROLES, PreviewSettings, PreviewStartupError,
+                                                parse_preview_command)
+from backend.postgres_reservations import ReservationError
+
+
+class PreviewCommandContractTests(unittest.TestCase):
+    def err(self, code, action, fields):
+        with self.assertRaises(ReservationError) as ex:
+            parse_preview_command(action, fields)
+        self.assertEqual(ex.exception.code, code)
+
+    def test_only_exact_actions_and_fields(self):
+        ride = str(uuid4())
+        self.assertEqual(parse_preview_command("discover", {"ride_id": ride, "version": 1, "limit": 1}),
+                         (ride, 1, 1))
+        for action in ("migrate", "provision_test_account", "record_capture", "__dict__", None, []):
+            self.err("UNKNOWN_ACTION", action, {})
+        for bad in ({"ride_id": ride, "version": 1, "limit": 1, "driver_id": str(uuid4())},
+                    {"ride_id": ride, "version": 1, "limit": 1, "token": "caller"},
+                    {"ride_id": ride, "version": 1, "limit": 1, "synthetic": False},
+                    {"ride_id": ride, "version": 1}, []):
+            self.err("INVALID_FIELDS", "discover", bad)
+
+    def test_driver_current_rides_bounded_and_actor_from_session_only(self):
+        self.assertEqual(parse_preview_command("driver_current_rides", {"limit":32}), (32,))
+        for limit in (0, 33, True, "1"):
+            self.err("INVALID_NUMBER", "driver_current_rides", {"limit":limit})
+        for body in ({}, {"limit":1,"driver_id":str(uuid4())},
+                     {"limit":1,"include_history":True}):
+            self.err("INVALID_FIELDS", "driver_current_rides", body)
+
+    def test_aware_time_and_bounded_numbers(self):
+        req = {"key": str(uuid4()), "start": "2030-01-01T12:00:00-06:00",
+               "end": "2030-01-01T13:00:00-06:00", "seats": 2}
+        _, start, end, seats = parse_preview_command("request", req)
+        self.assertEqual((start.hour, end.hour, seats, start.tzinfo), (18, 19, 2, timezone.utc))
+        self.err("INVALID_TIME", "request", {**req, "start":"2030-01-01T12:00:00"})
+        self.err("INVALID_TIME", "request", {**req, "end":"bad"})
+        self.err("INVALID_NUMBER", "request", {**req, "seats":True})
+        self.err("INVALID_NUMBER", "request", {**req, "seats":7})
+
+    def test_only_server_catalog_and_no_gps_or_payment_evidence(self):
+        self.assertEqual(parse_preview_command("publish_catalog", {"location":"IAH", "epoch":1}),
+                         ("IAH", 1))
+        self.err("INVALID_FIELDS", "publish_catalog", {"location":"IAH", "epoch":1, "lat":29.9})
+        self.err("INVALID_FIELDS", "publish_catalog", {"location":"arbitrary address", "epoch":1})
+        self.err("INVALID_FIELDS", "reserve", {"key":str(uuid4()), "ride_id":str(uuid4()),
+                 "version":1, "offer_id":str(uuid4()), "authorized":True})
+        self.err("INVALID_PIN", "start_ride", {"key":str(uuid4()), "ride_id":str(uuid4()),
+                 "version":4, "pin":"１２３４５６"})
+
+    def test_capture_is_not_a_client_command_or_field(self):
+        complete = {"key":str(uuid4()), "ride_id":str(uuid4()), "version":5}
+        self.assertEqual(parse_preview_command("complete_ride",complete),
+                         (complete["key"],complete["ride_id"],5))
+        for field,value in (("capture_reference",str(uuid4())),("amount_cents",7500),
+                            ("currency","USD"),("payment_status","CAPTURED_TEST"),
+                            ("captured_at","2030-01-01T18:00:00Z")):
+            self.err("INVALID_FIELDS","complete_ride",{**complete,field:value})
+        for action in ("authorize_test","capture_test","record_payment"):
+            self.err("UNKNOWN_ACTION",action,{})
+
+
+def preview_env(schema="rg_test_preview_example"):
+    return {
+        "STAGING_DATA_PROFILE":"postgres-core-test",
+        "STAGING_MODE":"local",
+        "STAGING_PG_DSN":"postgresql://rideguru_test:example@127.0.0.1/rideguru_test",
+        "STAGING_PG_SCHEMA":schema,
+        "STAGING_PG_REDIS_PORT":"6379",
+        "STAGING_PG_REDIS_PASSWORD":token_hex(24),
+        "STAGING_PG_PICKUP_KEY":token_hex(32),
+        "STAGING_PG_TEST_PASSWORDS":json.dumps({name:token_hex(24) for name in FIXTURE_ROLES}),
+    }
+
+
+class PreviewStartupContractTests(unittest.TestCase):
+    def test_exact_server_profile(self):
+        env = preview_env()
+        conf = PreviewSettings.load(env)
+        self.assertEqual(conf.schema,"rg_test_preview_example")
+        self.assertEqual(conf.redis_port,6379)
+        self.assertEqual(set(conf.passwords),set(FIXTURE_ROLES))
+        self.assertNotIn(conf.dsn,repr(conf))
+        self.assertNotIn(conf.redis_password,repr(conf))
+        self.assertNotIn(conf.pickup_key.hex(),repr(conf))
+
+    def test_reject_mode_credentials_and_scope_conflicts(self):
+        env = preview_env()
+        for overrides in (
+            {"STAGING_DATA_PROFILE":"sqlite"}, {"RIDEGURU_MODE":"PRODUCTION"},
+            {"RIDEGURU_MODE":"STAGING"}, {"STAGING_MODE":"https-proxy"},
+            {"STAGING_MODE":"container-local"}, {"STAGING_RELEASE_APPROVED":"reviewed-protected-preview"},
+            {"STAGING_PROXY_CIDR":"127.0.0.1/32"}, {"STAGING_DATA_DIR":"/data"},
+            {"STAGING_TEST_PASSWORDS":"{}"}, {"PGHOSTADDR":"127.0.0.1"},
+            {"STAGING_PG_SCHEMA":"rg_test_other"}, {"STAGING_PG_SCHEMA":"public"},
+            {"STAGING_PG_REDIS_PORT":"0"}, {"STAGING_PG_REDIS_PORT":"65536"},
+            {"STAGING_PG_PICKUP_KEY":"short"}, {"STAGING_PG_TEST_PASSWORDS":"{}"},
+            {"STAGING_PG_TEST_PASSWORDS":json.dumps(dict.fromkeys(FIXTURE_ROLES,"same"*8))},
+        ):
+            with self.subTest(keys=list(overrides)), self.assertRaises(PreviewStartupError):
+                PreviewSettings.load({**env,**overrides})
+        for key in env:
+            if key == "STAGING_MODE":
+                continue
+            with self.subTest(missing=key), self.assertRaises(PreviewStartupError):
+                PreviewSettings.load({k:v for k,v in env.items() if k != key})
+
+    def test_connector_profile_still_not_https_approved(self):
+        env = {**preview_env(),"STAGING_MODE":"container-local","STAGING_LOCAL_PORT_ONLY":"yes"}
+        self.assertEqual(PreviewSettings.load(env).schema,"rg_test_preview_example")
+
+
+class StagingProfileSelectorTests(unittest.TestCase):
+    def test_default_and_explicit_selection_fail_closed(self):
+        from staging import data_profile
+        self.assertEqual(data_profile({}),"sqlite")
+        self.assertEqual(data_profile({"STAGING_DATA_PROFILE":"sqlite"}),"sqlite")
+        self.assertEqual(data_profile(preview_env()),"postgres-core-test")
+        for env in ({"STAGING_DATA_PROFILE":"postgres"},
+                    {"STAGING_PG_SCHEMA":"rg_test_preview_example"},
+                    {"STAGING_DATA_PROFILE":"sqlite","STAGING_PG_REDIS_PORT":"6379"}):
+            with self.assertRaises(ValueError):
+                data_profile(env)
