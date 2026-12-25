@@ -30,6 +30,7 @@ from .postgres_finance_reconcile import EXCEPTIONS, PAYMENT_STATES, PostgresFina
 from .postgres_reservations import PostgresReservations, ReservationError, bounded, identifier, instant
 from .postgres_staff_access import PostgresStaffAccess, capabilities
 from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
+from .postgres_return_advisory import PostgresReturnAdvisory
 from .postgres_vehicle_garage import DECISIONS as GARAGE_DECISIONS, KINDS as GARAGE_KINDS, PostgresVehicleGarage
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
 from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
@@ -279,6 +280,11 @@ _FIELDS = MappingProxyType({
     # #235 earnings statement: the driver's own completed rides and test capture evidence.
     "driver_statement": (("from", _statement_day), ("to", _statement_day),
                          ("limit", _number(1, DASHBOARD_MAX)), ("before", _dashboard_cursor)),
+    # #236 return advisory: read-only advice over the driver's own itinerary and live invitations.
+    "return_advisory": (("anchor_ride_id", _id), ("destination", _catalog), ("deadline_minutes", _number(30, 720)),
+                        ("max_wait_minutes", _number(0, 180)), ("cost_cents_per_mile", _number(0, 300)),
+                        ("time_cents_per_hour", _number(0, 30000)), ("min_value_cents", _number(0, 100000)),
+                        ("hypothetical_fare_cents", _number(0, 100000)), ("at_airport", _strict_bool)),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
@@ -328,6 +334,7 @@ class PostgresProtectedPreview:
         self._support = PostgresSupportCompliance(connect, schema)
         self._finance = PostgresFinanceReconcile(connect, schema)
         self._garage = PostgresVehicleGarage(connect, schema)
+        self._returns = PostgresReturnAdvisory(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -343,7 +350,7 @@ class PostgresProtectedPreview:
             "history": self._rides.history, "set_pickup": self._dispatch.set_pickup,
             "revoke": self._dispatch.revoke, "passenger_ride": self._passenger_ride,
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
-            "driver_statement": self._driver_statement,
+            "driver_statement": self._driver_statement, "return_advisory": self._returns.advise,
             "driver_ride": self._driver_ride,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
