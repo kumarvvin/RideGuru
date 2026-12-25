@@ -37,6 +37,19 @@ class PreviewCommandContractTests(unittest.TestCase):
                      {"limit":1,"include_history":True}):
             self.err("INVALID_FIELDS", "driver_current_rides", body)
 
+    def test_driver_dashboard_exact_actorless_fields_and_cursor(self):
+        action = "driver_dashboard"
+        self.assertEqual(parse_preview_command(action, {"closed_limit":1,"closed_before":None}), (1,None))
+        cursor = "2030-01-01T00:00:00+00:00|" + str(uuid4())
+        self.assertEqual(parse_preview_command(action, {"closed_limit":50,"closed_before":cursor}), (50,cursor))
+        for bad in (0, 51, True, "10"):
+            self.err("INVALID_NUMBER",action,{"closed_limit":bad,"closed_before":None})
+        for bad in ("", "bad", str(uuid4()), "2030-01-01T00:00:00|" + str(uuid4()), True, "a"*81):
+            self.err("INVALID_CURSOR",action,{"closed_limit":1,"closed_before":bad})
+        for extra in ("driver_id", "role", "include_payments", "actor", "token"):
+            self.err("INVALID_FIELDS",action,{"closed_limit":1,"closed_before":None,extra:"driver"})
+        self.err("INVALID_FIELDS",action,{"closed_limit":1})
+
     def test_aware_time_and_bounded_numbers(self):
         req = {"key": str(uuid4()), "start": "2030-01-01T12:00:00-06:00",
                "end": "2030-01-01T13:00:00-06:00", "seats": 2}

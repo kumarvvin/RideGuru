@@ -172,6 +172,11 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual((partial["status"],partial["payment_status"]),
                          ("COMPLETED_TEST","UNCONFIRMED_TEST"))
         self.assertEqual(run("completion_status",{"ride_id":ride},token=rider)["payment_status"],"CAPTURE_REQUIRED")
+        board_fields = {"closed_limit":1,"closed_before":None}
+        closed = run("driver_dashboard",board_fields,token=driver)["closed"][0]
+        self.assertEqual((closed["reservation_id"],closed["status"],closed["payment_status"],
+                          closed["captured_gross_cents"],closed["currency"]),
+                         (held["reservation_id"],"COMPLETED_TEST","CAPTURE_REQUIRED",None,"USD"))
         with self.db.transaction() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0], 0)
         preview = PostgresProtectedPreview(self.connect, self.schema, self.geo, pickup_key=pickup_key)
@@ -180,6 +185,9 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(completed["payment_status"],"CAPTURED_TEST")
         self.assertEqual(run("complete_ride",complete,token=driver), completed)
         self.assertEqual(run("completion_status",{"ride_id":ride},token=rider),completed)
+        closed = run("driver_dashboard",board_fields,token=driver)["closed"][0]
+        self.assertEqual((closed["payment_status"],closed["captured_gross_cents"],closed["currency"]),
+                         ("CAPTURED_TEST",7500,"USD"))
         self.assertEqual(run("reserve",reserve,token=rider)["payment_status"],"CAPTURED_TEST")
         self.err("NOT_FOUND", lambda:run("completion_status",{"ride_id":ride},token=self.tokens[self.other]))
         self.assertEqual(run("discover", {"ride_id":ride,"version":6,"limit":1}, token=rider)["source"], "PHASE_SKIPPED")
@@ -189,6 +197,72 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0], 1)
             self.assertEqual(c.execute("SELECT side,cents FROM capture_journal_entry ORDER BY side").fetchall(),
                              [("CREDIT",7500),("DEBIT",7500)])
+
+    def test_driver_dashboard_closed_pages_are_reservation_scoped_and_read_only(self):
+        preview = PostgresProtectedPreview(self.connect,self.schema,self.geo,pickup_key=secrets.token_bytes(32))
+        run = preview.execute
+        rider, driver = self.tokens[self.rider], self.tokens[self.driver]
+        other_driver = self.tokens[self.driver2]
+        fields = {"closed_limit":1,"closed_before":None}
+        def dashboard(token=driver, before=None):
+            return run("driver_dashboard",{**fields,"closed_before":before},token=token)
+        self.err("FORBIDDEN",lambda:dashboard(rider))
+        self.err("UNAUTHENTICATED",lambda:dashboard(None))
+        self.err("INVALID_CURSOR",lambda:dashboard(before=uid()))
+
+        def publish():
+            lease = run("enable",{"consent_seconds":120,"online_seconds":60},token=driver)
+            run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},token=driver)
+        def hold(ride,version,fare):
+            publish()
+            ctx = {"ride_id":ride,"version":version}
+            self.assertEqual(run("discover",{**ctx,"limit":1},token=rider)["created"],1)
+            offer = run("offer",{**ctx,"key":uid(),"fare_cents":fare},token=driver)
+            return run("reserve",{**ctx,"key":uid(),"offer_id":offer["offer_id"]},token=rider)
+        # A canceled hold and two distinct holds of ONE ride, where only the
+        # latest reservation has a capture. Joining by ride_id would miscount.
+        canceled = self.request()
+        canceled_hold = hold(canceled,1,9100)
+        run("cancel",{"ride_id":canceled,"version":2,"key":uid()},token=rider)
+        start = datetime.now(timezone.utc)+timedelta(seconds=12)
+        ride = self.request(start=start)
+        released = hold(ride,1,7200)
+        run("release",{"ride_id":ride,"version":2,"key":uid()},token=driver)
+        held = hold(ride,3,8150)
+        run("assign",{"ride_id":ride,"version":4,"key":uid(),"vehicle_id":self.vehicle},token=driver)
+        run("arrive",{"ride_id":ride,"version":5,"key":uid()},token=driver)
+        pin = run("issue_pickup_pin",{"ride_id":ride,"version":6,"key":uid()},token=rider)["pin"]
+        time.sleep(max(0,(start-datetime.now(timezone.utc)).total_seconds())+.08)
+        run("start_ride",{"ride_id":ride,"version":6,"key":uid(),"pin":pin},token=driver)
+        run("complete_ride",{"ride_id":ride,"version":7,"key":uid()},token=driver)
+        calls = self.cache.calls
+        self.cache.fail = True
+        def snapshot_counts():
+            with self.db.transaction() as c:
+                return c.execute("""SELECT (SELECT count(*) FROM audit_event),
+                    (SELECT count(*) FROM capture_journal), (SELECT count(*) FROM reservation),
+                    (SELECT count(*) FROM test_payment_authorization)""").fetchone()
+        before = snapshot_counts()
+        first = dashboard()
+        self.assertEqual(first["counts"]["closed"],3)
+        self.assertEqual([v["vehicle_id"] for v in first["vehicles"]],[self.vehicle])
+        self.assertTrue(first["vehicles"][0]["ready"])
+        second = dashboard(before=first["closed_next"])
+        third = dashboard(before=second["closed_next"])
+        self.assertIsNone(third["closed_next"])
+        rows = {row["reservation_id"]:row for page in (first,second,third) for row in page["closed"]}
+        self.assertEqual(set(rows),{held["reservation_id"],released["reservation_id"],canceled_hold["reservation_id"]})
+        self.assertEqual([(rows[r["reservation_id"]]["status"],rows[r["reservation_id"]]["payment_status"],
+                           rows[r["reservation_id"]]["captured_gross_cents"]) for r in (held,released,canceled_hold)],
+                         [("COMPLETED_TEST","CAPTURED_TEST",8150),("RELEASED","VOID_REQUIRED",None),
+                          ("CANCELED","VOID_REQUIRED",None)])
+        self.assertEqual(rows[held["reservation_id"]]["ride_id"],rows[released["reservation_id"]]["ride_id"])
+        self.assertEqual(dashboard(other_driver)["closed"],[])
+        self.assertEqual([v["vehicle_id"] for v in dashboard(other_driver)["vehicles"]],[self.vehicle2])
+        self.assertEqual(snapshot_counts(),before)
+        self.assertEqual(self.cache.calls,calls)
+        self.assertNotIn("provider_reference",json.dumps(rows))
+        self.assertNotIn("capture_reference",json.dumps(rows))
 
     def _startup_env(self):
         schema = "rg_test_preview_" + uid().replace("-","")[:24]
@@ -322,6 +396,13 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(http("/pg-preview/driver_current_rides",{"limit":32},driver,
                               {"Authorization":""})[0],401)
         self.assertEqual(http("/pg-preview/history",session=rider,raw='{"limit":1,"limit":2}')[0],400)
+        board_fields = {"closed_limit":1,"closed_before":None}
+        self.assertEqual(http("/pg-preview/driver_dashboard",board_fields,rider)[0],403)
+        self.assertEqual(http("/pg-preview/driver_dashboard",board_fields,driver,{"Authorization":""})[0],401)
+        self.assertEqual(http("/pg-preview/driver_dashboard",board_fields,driver,{"Origin":"https://wrong.invalid"})[0],403)
+        self.assertEqual(http("/pg-preview/driver_dashboard",{**board_fields,"driver_id":uid()},driver)[0],400)
+        self.assertEqual(http("/pg-preview/driver_dashboard",{**board_fields,"closed_before":"invalid"},driver)[0],400)
+        self.assertEqual(run("driver_dashboard",board_fields,driver)["closed"],[])
         start=datetime.now(timezone.utc)+timedelta(seconds=8)
         made=run("request",{"key":uid(),"start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),"seats":2},rider)
         ride=made["ride_id"]
@@ -349,6 +430,9 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             result=run("complete_ride",{"ride_id":ride,"version":5,"key":uid()},driver)
             self.assertEqual(result["payment_status"],"CAPTURED_TEST")
             self.assertEqual(run("completion_status",{"ride_id":ride},rider),result)
+            row = run("driver_dashboard",board_fields,driver)["closed"][0]
+            self.assertEqual((row["reservation_id"],row["payment_status"],row["captured_gross_cents"]),
+                             (held["reservation_id"],"CAPTURED_TEST",7500))
             cache.assert_not_called()
         with runtime.preview._db.transaction() as c:
             self.assertEqual(c.execute("SELECT side,cents FROM capture_journal_entry ORDER BY side").fetchall(),
@@ -358,6 +442,12 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertEqual(http("/health")[0],503)
             self.assertEqual(http("/pg-preview/passenger_ride",{"ride_id":ride},rider)[0],503)
         self.assertEqual(http("/health")[0],200)
+        other_driver=login("driver_two")
+        self.assertEqual(run("driver_dashboard",board_fields,other_driver)["closed"],[])
+        with patch.object(runtime.preview._console._db,"connect",side_effect=psycopg.OperationalError("unavailable")):
+            self.assertEqual(http("/pg-preview/driver_dashboard",board_fields,driver)[0],503)
+        self.assertEqual(run("logout",{},driver)["logged_out"],True)
+        self.assertEqual(http("/pg-preview/driver_dashboard",board_fields,driver)[0],401)
         self.assertEqual(run("logout",{},rider)["logged_out"],True)
         self.assertEqual(http("/pg-preview/history",{"limit":1},rider)[0],401)
 
