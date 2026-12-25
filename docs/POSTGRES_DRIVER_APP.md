@@ -102,3 +102,6 @@ Tests on the real runtime:
   - same-key replays of configure, issue_code (no code on replay), propose and answer
   - only the intended passenger can answer; one ride per accepted proposal
 - The browser tests `test_desktop_business_screens` and `test_mobile_business_screens` run the screens on the real `staging.py`, with the browser in another time zone. They check that a double tap and a resubmission leave one proposal. In SQL: CONFIRMED and WITHDRAWN proposals, 10:00 Houston pickup, the saved note, the customer REMOVED, and one invite code.
+
+## Sign-in readiness (slow networks)
+Sign-in reads vehicles, current rides, the dashboard and business before the driver screens appear; `#app[data-ready=true]` marks that point and `main[aria-busy]` marks any running action. A click while another action runs says "Still working on the last action" instead of being dropped silently. The browser journey re-logs in under 450 ms emulated latency (real responses) and makes one real Refresh click, which must show "Booked by passenger".

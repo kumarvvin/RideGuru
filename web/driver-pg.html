@@ -189,8 +189,10 @@ async function api(action,body={}){const headers={"Content-Type":"application/js
  if(!r.ok){if(r.status===401&&action!=="login"){reset();throw new Error("Your session ended (signed out, or signed in somewhere else). Sign in again.");}throw new Error((data.error||("Request failed ("+r.status+")"))+(r.status>=500?unknown:""));}return data;}
 // One idempotency key per distinct command, so a retry after a network error never double-books.
 function change(action,fields){const sig=action+":"+JSON.stringify(fields);if(!keys.has(sig))keys.set(sig,crypto.randomUUID());return api(action,{...fields,key:keys.get(sig)});}
-function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy)return;busy=true;try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;}});}
-function reset(){bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
+// One action at a time. A click while another is running is not silently dropped: the driver is told to retry.
+function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy){message("Still working on the last action. Try again in a moment.");return;}
+ busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");}});}
+function reset(){delete $("app").dataset.ready;bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
 // The badge follows the server's lease end: when it passes, the page says Offline without a new read.
 function setOnline(until,status){clearTimeout(leaseTimer);leaseTimer=null;const ms=until?new Date(until)-Date.now():0,on=ms>0;
  $("online-pill").textContent=on?"Online":"Offline";$("online-pill").className="pill"+(on?" on":"");
@@ -200,9 +202,14 @@ async function loadVehicles(){const r=await api("driver_vehicles");const v=r.veh
  $("vehicles").replaceChildren(...v.map(x=>new Option(x.seats+" seats · vehicle "+x.vehicle_id.slice(0,8),x.vehicle_id)));$("go-online").disabled=v.length===0;return v;}
 bind("login",async()=>{const username=$("username").value;const d=await api("login",{username,password:$("password").value});$("password").value="";csrf=d.csrf;
  if(d.role!=="driver"){await api("logout");reset();throw new Error("This is the driver app. Use a driver test account.");}
- $("who").textContent=username;$("signin").hidden=true;$("app").hidden=false;await loadVehicles();
- $("online-pill").textContent="Unknown";$("lease").textContent="Online status isn't readable after sign-in. Go online (up to 60 seconds) or offline to set it.";
- const r=await recover();await loadDashboard();await loadBusiness();message("Signed in."+(r.rides.length?" Restored "+r.rides.length+" current ride"+(r.rides.length===1?"":"s")+" from the server.":"")+" Synthetic test data only.");});
+ $("who").textContent=username;message("Signed in. Loading your vehicle, rides and business…");
+ // The driver controls appear only once every sign-in read has finished (or failed visibly), and the
+ // app is then marked data-ready. Before this, a visible Refresh could be clicked mid-sign-in and dropped.
+ let r={rides:[]};try{await loadVehicles();
+  $("online-pill").textContent="Unknown";$("lease").textContent="Online status isn't readable after sign-in. Go online (up to 60 seconds) or offline to set it.";
+  r=await recover();await loadDashboard();await loadBusiness();}
+ finally{if(csrf){$("signin").hidden=true;$("app").hidden=false;$("app").dataset.ready="true";}}
+ message("Signed in."+(r.rides.length?" Restored "+r.rides.length+" current ride"+(r.rides.length===1?"":"s")+" from the server.":"")+" Synthetic test data only.");});
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
 bind("go-online",async()=>{const lease=await api("enable",{consent_seconds:120,online_seconds:60});const p=await api("publish_catalog",{location:$("location").value,epoch:lease.epoch});
  setOnline(p.cache_status==="UPDATED"?lease.online_until:null,p.cache_status);message(p.cache_status==="UPDATED"?"You're online at "+$("location").value+".":"Couldn't go online: "+p.cache_status,p.cache_status!=="UPDATED");});

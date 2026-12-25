@@ -58,15 +58,26 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             time.sleep(.1)
         self.fail("staging.py did not become ready")
 
-    def relogin(self, page, driver_name, password):
-        # A reload drops all page memory (CSRF marker, keys, ride list); sign in again.
+    def relogin(self, page, driver_name, password, latency_ms=0):
+        # A reload drops all page memory (CSRF marker, keys, ride list); sign in again. With latency_ms the
+        # sign-in runs on a slow network (Chromium emulation, real responses) and the test does NOT wait for
+        # the ready marker: it acts on the first visible control, as a person would.
         from playwright.sync_api import expect
         page.reload()
+        cdp = None
+        if latency_ms:
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": latency_ms,
+                                                          "downloadThroughput": -1, "uploadThroughput": -1})
         page.select_option("#username", driver_name)
         page.fill("#password", password)
         page.click("button[type=submit]")
         expect(page.locator("#app")).to_be_visible()
         expect(page.locator("#recover-note")).to_contain_text("Read from the server")
+        if not latency_ms:
+            expect(page.locator("#app")).to_have_attribute("data-ready", "true")
+        return cdp
 
     def journey(self, layout, driver_name, unconfirmed_capture=False):
         from playwright.sync_api import sync_playwright, expect
@@ -167,16 +178,21 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
             # Re-login recovers the pending offer and own fare from PostgreSQL, not page memory.
-            self.relogin(page, driver_name, pw[driver_name])
+            # Slow network (Codex's 450 ms reproduction): the visible controls must already be usable.
+            cdp = self.relogin(page, driver_name, pw[driver_name], latency_ms=450)
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#app")).to_have_attribute("data-ready", "true")   # shown only once ready
             expect(page.locator("#online-pill")).to_have_text("Unknown")   # never assumed after sign-in
             offer = client.run("passenger_ride", {"ride_id": ride}, rider)["offers"][0]
             self.assertEqual(offer["fare_cents"], 7600)
             client.run("reserve", {"ride_id": ride, "version": 1, "key": uid(), "offer_id": offer["offer_id"]}, rider)
-            # 3. Assigned ride, with navigation to the pickup area.
+            # 3. Assigned ride, with navigation to the pickup area. One real Refresh click, still at 450 ms.
             page.click("#refresh-ride")
             expect(page.locator("#ride-state")).to_have_text("Booked by passenger")
+            cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0,
+                                                          "downloadThroughput": -1, "uploadThroughput": -1})
+            cdp.detach()
             google = page.locator("#nav-google")
             expect(google).to_be_visible()
             self.assertIn("destination=29.9902,-95.3368", google.get_attribute("href"))
