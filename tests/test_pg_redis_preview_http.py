@@ -403,6 +403,33 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(http("/pg-preview/driver_dashboard",{**board_fields,"driver_id":uid()},driver)[0],400)
         self.assertEqual(http("/pg-preview/driver_dashboard",{**board_fields,"closed_before":"invalid"},driver)[0],400)
         self.assertEqual(run("driver_dashboard",board_fields,driver)["closed"],[])
+        self.assertEqual(http("/pg-preview/driver_online_status",{},rider)[0],403)
+        self.assertEqual(http("/pg-preview/driver_online_status",{"driver_id":uid()},driver)[0],400)
+        self.assertEqual(http("/pg-preview/driver_online_status",{},driver,{"Authorization":""})[0],401)
+        self.assertEqual(run("driver_online_status",{},driver)["state"],"OFFLINE")
+        later=datetime.now(timezone.utc)+timedelta(hours=2)
+        ignored=run("request",{"key":uid(),"start":later.isoformat(),
+                     "end":(later+timedelta(hours=1)).isoformat(),"seats":2},rider)
+        ignored_ctx={"ride_id":ignored["ride_id"],"version":1}
+        run("set_pickup",{**ignored_ctx,"pickup":"IAH","mode":"NEARBY"},rider)
+        lease=run("enable",{"consent_seconds":120,"online_seconds":60},driver)
+        self.assertEqual(run("driver_online_status",{},driver)["publication"],"UNKNOWN")
+        run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},driver)
+        self.assertEqual(run("driver_online_status",{},driver)["publication"],"CONFIRMED")
+        self.assertEqual(run("discover",{**ignored_ctx,"limit":1},rider)["created"],1)
+        self.assertTrue(run("driver_dashboard",board_fields,driver)["invitations"])
+        decline={**ignored_ctx,"key":uid()}
+        self.assertEqual(http("/pg-preview/decline_invitation",decline,rider)[0],403)
+        result=run("decline_invitation",decline,driver)
+        self.assertEqual(result["status"],"DECLINED")
+        self.assertEqual(run("decline_invitation",decline,driver),result)
+        self.assertEqual(run("driver_dashboard",board_fields,driver)["invitations"],[])
+        self.assertEqual(run("driver_invitations",{},driver)["invitations"],[])
+        self.assertEqual(run("driver_current_rides",{"limit":32},driver)["rides"],[])
+        self.assertEqual(http("/pg-preview/driver_ride",{"ride_id":ignored["ride_id"]},driver)[0],404)
+        self.assertEqual(http("/pg-preview/offer",{**ignored_ctx,"key":uid(),"fare_cents":7500},driver)[0],409)
+        self.assertEqual(run("passenger_ride",{"ride_id":ignored["ride_id"]},rider)["status"],"REQUESTED")
+        run("cancel",{**ignored_ctx,"key":uid()},rider)
         start=datetime.now(timezone.utc)+timedelta(seconds=8)
         made=run("request",{"key":uid(),"start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),"seats":2},rider)
         ride=made["ride_id"]
@@ -418,6 +445,7 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(held["payment_status"],"AUTHORIZED_TEST")
         driver=login("driver_one")  # fresh signed-in browser/session
         with patch.object(runtime._client,"eval",side_effect=AssertionError("Redis after hold")) as cache:
+            self.assertEqual(run("driver_online_status",{},driver)["state"],"BUSY")
             recovered=run("driver_current_rides",{"limit":32},driver)
             self.assertEqual([(x["ride_id"],x["fare_cents"]) for x in recovered["rides"]],[(ride,7500)])
             self.assertEqual(run("driver_ride",{"ride_id":ride},driver)["status"],"RESERVED_TEST")
