@@ -112,9 +112,8 @@ checks before/after cache contents and candidate parity, including current
 revocation. Pure tests cover disabled library/data isolation, degraded
 output, duplicate/invalid observations and real-cell boundaries when H3 is
 installed. Run with requirements-h3.txt installed; a skip is not a geometry
-pass. The module is intentionally not wired to the #202 profile yet.
-Integration and Redis-vs-H3 workload/cost benchmarking remain before any
-enablement decision. No Railway or Docker changes in this slice.
+pass. The module is intentionally not wired to the #202 profile yet. Use the
+measurements below when reviewing any protected-runtime integration.
 
 
 ### Paired Redis + H3 advisory measurement
@@ -169,5 +168,35 @@ The mandatory real Redis CI runs 30 query pairs at each of two sizes. The
 the dispatch radius and requires Redis truncation to occur. Both cases
 require actual Redis and pinned H3, identical Redis hints with and without
 H3, exact H3 oracle agreement and namespace cleanup.
-No new CI workflow, provider or infrastructure. Full measured results and
-runtime integration remain pending; keep the flag default off.
+
+### Codex Cloud benchmark results
+
+Python 3.12.14, H3 4.3.1 and Redis 7.4.12, on an x86-64 Cloud instance with a
+two-CPU quota. The mixed-radius runs use seed 209 and source commit
+`059c844d96038eb0117458e1961326452d9ae717`. The 3,000 protected-radius pairs
+used `19dd73a6bd60a79ad1220fc21ac8db720ba75c5b`, the same seed and fixture
+generator, and the 30 km radius from the protected runtime base.
+
+| Synthetic drivers | Paired queries | Radii (km) | Redis p50 / p95 (ms) | Redis + H3 p50 / p95 (ms) | Truncated Redis queries |
+| ---: | ---: | :--- | ---: | ---: | ---: |
+| 100 | 30,000 | 1, 2, 5 | 0.1108 / 0.3314 | 0.1296 / 0.3784 | 0 |
+| 1,000 | 30,000 | 1, 2, 5 | 0.1608 / 0.3798 | 0.2248 / 0.5289 | 0 |
+| 10,000 | 30,000 | 1, 2, 5 | 0.4222 / 1.6153 | 0.7924 / 2.7962 | 8,175 |
+| 10,000 | 3,000 | 30 | 3.5332 / 6.9100 | 10.4340 / 19.3857 | 3,000 |
+
+All 93,000 pairs returned identical Redis hints with and without H3. H3
+matched the linear oracle in every query. Both modes used one Redis query
+`EVAL` call per search. The 10,000-driver mixed-radius run refreshed the
+fixture six times. Redis namespace memory peaked at 3,685,152 bytes and
+traced Python allocation during H3 index construction peaked at 6,479,300
+bytes. The projected incremental client CPU cost was 16.244, 72.242 and
+565.608 seconds per million queries at the three mixed-radius sizes,
+including rebuilds. In the 30 km run Redis reported truncation for every
+query. The bounded hint differed from the exact set in 2,805 queries after
+applying the fixture's authorization predicate. Truncation is a conservative
+cache signal and can include requests where the authorized answer is still
+complete. The added advisory did not expand the bounded hint.
+
+Keep H3 off by default. The advisory adds client work while the current Redis
+path stays authoritative. The measurements cover synthetic cache hints and
+application overhead. Protected-runtime wiring and image acceptance remain open.
