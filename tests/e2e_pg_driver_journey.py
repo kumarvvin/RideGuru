@@ -99,7 +99,15 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                     if len(completions) == 1:
                         body["payment_status"] = "AUTHORIZED_TEST"
                     route.fulfill(response=response, json=body)
+                def dashboard_route(route):
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        for row in body["closed"]:
+                            row.update(payment_status="AUTHORIZED_TEST", captured_gross_cents=None)
+                    route.fulfill(response=response, json=body)
                 page.route("**/pg-preview/complete_ride", complete_route)
+                page.route("**/pg-preview/driver_dashboard", dashboard_route)
                 page.route("**/pg-preview/completion_status", status_route)
 
             def check(name):
@@ -129,6 +137,12 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#vehicle-none")).to_be_hidden()
             expect(page.locator("#go-online")).to_be_enabled()
             expect(page.locator("#message")).to_contain_text("Signed in.")
+            # Dashboard (#221): read-only vehicle and driver verification, empty history.
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            expect(page.locator("#vehicle-status")).to_contain_text("Verified to")
+            expect(page.locator("#driver-status")).to_contain_text("eligible for rides")
+            expect(page.locator("#history-summary")).to_have_text("No closed bookings yet.")
+            expect(page.locator("#earned")).to_have_text("$0.00")
             page.select_option("#location", "IAH")
             page.click("#go-online")
             expect(page.locator("#online-pill")).to_have_text("Online")
@@ -178,6 +192,9 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
             expect(page.locator("#act-arrive")).to_be_visible()
+            expect(page.locator("#schedule li")).to_have_count(1)
+            expect(page.locator("#schedule")).to_contain_text("Heading to pickup")
+            expect(page.locator("#schedule")).to_contain_text("$76.00")
             check("04b-recovered")
             # 4. Arrive, wrong PIN, right PIN, start and complete.
             page.click("#arrive")
@@ -200,6 +217,7 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 # Unconfirmed: no "You earned", no total, and a retry of the *same* command.
                 expect(page.locator("#receipt-fare")).to_have_text("Fare $76.00")
                 expect(page.locator("#earned")).to_have_text("$0.00")
+                expect(page.locator("#trips")).to_contain_text("payment authorized, not captured")
                 expect(page.locator("#pay-note")).to_contain_text("Retry resends the same completion")
                 expect(page.locator("#act-retry")).to_be_visible()
                 expect(page.locator("#act-complete")).to_be_hidden()
@@ -210,6 +228,11 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 self.assertEqual(completions[0], completions[1], "retry must reuse the idempotency key")
             # 5. Earnings from the completion record.
             expect(page.locator("#earned")).to_have_text("$76.00")
+            expect(page.locator("#trips li")).to_have_count(1)
+            expect(page.locator("#trips")).to_contain_text("Completed")
+            expect(page.locator("#trips")).to_contain_text("payment captured (test)")
+            expect(page.locator("#history-summary")).to_have_text("Showing 1 of 1 closed booking, newest first.")
+            expect(page.locator("#schedule")).to_contain_text("No booked rides")
             expect(page.locator("#receipt-fare")).to_have_text("You earned $76.00")
             expect(page.locator("#nav")).to_be_hidden()
             expect(page.locator("#pay-note")).to_be_hidden()
@@ -236,6 +259,68 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 frm = f'"{schema}".{table} {alias}' + ("" if alias == "o" else f', "{schema}".reservation r')
                 self.assertEqual(c.execute(f"SELECT count(*) FROM {frm} WHERE {where}", (ride,)).fetchone(),
                                  (1,), table)
+
+    def test_session_role_and_access_controls(self):
+        """#223 security acceptance for the driver UI: revocation, role/owner isolation, CSRF/Origin."""
+        from playwright.sync_api import sync_playwright, expect
+        client, pw, _ = self.staging()
+        base = "http://" + client.host
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport=LAYOUTS["mobile"], device_scale_factor=1)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def call(action, body, csrf):
+                # Same-origin fetch with the page's own cookie; optionally without the CSRF marker.
+                return page.evaluate("""async ([a, b, c]) => { const h = {"Content-Type": "application/json"};
+                    if (c) h.Authorization = "Bearer " + c; const r = await fetch("/pg-preview/" + a,
+                    {method: "POST", headers: h, body: JSON.stringify(b), credentials: "same-origin"});
+                    return [r.status, await r.json()]; }""", [action, body, csrf])
+
+            def sign_in(name):
+                page.select_option("#username", name)
+                page.fill("#password", pw[name])
+                page.click("button[type=submit]")
+                expect(page.locator("#message")).to_contain_text("Signed in.")
+                return page.evaluate("csrf")
+
+            page.goto(base + "/driver")
+            marker = sign_in("driver_one")
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            # Role isolation: a driver session can't use passenger reads; nothing the page stores is secret.
+            self.assertEqual(call("history", {"limit": 5}, marker)[0], 403)
+            self.assertEqual(call("passenger_ride", {"ride_id": uid()}, marker)[0], 403)
+            self.assertEqual(page.evaluate("[localStorage.length, sessionStorage.length, document.cookie]"), [0, 0, ""])
+            # Ownership: another driver's or an unknown ride is not readable.
+            self.assertEqual(call("driver_ride", {"ride_id": uid()}, marker)[0], 404)
+            # CSRF: the HttpOnly cookie alone is not enough.
+            self.assertIn(call("driver_dashboard", {"closed_limit": 10, "closed_before": None}, None)[0], (401, 403))
+            # Unknown action or extra field: refused, not ignored.
+            self.assertEqual(call("driver_earnings", {}, marker)[0], 404)
+            self.assertEqual(call("driver_dashboard", {"closed_limit": 10, "closed_before": None, "driver_id": uid()},
+                                  marker)[0], 400)
+            # Cross-origin request with the cookie: refused by the Origin check.
+            self.assertEqual(client.http("/pg-preview/driver_dashboard", {"closed_limit": 10, "closed_before": None},
+                                         client.login("driver_two", pw["driver_two"]),
+                                         headers={"Origin": "http://evil.example"})[0], 403)
+            # Revocation: the same driver signing in elsewhere rotates this session. The next action
+            # returns the page to sign-in, says why, and clears every driver panel.
+            client.login("driver_one", pw["driver_one"])
+            page.click("#refresh-dash")
+            expect(page.locator("#signin")).to_be_visible()
+            expect(page.locator("#app")).to_be_hidden()
+            expect(page.locator("#message")).to_contain_text("Your session ended")
+            for panel in ("#vehicle-status li", "#trips li", "#schedule li", "#invites .invite"):
+                expect(page.locator(panel)).to_have_count(0)
+            self.assertEqual(call("driver_dashboard", {"closed_limit": 10, "closed_before": None}, marker)[0], 401)
+            # Sign-out revokes too: the old marker and cookie stop working.
+            marker = sign_in("driver_one")
+            page.click("#logout")
+            expect(page.locator("#signin")).to_be_visible()
+            self.assertEqual(call("driver_vehicles", {}, marker)[0], 401)
+            self.assertEqual(errors, [])
+            browser.close()
 
     def test_desktop_driver_journey(self):
         self.journey("desktop", "driver_one", unconfirmed_capture=True)
