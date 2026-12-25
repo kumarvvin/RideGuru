@@ -71,6 +71,63 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertEqual(c.execute("SELECT count(*) FROM reservation WHERE ride_id=%s AND status='HELD_TEST'",(ride,)).fetchone()[0],1)
             self.assertEqual(c.execute("SELECT count(*) FROM dispatch_invitation_provenance WHERE ride_id=%s",(ride,)).fetchone()[0],1)
 
+    def test_driver_current_rides_recovers_own_offer_and_hold_only(self):
+        preview=PostgresProtectedPreview(self.connect,self.schema,self.geo,pickup_key=secrets.token_bytes(32))
+        driver,other_driver=self.tokens[self.driver],self.tokens[self.driver2]
+        rider=self.tokens[self.rider]
+        run=preview.execute
+        def current(token=driver,limit=32):
+            return run("driver_current_rides",{"limit":limit},token=token)
+        def detail(ride,token=driver):
+            return run("driver_ride",{"ride_id":ride},token=token)
+        self.err("FORBIDDEN",lambda:current(rider))
+        self.assertEqual(current()["rides"],[])
+        self.publish(self.driver)
+        self.publish(self.driver2)
+        one,two=self.request(),self.request()
+        for ride in (one,two):
+            self.assertEqual(self.discover(ride,limit=2)["created"],2)
+        self.assertIsNone(detail(one)["fare_cents"])
+        self.assertIsNone(detail(one)["currency"])
+        first=run("offer",{"ride_id":one,"version":1,"key":uid(),"fare_cents":7610},token=driver)
+        run("offer",{"ride_id":one,"version":1,"key":uid(),"fare_cents":8120},token=other_driver)
+        run("offer",{"ride_id":two,"version":1,"key":uid(),"fare_cents":9230},token=driver)
+        self.assertEqual(detail(one)["fare_cents"],7610)
+        self.assertEqual(detail(one,other_driver)["fare_cents"],8120)
+        self.assertIsNone(detail(two,other_driver)["fare_cents"])
+        self.assertEqual({x["ride_id"]:x["fare_cents"] for x in current()["rides"]},
+                         {one:7610,two:9230})
+        self.assertEqual(len(current(limit=1)["rides"]),1)
+        self.assertTrue(current(limit=1)["truncated"])
+        held=run("reserve",{"ride_id":one,"version":1,"key":uid(),"offer_id":first["offer_id"]},token=rider)
+        self.assertEqual(held["status"],"RESERVED_TEST")
+        self.assertEqual(current(other_driver)["rides"],[])
+        self.err("NOT_FOUND",lambda:detail(one,other_driver))
+        # Re-login rotates the session; a fresh adapter sees the same active
+        # authoritative rows, never a page-local remembered ride list.
+        driver_new=preview.execute("login",{"username":"driver_one","password":"synthetic-testing-passphrase"})["token"]
+        self.err("UNAUTHENTICATED",lambda:current(driver))
+        preview=PostgresProtectedPreview(self.connect,self.schema,self.geo,pickup_key=secrets.token_bytes(32))
+        run=preview.execute
+        calls=self.cache.calls
+        self.cache.fail=True
+        rows=current(driver_new,limit=1)
+        self.assertTrue(rows["truncated"])
+        self.assertEqual([(x["ride_id"],x["status"],x["fare_cents"],x["currency"]) for x in rows["rides"]],
+                         [(one,"RESERVED_TEST",7610,"USD")])
+        self.assertEqual(set(rows["rides"][0]),{"ride_id","status","version","start","end","seats",
+                                                "pickup","fare_cents","currency","synthetic"})
+        self.assertEqual(detail(one,driver_new)["fare_cents"],7610)
+        run("release",{"ride_id":one,"version":2,"key":uid()},token=driver_new)
+        self.err("NOT_FOUND",lambda:detail(one,driver_new))
+        self.assertEqual([x["ride_id"] for x in current(driver_new)["rides"]],[two])
+        # Offer expiry removes the ride without exposing a competitor's fare.
+        with self.db.transaction() as c:
+            c.execute("UPDATE offer SET expires_at=clock_timestamp()-interval '1 second' WHERE ride_id=%s",(two,))
+        self.assertEqual(current(driver_new)["rides"],[])
+        self.assertIsNone(detail(two,driver_new)["fare_cents"])
+        self.assertEqual(self.cache.calls,calls)
+
     def test_full_journey_retry_and_balanced_synthetic_journal(self):
         pickup_key = secrets.token_bytes(32)
         preview = PostgresProtectedPreview(self.connect, self.schema, self.geo, pickup_key=pickup_key)
@@ -261,6 +318,9 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(http("/pg-preview/history",{"limit":1},rider,{"Origin":"https://wrong.invalid"})[0],403)
         self.assertEqual(http("/pg-preview/history",{"limit":1},rider,{"Authorization":""})[0],401)
         self.assertEqual(http("/pg-preview/history",{"limit":1},driver)[0],403)
+        self.assertEqual(http("/pg-preview/driver_current_rides",{"limit":32},rider)[0],403)
+        self.assertEqual(http("/pg-preview/driver_current_rides",{"limit":32},driver,
+                              {"Authorization":""})[0],401)
         self.assertEqual(http("/pg-preview/history",session=rider,raw='{"limit":1,"limit":2}')[0],400)
         start=datetime.now(timezone.utc)+timedelta(seconds=8)
         made=run("request",{"key":uid(),"start":start.isoformat(),"end":(start+timedelta(hours=1)).isoformat(),"seats":2},rider)
@@ -275,7 +335,10 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(run("passenger_ride",{"ride_id":ride},rider)["offers"][0]["offer_id"],offer["offer_id"])
         held=run("reserve",{**ctx,"key":uid(),"offer_id":offer["offer_id"]},rider)
         self.assertEqual(held["payment_status"],"AUTHORIZED_TEST")
+        driver=login("driver_one")  # fresh signed-in browser/session
         with patch.object(runtime._client,"eval",side_effect=AssertionError("Redis after hold")) as cache:
+            recovered=run("driver_current_rides",{"limit":32},driver)
+            self.assertEqual([(x["ride_id"],x["fare_cents"]) for x in recovered["rides"]],[(ride,7500)])
             self.assertEqual(run("driver_ride",{"ride_id":ride},driver)["status"],"RESERVED_TEST")
             vehicle=run("driver_vehicles",{},driver)["vehicles"][0]["vehicle_id"]
             run("assign",{"ride_id":ride,"version":2,"key":uid(),"vehicle_id":vehicle},driver)

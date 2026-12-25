@@ -29,6 +29,14 @@ class PreviewCommandContractTests(unittest.TestCase):
                     {"ride_id": ride, "version": 1}, []):
             self.err("INVALID_FIELDS", "discover", bad)
 
+    def test_driver_current_rides_bounded_and_actor_from_session_only(self):
+        self.assertEqual(parse_preview_command("driver_current_rides", {"limit":32}), (32,))
+        for limit in (0, 33, True, "1"):
+            self.err("INVALID_NUMBER", "driver_current_rides", {"limit":limit})
+        for body in ({}, {"limit":1,"driver_id":str(uuid4())},
+                     {"limit":1,"include_history":True}):
+            self.err("INVALID_FIELDS", "driver_current_rides", body)
+
     def test_aware_time_and_bounded_numbers(self):
         req = {"key": str(uuid4()), "start": "2030-01-01T12:00:00-06:00",
                "end": "2030-01-01T13:00:00-06:00", "seats": 2}
