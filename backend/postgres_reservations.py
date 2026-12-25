@@ -283,6 +283,33 @@ class PostgresReservations:
             return {"offer_id":offer,"ride_id":ride,"version":version,"fare_cents":fare_cents}
         return self._command(driver,"offer",key,[ride,version,fare_cents],action)
 
+    def decline_invitation(self, driver, key, ride, version):
+        """Decline an unbid current invitation, without affecting the ride."""
+        ride, version = identifier(ride), bounded(version, 1, 2**63-1)
+        def action(cur, actor):
+            row = self._ride(cur, ride)
+            cur.execute("""SELECT expires_at FROM invitation WHERE ride_id=%s
+                           AND ride_version=%s AND driver_id=%s
+                           AND expires_at>clock_timestamp() FOR UPDATE""", (ride,version,actor))
+            if cur.fetchone() is None:
+                raise ReservationError("NOT_FOUND")
+            self._version(row, version, "REQUESTED")
+            cur.execute("""SELECT EXISTS (SELECT 1 FROM offer WHERE ride_id=%s
+                               AND ride_version=%s AND driver_id=%s),
+                               EXISTS (SELECT 1 FROM invitation_decline WHERE ride_id=%s
+                               AND ride_version=%s AND driver_id=%s)""",
+                        (ride,version,actor,ride,version,actor))
+            offered, declined = cur.fetchone()
+            if offered or declined:
+                raise ReservationError("DISPATCH_STALE")
+            cur.execute("""INSERT INTO invitation_decline(ride_id,ride_version,driver_id)
+                           VALUES (%s,%s,%s) RETURNING declined_at""", (ride,version,actor))
+            declined_at = cur.fetchone()[0]
+            self._event(cur, ride, version, actor, "INVITATION_DECLINED")
+            return {"ride_id":ride,"version":version,"status":"DECLINED",
+                    "declined_at":declined_at.isoformat(),"synthetic":True}
+        return self._command(driver,"decline_invitation",key,[ride,version],action)
+
     def reserve(self, rider, key, ride, version, offer):
         ride, offer = identifier(ride), identifier(offer)
         version = bounded(version,1,2**63-1)

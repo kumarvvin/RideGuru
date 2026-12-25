@@ -218,6 +218,65 @@ class PostgresReservationTests(unittest.TestCase):
             members[name] = (principal, login["token"])
         return facade, secret, members
 
+    def test_decline_is_immutable_version_scoped_and_replayable(self):
+        import psycopg
+        api, _, members = self.authenticated()
+        rider, driver, other = [members[n][1] for n in ("rider_one","driver_one","driver_two")]
+        ride = api.request(rider,uid(),self.start,self.end,2)["ride_id"]
+        self.invite(ride,self.driver)
+        err_decline = lambda code, token, version=1: self.assert_error(code,
+            lambda:api.decline_invitation(token,uid(),ride,version))
+        err_decline("FORBIDDEN",rider)
+        err_decline("NOT_FOUND",other)
+        err_decline("NOT_FOUND",driver,2)
+        key=uid()
+        result=api.decline_invitation(driver,key,ride,1)
+        self.assertEqual(result["status"],"DECLINED")
+        self.assertEqual(api.decline_invitation(driver,key,ride,1),result)
+        self.assert_error("IDEMPOTENCY_MISMATCH",lambda:api.decline_invitation(driver,key,ride,2))
+        err_decline("DISPATCH_STALE",driver)
+        self.assert_error("DISPATCH_STALE",lambda:api.offer(driver,uid(),ride,1,7500))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT status,version FROM ride WHERE id=%s",(ride,)).fetchone(),
+                             ("REQUESTED",1))
+            self.assertEqual(c.execute("SELECT count(*) FROM invitation_decline").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM audit_event WHERE kind='INVITATION_DECLINED'").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM command_receipt WHERE command='decline_invitation'").fetchone()[0],1)
+        with self.assertRaises(psycopg.Error), self.db.transaction() as c:
+            c.execute("""INSERT INTO offer(id,ride_id,ride_version,driver_id,fare_cents,expires_at)
+                         VALUES (%s,%s,1,%s,7500,clock_timestamp()+interval '1 minute')""",
+                      (uid(),ride,self.driver))
+        with self.assertRaises(psycopg.Error), self.db.transaction() as c:
+            c.execute("DELETE FROM invitation_decline WHERE ride_id=%s",(ride,))
+        self.invite(ride,self.driver2)
+        offer=api.offer(other,uid(),ride,1,7500)
+        held=api.reserve(rider,uid(),ride,1,offer["offer_id"])
+        fresh=api.release(other,uid(),ride,held["version"])
+        self.invite(ride,self.driver,fresh["version"])
+        self.assertEqual(api.offer(driver,uid(),ride,fresh["version"],7500)["version"],fresh["version"])
+
+    def test_decline_cannot_withdraw_offer_and_races_exactly_one_winner(self):
+        api, _, members=self.authenticated()
+        rider,driver=[members[n][1] for n in ("rider_one","driver_one")]
+        ride=api.request(rider,uid(),self.start,self.end,2)["ride_id"]
+        self.invite(ride,self.driver)
+        outcomes=self.parallel(lambda:api.decline_invitation(driver,uid(),ride,1),
+                               lambda:api.offer(driver,uid(),ride,1,7500))
+        self.assertEqual(sum(isinstance(v,dict) for v in outcomes),1)
+        self.assertIn("DISPATCH_STALE",outcomes)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("""SELECT (SELECT count(*) FROM offer WHERE ride_id=%s)
+                       +(SELECT count(*) FROM invitation_decline WHERE ride_id=%s)""",(ride,ride)).fetchone()[0],1)
+        offered,oid=self.ride_offer()
+        self.assert_error("DISPATCH_STALE",lambda:api.decline_invitation(driver,uid(),offered,1))
+        held=api.reserve(rider,uid(),offered,1,oid)
+        self.assert_error("STALE_RIDE",lambda:api.decline_invitation(driver,uid(),offered,1))
+        expired=api.request(rider,uid(),self.start,self.end,2)["ride_id"]
+        self.invite(expired,self.driver)
+        with self.db.transaction() as c:
+            c.execute("UPDATE invitation SET expires_at=clock_timestamp()-interval '1 second' WHERE ride_id=%s",(expired,))
+        self.assert_error("NOT_FOUND",lambda:api.decline_invitation(driver,uid(),expired,1))
+
     def test_authenticated_lifecycle_and_cross_account(self):
         api, _, members = self.authenticated()
         rider, other, driver, driver2 = [members[name][1] for name in
