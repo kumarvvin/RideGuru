@@ -110,6 +110,84 @@ do not loosen the context allowlist or treat local profile success as
 approval for Railway HTTPS or remote service access. No production providers or real personal data are
 enabled. No Railway operation is authorized by this document.
 
+### Driver dashboard contract (#221 increment A)
+
+`POST /pg-preview/driver_dashboard` uses the same HttpOnly cookie, per-session
+CSRF marker and protected local-only transport as other core profile actions.
+Send exactly `{"closed_limit":10,"closed_before":null}` on the first page (limit
+1–50), then use the returned `closed_next` string as `closed_before`. An invalid
+cursor or additional field is refused. It uses the session's driver; no role,
+driver ID or payment assertion is supplied by the caller. Passenger, revoked
+or invalid sessions cannot access the dashboard.
+
+The existing dashboard profile, vehicles, invitations, offers, schedule, closed,
+closed_next and counts are returned in one consistent read-only PostgreSQL
+snapshot. Each closed reservation additionally includes `payment_status` (or
+null), `captured_gross_cents` (or null), and `currency` (or null). Only the same
+completed reservation's captured test authorization and matching immutable
+journal can supply gross cents; released/canceled/unconfirmed records never
+count. No provider references, rider identity, new Redis access or live payment.
+Do not describe loaded-page gross captured test fares as net driver earnings,
+payout, or all-time totals. Vehicle status is read-only; the durable availability
+window is not a Redis online lease. Default console read callers retain their
+original shape and do not join payment tables.
+
+### Driver and passenger business actions (#221 increment B)
+
+All are POST /pg-preview/<action>, with the same protected local-only cookie,
+CSRF, Origin, bounds and no-store response. Send **exactly** the fields below,
+including an explicit null for a first-page customer cursor. Every mutation
+uses a UUID idempotency key. The target driver or rider reference is a resource
+identifier, never the acting identity; the canonical repository derives and
+checks actor, role, ownership and concurrency from the session. No client
+role, capability, token, payment or location evidence field is accepted.
+Canonical business rules and ride creation remain shared with dispatch.
+
+| Driver-only action | Exact request fields |
+|---|---|
+| business | empty object |
+| configure | key, expected_version (0 for initial setup), body |
+| issue_code | key, hours (1–168) |
+| customers | limit (1–50), after (null or rider UUID from next_after) |
+| remove_customer | key, rider, expected_version |
+| set_note | key, rider, expected_version, note (0–200 characters) |
+| propose | key, rider, start, end, seats, fare_cents |
+| withdraw | key, proposal, version |
+| upcoming | limit (1–50) |
+| proposals | empty object |
+
+| Passenger-only action | Exact request fields |
+|---|---|
+| join | key, code, consent (literal true required) |
+| leave | key, driver |
+| prefer | key, ride, version, driver, policy (ONLY or FIRST) |
+| answer | key, proposal, version, accept (JSON boolean) |
+| my_drivers | empty object |
+| passenger_proposals | empty object |
+
+Settings body is exactly name, booking_days (1–7), notice_minutes (30–1440),
+buffer_minutes (0–60), max_rides_per_day (1–20), marketplace (OWN_ONLY or
+FILL_GAPS), workdays (distinct integers 0–6, at least one), day_start and
+day_end (HH:MM; start before end, Houston business-time rules). Use actual
+server versions, integer seats 1–6, integer fare cents 1–1000000, aware ISO
+timestamps; canonical window, notice, conflict and compliance gates still apply.
+
+Responses are the existing repository's scoped models. The issue_code response
+contains the one-time code only on first successful invocation. A same-key
+replay reports replayed without a code; do not invent, persist or log one.
+Join requires explicit consent. Configure, remove, note, withdraw, prefer and
+answer reject stale versions. Propose is not a booking; only the intended
+passenger's confirmed answer creates one canonical REQUESTED ride, with ONLY
+preference, idempotently. Show proposal status and existing ride ID, never
+claim a hold, assignment, or captured payment that is not present. A confirmed
+request still needs its catalog pickup and the normal offer/hold workflow.
+Proposals for each role use fixed server-selected role and expose no private
+helper fields to browsers, even on idempotent replay. Unknown business error
+details are reduced to a generic rejection. Existing domain codes convey
+version, code consent/expiry/reuse, ownership, scheduling and retry conflicts;
+rate-limited joins return 429. No new Redis calls, provider, migration, SQL
+command, admin route, AI action, or production enablement.
+
 
 ### Explicit passenger browser acceptance (development only)
 
@@ -177,25 +255,25 @@ reads its receipt after re-login, asserts balanced journal rows and checks
 that changing back to the canceled ride clears the receipt. It does not
 stub a response or write artificial rows into database tables.
 
+### Passenger business UI (#221 B, protected profile)
 
-### Driver dashboard contract (#221 increment A)
+The passenger test app loads connected businesses and role-scoped proposals on
+sign-in and on explicit refresh. A one-time code requires checked consent, is
+cleared after submission and is never retained in the browser retry map,
+local/session storage, or URL. Leave, preference and proposal decisions require
+explicit confirmation. Only a confirmed proposal with its server ride ID
+opens a REQUESTED ride; the passenger chooses a fixture pickup and dispatch
+mode before discovering drivers. The proposed fare is not an accepted offer,
+assignment or payment. Preference is set once using the loaded ride version
+and connected driver's server ID; the existing ride read does not expose
+stored preference details, so after re-login the UI does not claim a stored
+preference except where a confirmed proposal supplies it. Existing business
+rules remain authoritative. Response uncertainty is shown as an error; refresh
+the server data before another action.
 
-`POST /pg-preview/driver_dashboard` uses the same HttpOnly cookie, per-session
-CSRF marker and protected local-only transport as other core profile actions.
-Send exactly `{"closed_limit":10,"closed_before":null}` on the first page (limit
-1–50), then use the returned `closed_next` string as `closed_before`. An invalid
-cursor or additional field is refused. It uses the session's driver; no role,
-driver ID or payment assertion is supplied by the caller. Passenger, revoked
-or invalid sessions cannot access the dashboard.
-
-The existing dashboard profile, vehicles, invitations, offers, schedule, closed,
-closed_next and counts are returned in one consistent read-only PostgreSQL
-snapshot. Each closed reservation additionally includes `payment_status` (or
-null), `captured_gross_cents` (or null), and `currency` (or null). Only the same
-completed reservation's captured test authorization and matching immutable
-journal can supply gross cents; released/canceled/unconfirmed records never
-count. No provider references, rider identity, new Redis access or live payment.
-Do not describe loaded-page gross captured test fares as net driver earnings,
-payout, or all-time totals. Vehicle status is read-only; the durable availability
-window is not a Redis online lease. Default console read callers retain their
-original shape and do not join payment tables.
+The existing explicit `PassengerBrowserAcceptance.browser_passenger_recovery`
+selector also checks code consent/reuse, cross-passenger isolation, confirmation
+and decline, proposal pickup, preference, re-login, leave, and durable state at
+desktop and 390px. The driver fixture is configured through real canonical
+commands, with no mocked passenger API. Confirmed and preference-only requests
+must have no reservation or payment capture.
