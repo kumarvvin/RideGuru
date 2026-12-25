@@ -171,6 +171,14 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertEqual(self.rows("SELECT count(*) FROM offer WHERE ride_id=%s", (ride,)), [(1,)])
         self.assertEqual(self.rows("SELECT status, fare_cents FROM reservation WHERE ride_id=%s", (ride,)),
                          [("COMPLETED_TEST", 7600)])
+        # Dashboard (#221) after completion: server history with captured gross, vehicle status.
+        dash = run("driver_dashboard", {"closed_limit": 10, "closed_before": None}, driver)
+        self.assertEqual([(c["ride_id"], c["status"], c["fare_cents"], c["payment_status"], c["captured_gross_cents"])
+                          for c in dash["closed"]], [(ride, "COMPLETED_TEST", 7600, "CAPTURED_TEST", 7600)])
+        self.assertEqual((dash["schedule"], dash["counts"]["closed"], dash["closed_next"]), ([], 1, None))
+        self.assertEqual([(v["vehicle_id"], v["ready"], v["verification_expired"]) for v in dash["vehicles"]],
+                         [(vehicle, True, False)])
+        run("driver_dashboard", {"closed_limit": 10, "closed_before": None}, rider, expect=403)
         self.assertEqual(self.rows("SELECT vehicle_id::text FROM synthetic_assignment_snapshot WHERE ride_id=%s",
                                    (ride,)), [(vehicle,)])
         self.assertEqual(self.rows("""SELECT attempts, consumed_at IS NOT NULL FROM pickup_pin p
