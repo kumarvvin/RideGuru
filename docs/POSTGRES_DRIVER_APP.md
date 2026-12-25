@@ -28,9 +28,6 @@ Navigation links use the public centre of the server's test area (from `backend/
 ## Not supported by the contract, and shown as such
 
 The page labels each of these "Not available yet" and never simulates a result:
-- **Declining an invitation.** There is no decline action, so the button is disabled with a note that the request expires on its own. The test checks that `/pg-preview/decline` is an unknown action.
-- **Passenger readiness and contact** (flight status, at-curb, notes).
-- **Drop-off.** The runtime records a pickup area only, so navigation goes to pickup.
 - **Vehicle details** (make, model, plate) and adding or renewing a vehicle. Verification status and expiry are shown read-only from `driver_dashboard`.
 - **Net earnings, payouts and expenses.** The history card sums `captured_gross_cents` of the listed trips only. That is test gross, not net pay, and not an all-time total.
 - **Retrying an unconfirmed payment after re-login.** Completed trips appear in the dashboard history with their payment state, but the same-key retry is possible only while the page still holds the original completion. A reload also resets the CSRF marker; sign in again.
@@ -102,3 +99,13 @@ Tests on the real runtime:
   - same-key replays of configure, issue_code (no code on replay), propose and answer
   - only the intended passenger can answer; one ride per accepted proposal
 - The browser tests `test_desktop_business_screens` and `test_mobile_business_screens` run the screens on the real `staging.py`, with the browser in another time zone. They check that a double tap and a resubmission leave one proposal. In SQL: CONFIRMED and WITHDRAWN proposals, 10:00 Houston pickup, the saved note, the customer REMOVED, and one invite code.
+
+## Driver parity on #229 (decline, online status, navigation, readiness)
+
+- **Decline:** `decline_invitation` removes the request for this driver and ride version only. It is persisted in `invitation_decline`, and an offer on it is refused afterwards. A same-key retry returns the original receipt.
+- **Online status:** `driver_online_status` is read at sign-in, after going online or offline, and on Check status.
+  - "Online" shows only for `ACTIVE_LEASE` with a `CONFIRMED` publication, until `published_until`.
+  - The other states show as Offline, Unavailable, On a trip (`BUSY`) or Unknown, each with its reason.
+- **Navigation:** the server's `navigation_target` decides the phase. The pickup area shows while heading to pickup, the drop-off area during the trip, and there is no link otherwise. The optional Google/Apple Maps handoff opens only on tap, to the public test-area centre of that catalog area.
+- **Passenger context:** while assigned or at pickup, the driver sees the permitted alias "Test passenger (no contact relay)" and the passenger's own readiness (Coming out, At the car, or Not confirmed yet). Arrival resets readiness, because it's a new version. There is no phone, message relay or identity.
+- **Persisted:** the audit trail now includes `DROPOFF_SET` and `READINESS_SET`; the drop-off is stored in `fixture_ride_itinerary`.

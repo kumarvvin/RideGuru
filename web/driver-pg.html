@@ -72,7 +72,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 <section class="card" data-screen="availability">
 <h2>Availability <span id="online-pill" class="pill">Offline</span></h2>
 <label for="location">Where you are (test area)</label><select id="location"></select>
-<div class="row"><button id="go-online">Go online</button><button id="go-offline" class="secondary">Go offline</button></div>
+<div class="row"><button id="go-online">Go online</button><button id="go-offline" class="secondary">Go offline</button><button id="check-online" class="secondary">Check status</button></div>
 <p id="lease" class="small muted" style="margin-top:8px">Going online shares this test area for up to 60 seconds; go online again to stay discoverable.</p>
 </section>
 </div>
@@ -93,8 +93,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 <div class="fact"><span>Pickup window</span><strong id="ride-window"></strong></div>
 <div class="fact"><span>Seats</span><strong id="ride-seats"></strong></div>
 <div class="fact"><span>Fare</span><strong id="ride-fare">—</strong></div>
+<div class="fact"><span>Drop-off area</span><strong id="ride-dropoff">—</strong></div>
+<div class="fact" id="fact-passenger" hidden><span>Passenger</span><strong id="ride-passenger"></strong></div>
+<div class="fact" id="fact-readiness" hidden><span>Passenger readiness</span><strong id="ride-readiness"></strong></div>
 </div>
-<div class="unsupported"><b>Not available yet:</b> passenger readiness (flight status, at-curb, notes) and passenger contact aren't in the server contract. Drop-off isn't recorded either, so navigation goes to the pickup area only.</div>
+<p class="small muted" id="contact-note" hidden>The test runtime has no phone or message relay, so there's no way to call or text the passenger here.</p>
+<p class="small" id="nav-label" hidden></p>
 <div class="row" id="nav" hidden>
 <a id="nav-google" class="button secondary" target="_blank" rel="noopener noreferrer">Navigate in Google Maps</a>
 <a id="nav-apple" class="button secondary" target="_blank" rel="noopener noreferrer">Navigate in Apple Maps</a>
@@ -201,12 +205,22 @@ async function loadVehicles(){const r=await api("driver_vehicles");const v=r.veh
 bind("login",async()=>{const username=$("username").value;const d=await api("login",{username,password:$("password").value});$("password").value="";csrf=d.csrf;
  if(d.role!=="driver"){await api("logout");reset();throw new Error("This is the driver app. Use a driver test account.");}
  $("who").textContent=username;$("signin").hidden=true;$("app").hidden=false;await loadVehicles();
- $("online-pill").textContent="Unknown";$("lease").textContent="Online status isn't readable after sign-in. Go online (up to 60 seconds) or offline to set it.";
+ await onlineStatus();
  const r=await recover();await loadDashboard();await loadBusiness();message("Signed in."+(r.rides.length?" Restored "+r.rides.length+" current ride"+(r.rides.length===1?"":"s")+" from the server.":"")+" Synthetic test data only.");});
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
+// Online status is the server's (#229): durable lease plus a bounded check of this driver's own published
+// observation. "Online" is shown only for a confirmed publication, and only until it lapses.
+const OSTATE={OFFLINE:["Offline","You're offline. Passengers can't find you."],UNAVAILABLE:["Unavailable","You can't be offered rides right now (verification, availability, vehicle or a compliance hold)."],
+ BUSY:["On a trip","You have a booked or active ride, so you aren't offered new ones."]};
+async function onlineStatus(){const o=await api("driver_online_status");
+ if(o.state==="ACTIVE_LEASE"&&o.publication==="CONFIRMED"&&o.published_until){setOnline(o.published_until,null);return o;}
+ setOnline(null);const [pill,text]=OSTATE[o.state]||["Unknown","Your online time is active until "+(o.online_until?time(o.online_until):"—")+", but the server couldn't confirm passengers can see you. Go online again."];
+ $("online-pill").textContent=pill;$("lease").textContent=text;return o;}
 bind("go-online",async()=>{const lease=await api("enable",{consent_seconds:120,online_seconds:60});const p=await api("publish_catalog",{location:$("location").value,epoch:lease.epoch});
- setOnline(p.cache_status==="UPDATED"?lease.online_until:null,p.cache_status);message(p.cache_status==="UPDATED"?"You're online at "+$("location").value+".":"Couldn't go online: "+p.cache_status,p.cache_status!=="UPDATED");});
-bind("go-offline",async()=>{await api("revoke");setOnline(null);$("lease").textContent="You're offline. Passengers can't find you.";message("You're offline.");});
+ const o=await onlineStatus();const on=o.state==="ACTIVE_LEASE"&&o.publication==="CONFIRMED";
+ message(on?"You're online at "+$("location").value+".":"Couldn't confirm you're online ("+p.cache_status+", "+o.state+").",!on);});
+bind("go-offline",async()=>{await api("revoke");await onlineStatus();message("You're offline.");});
+bind("check-online",async()=>{const o=await onlineStatus();message("Status: "+$("online-pill").textContent+".");});
 function remember(id,label){mine.set(id,label);const sel=$("my-rides"),old=sel.value;sel.replaceChildren(...[...mine].map(([k,v])=>new Option(v,k)));sel.value=mine.has(old)?old:id;$("ride-card").hidden=mine.size===0;}
 // Recover active offers and held rides from PostgreSQL (held first), not from page memory.
 async function recover(){const r=await api("driver_current_rides",{limit:32});
@@ -220,10 +234,12 @@ bind("refresh-invites",async()=>{const r=await api("driver_invitations");const b
   const meta=document.createElement("p");meta.className="muted small";meta.style.margin="4px 0 0";meta.textContent=inv.seats+" seats · request expires "+time(inv.expires_at);
   const lab=document.createElement("label");lab.textContent="Your fare (USD)";const fare=document.createElement("input");fare.type="number";fare.min="1";fare.step="0.01";fare.value="75.00";fare.className="fare";lab.append(fare);
   const row=document.createElement("div");row.className="row";const send=document.createElement("button");send.textContent="Send offer";send.className="offer";
-  const decline=document.createElement("button");decline.textContent="Decline";decline.className="secondary decline";decline.disabled=true;
-  decline.title="Declining isn't supported by the server yet";
-  const note=document.createElement("p");note.className="small muted";note.style.marginTop="6px";note.textContent="Declining isn't supported by the server yet; ignore the request and it expires at "+time(inv.expires_at)+".";
+  const decline=document.createElement("button");decline.textContent="Decline";decline.className="secondary decline";
+  const note=document.createElement("p");note.className="small muted";note.style.marginTop="6px";note.textContent="Drop-off: "+(inv.dropoff||"not recorded")+". Declining removes this request for you only; you can't offer on it afterwards.";
   row.append(send,decline);card.append(h,meta,lab,row,note);box.append(card);
+  decline.addEventListener("click",async()=>{if(busy)return;busy=true;try{await change("decline_invitation",{ride_id:inv.ride_id,version:inv.version});
+   card.remove();if(!box.querySelector(".invite")){const p=document.createElement("p");p.className="muted";p.style.marginTop="8px";p.textContent="No ride requests right now.";box.append(p);}
+   message("Request declined.");}catch(err){message(err.message,true);}finally{busy=false;}});
   send.addEventListener("click",async()=>{if(busy)return;busy=true;try{const cents=Math.round(Number(fare.value)*100);if(!Number.isInteger(cents)||cents<1)throw new Error("Enter a fare.");
    const o=await change("offer",{ride_id:inv.ride_id,version:inv.version,fare_cents:cents});remember(inv.ride_id,inv.pickup+" · "+time(inv.start));
    send.disabled=true;send.textContent="Offer sent · "+money(o.fare_cents);await openRide(inv.ride_id);message("Offer sent: "+money(o.fare_cents)+". Waiting for the passenger.");}
@@ -236,8 +252,14 @@ async function openRide(id){ride=null;$("ride").hidden=true;$("ride-fare").textC
  $("ride-fare").textContent=r.fare_cents==null?"—":money(r.fare_cents);
  $("ride-state").textContent=LABEL[r.status]||r.status;$("ride-state").dataset.status=r.status;$("ride-hint").textContent=HINT[r.status]||"";
  $("ride-pickup").textContent=r.pickup;$("ride-window").textContent=time(r.start)+"–"+time(r.end);$("ride-seats").textContent=r.seats;
- const s=r.status,[lat,lon]=AREAS[r.pickup]||[];
- show("nav",["RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(s)&&lat!==undefined);
+ const s=r.status,t=r.navigation_target,[lat,lon]=(t&&AREAS[t.catalog])||[];
+ $("ride-dropoff").textContent=r.dropoff||"Unavailable";
+ // The server decides the phase: pickup while heading there, drop-off during the trip, otherwise none.
+ show("nav",lat!==undefined);show("nav-label",lat!==undefined);
+ if(lat!==undefined)$("nav-label").textContent="Navigate to "+(t.kind==="DROPOFF"?"drop-off":"pickup")+": "+t.catalog+" (test-area centre, opens your maps app).";
+ show("fact-passenger",!!r.contact_alias);show("contact-note",!!r.contact_alias);$("ride-passenger").textContent=r.contact_alias||"";
+ const READY={COMING_OUT:"Coming out",AT_CAR:"At the car",UNKNOWN:"Not confirmed yet"};
+ show("fact-readiness",r.readiness!=null);$("ride-readiness").textContent=r.readiness==null?"":(READY[r.readiness]||r.readiness)+(r.readiness_updated_at?" · "+time(r.readiness_updated_at):"");
  if(lat!==undefined){$("nav-google").href="https://www.google.com/maps/dir/?api=1&destination="+lat+","+lon+"&travelmode=driving";$("nav-apple").href="https://maps.apple.com/?daddr="+lat+","+lon+"&dirflg=d";}
  show("act-assign",s==="RESERVED_TEST");show("act-arrive",s==="ASSIGNED_TEST");show("act-start",s==="ARRIVED_TEST");show("act-complete",s==="IN_PROGRESS_TEST");
  show("act-release",["RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(s));show("receipt",s==="COMPLETED_TEST");show("act-retry",false);
