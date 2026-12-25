@@ -131,3 +131,69 @@ Do not describe loaded-page gross captured test fares as net driver earnings,
 payout, or all-time totals. Vehicle status is read-only; the durable availability
 window is not a Redis online lease. Default console read callers retain their
 original shape and do not join payment tables.
+
+### Explicit passenger browser acceptance (development only)
+
+The existing combined-service HTTP test suite remains unchanged in discovery.
+Run the explicit real browser method with the existing isolated PostgreSQL
+and disposable Redis settings and Playwright/Chromium installed:
+
+```sh
+PYTHONPATH=tests RIDEGURU_REQUIRE_PG_TESTS=1 RIDEGURU_REQUIRE_REDIS_TESTS=1 \
+  python -m unittest -v test_pg_redis_preview_http.PassengerBrowserAcceptance.browser_passenger_recovery
+```
+
+Set RIDEGURU_TEST_CHROMIUM_BIN only when using a separately installed local
+Chromium executable; otherwise Playwright uses its own installed Chromium.
+The test uses two viewports (1280×900 and 390×844), a fresh synthetic schema
+for each, and independent passenger, driver and other-passenger browser
+contexts. It verifies the real UI request/discovery/offer/hold path,
+cross-account history and detail denial, logout/sign-in history recovery,
+cancellation, no Redis discovery after hold, durable canceled ride and
+reservation, simulated authorization and no capture. It blocks nonlocal
+browser requests and checks narrow-screen overflow and JS errors. No fake
+API response, live GPS, real payment, or production data.
+
+This is a protected workbench acceptance slice, not the separate Claude
+driver UI or full passenger app. Full completion/PIN/journal is already
+covered by actual HTTP tests; the full role-specific browser journey and
+mandatory real-service browser job remain coordinated with #215. Browser
+execution requires both real services and a browser; compile or discovery
+alone is not a pass. No CI workflow or deployment changes are made here.
+
+
+### Passenger workbench follow-up (#202)
+
+The protected passenger view loads the most recent server-owned rides at
+sign-in. A passenger can select a ride to resume it; refresh and new
+request/cancel actions update the recent-ride list. Guidance is derived from
+the current ride status and the exact server-returned offers; the selected
+offer displays its amount, currency and expiry, not a fabricated route
+quote. Reservation remains disabled until a current listed offer is chosen.
+Changing a ride ID or clearing the selected ride invalidates the old action
+context immediately; a failed lookup hides stale ride details, PIN and
+payment evidence instead of enabling old-ride actions. Payment results are
+not carried across a changed ride/version/status; a failed payment request
+is labeled unconfirmed and the existing same-command retry context is kept.
+The passenger browser acceptance method also exercises automatic history
+loading, selection/amount, invalid replacement ID, and canceled-payment
+display. No new server command, provider, database table, UI route or
+deployment change; drop-off, live maps, real payment and other unsupported
+parity functions remain outside this bounded workbench.
+
+
+### Passenger receipt
+
+Reading completion uses only the existing owner-scoped completion_status.
+The receipt verifies that the returned ride and version match the visible
+completed ride, the record is explicitly synthetic, and timestamp, fare and
+currency are valid. It shows the stored completion instant, agreed fare and
+actual test payment state. It distinguishes a recorded simulated capture
+from an unconfirmed capture; it does not invent a charge or tax invoice.
+A changed ride or sign-out clears all receipt details, including hidden
+text. Read errors clear the previous receipt and give an actionable
+unavailable state. The explicit passenger browser test now creates a
+second completed ride using existing canonical commands on real PG/Redis,
+reads its receipt after re-login, asserts balanced journal rows and checks
+that changing back to the canceled ride clears the receipt. It does not
+stub a response or write artificial rows into database tables.
