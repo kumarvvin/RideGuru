@@ -159,3 +159,20 @@ loading, selection/amount, invalid replacement ID, and canceled-payment
 display. No new server command, provider, database table, UI route or
 deployment change; drop-off, live maps, real payment and other unsupported
 parity functions remain outside this bounded workbench.
+
+
+### Passenger receipt
+
+Reading completion uses only the existing owner-scoped completion_status.
+The receipt verifies that the returned ride and version match the visible
+completed ride, the record is explicitly synthetic, and timestamp, fare and
+currency are valid. It shows the stored completion instant, agreed fare and
+actual test payment state. It distinguishes a recorded simulated capture
+from an unconfirmed capture; it does not invent a charge or tax invoice.
+A changed ride or sign-out clears all receipt details, including hidden
+text. Read errors clear the previous receipt and give an actionable
+unavailable state. The explicit passenger browser test now creates a
+second completed ride using existing canonical commands on real PG/Redis,
+reads its receipt after re-login, asserts balanced journal rows and checks
+that changing back to the canceled ride clears the receipt. It does not
+stub a response or write artificial rows into database tables.

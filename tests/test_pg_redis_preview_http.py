@@ -629,6 +629,53 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                                                  [("CANCELED",)])
                                 self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],0)
                                 self.assertEqual(c.execute("SELECT count(*) FROM test_payment_authorization").fetchone()[0],1)
+                            # Create a second, completed ride through real canonical
+                            # protected commands, not fake HTTP responses or direct SQL
+                            # writes. This fixture isolates the passenger receipt read.
+                            run = runtime.preview.execute
+                            passenger_token = run("login",{"username":"rider_one","password":passwords["rider_one"]})["token"]
+                            driver_token = run("login",{"username":"driver_one","password":passwords["driver_one"]})["token"]
+                            start = datetime.now(timezone.utc)+timedelta(seconds=8)
+                            completed = run("request",{"key":uid(),"start":start.isoformat(),
+                                "end":(start+timedelta(hours=1)).isoformat(),"seats":2},token=passenger_token)["ride_id"]
+                            ctx = {"ride_id":completed,"version":1}
+                            run("set_pickup",{**ctx,"pickup":"IAH","mode":"NEARBY"},token=passenger_token)
+                            lease = run("enable",{"consent_seconds":120,"online_seconds":60},token=driver_token)
+                            run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},token=driver_token)
+                            self.assertEqual(run("discover",{**ctx,"limit":1},token=passenger_token)["created"],1)
+                            offer = run("offer",{**ctx,"key":uid(),"fare_cents":8150},token=driver_token)
+                            held = run("reserve",{**ctx,"key":uid(),"offer_id":offer["offer_id"]},token=passenger_token)
+                            self.assertEqual(held["payment_status"],"AUTHORIZED_TEST")
+                            vehicle = run("driver_vehicles",{},token=driver_token)["vehicles"][0]["vehicle_id"]
+                            run("assign",{"ride_id":completed,"version":2,"key":uid(),"vehicle_id":vehicle},token=driver_token)
+                            run("arrive",{"ride_id":completed,"version":3,"key":uid()},token=driver_token)
+                            pin = run("issue_pickup_pin",{"ride_id":completed,"version":4,"key":uid()},token=passenger_token)["pin"]
+                            time.sleep(max(0,(start-datetime.now(timezone.utc)).total_seconds())+.08)
+                            run("start_ride",{"ride_id":completed,"version":4,"key":uid(),"pin":pin},token=driver_token)
+                            result = run("complete_ride",{"ride_id":completed,"version":5,"key":uid()},token=driver_token)
+                            self.assertEqual(result["payment_status"],"CAPTURED_TEST")
+
+                            # Re-login and read the stored, scoped completion from
+                            # the real browser. A different ride clears the receipt.
+                            rider.reload()
+                            login(rider,"rider_one","passenger")
+                            expect(rider.locator("#history-state")).to_contain_text("2 recent rides loaded")
+                            rider.locator("#rides").select_option(completed)
+                            expect(rider.locator("#ride-status")).to_have_text("COMPLETED_TEST")
+                            rider.locator("#receipt").click()
+                            expect(rider.locator("#receipt-panel")).to_be_visible()
+                            expect(rider.locator("#receipt-amount")).to_have_text("$81.50 USD")
+                            expect(rider.locator("#receipt-payment")).to_have_text("CAPTURED_TEST")
+                            expect(rider.locator("#receipt-note")).to_contain_text("Simulated payment recorded")
+                            self.assertTrue(rider.locator("#receipt-completed").text_content())
+                            with runtime.preview._db.transaction() as c:
+                                self.assertEqual(c.execute("SELECT side,cents FROM capture_journal_entry ORDER BY side").fetchall(),
+                                                 [("CREDIT",8150),("DEBIT",8150)])
+                            rider.locator("#rides").select_option(ride)
+                            expect(rider.locator("#ride-status")).to_have_text("CANCELED")
+                            expect(rider.locator("#receipt-panel")).to_be_hidden()
+                            self.assertEqual(rider.locator("#receipt-amount").text_content(),"")
+
                             # No overflow or JS errors at either viewport.
                             for page in (rider,driver,other):
                                 self.assertTrue(page.evaluate(
