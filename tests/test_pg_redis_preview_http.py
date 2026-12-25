@@ -538,6 +538,7 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                                 page.locator("#login button").click()
                                 expect(page.locator("#identity")).to_have_text(name+" · "+role)
                                 expect(page.locator("#session")).to_be_visible()
+                                expect(page.locator("#session")).to_have_attribute("aria-busy","false")
                                 self.assertEqual(page.locator("#password").input_value(),"")
                                 self.assertTrue(page.evaluate(
                                     "localStorage.length === 0 && sessionStorage.length === 0"))
@@ -554,6 +555,7 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                             rider.locator("#request").click()
                             expect(rider.locator("#message")).to_contain_text("Request created")
                             expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                            expect(rider.locator("#history-state")).to_contain_text("1 recent ride loaded")
                             ride = rider.locator("#ride-id").input_value()
                             self.assertTrue(ride)
 
@@ -574,11 +576,21 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                             rider.locator("#refresh").click()
                             expect(rider.locator("#message")).to_have_text("Ride refreshed.")
                             expect(rider.locator("#offers option")).to_have_count(2)
+                            expect(rider.locator("#reserve")).to_be_disabled()
                             rider.locator("#offers").select_option(index=1)
+                            expect(rider.locator("#offer-summary")).to_contain_text("Selected fare: $76.00 USD")
                             rider.locator("#reserve").click()
                             expect(rider.locator("#message")).to_have_text("RESERVED_TEST · AUTHORIZED_TEST")
                             expect(rider.locator("#payment-status")).to_have_text("AUTHORIZED_TEST")
                             expect(rider.locator("#discover")).to_be_disabled()
+                            # Replacing a populated ride ID clears the previous
+                            # actions, PIN and fare before any new lookup succeeds.
+                            rider.locator("#ride-id").fill(uid())
+                            expect(rider.locator("#detail")).to_be_hidden()
+                            rider.locator("#refresh").click()
+                            expect(rider.locator("#message")).to_have_text("NOT_FOUND")
+                            expect(rider.locator("#detail")).to_be_hidden()
+                            self.assertEqual(rider.locator("#payment-status").text_content(),"—")
 
                             # Other authenticated rider cannot access or list
                             # the ride. Check the actual server denial and UI.
@@ -598,6 +610,7 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                                 expect(rider.locator("#message")).to_have_text("Signed out.")
                                 expect(rider.locator("#detail")).to_be_hidden()
                                 login(rider,"rider_one","passenger")
+                                expect(rider.locator("#history-state")).to_contain_text("1 recent ride loaded")
                                 rider.locator("#history").click()
                                 expect(rider.locator("#message")).to_have_text("1 rides loaded.")
                                 rider.locator("#rides").select_option(ride)
@@ -607,6 +620,7 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                                 rider.locator("#passenger-cancel").click()
                                 expect(rider.locator("#message")).to_have_text("CANCELED")
                                 expect(rider.locator("#ride-status")).to_have_text("CANCELED")
+                                expect(rider.locator("#payment-status")).to_have_text("—")
                                 cache.assert_not_called()
                             with runtime.preview._db.transaction() as c:
                                 self.assertEqual(c.execute("SELECT status,version FROM ride WHERE id=%s",(ride,)).fetchone(),

@@ -139,3 +139,23 @@ covered by actual HTTP tests; the full role-specific browser journey and
 mandatory real-service browser job remain coordinated with #215. Browser
 execution requires both real services and a browser; compile or discovery
 alone is not a pass. No CI workflow or deployment changes are made here.
+
+
+### Passenger workbench follow-up (#202)
+
+The protected passenger view loads the most recent server-owned rides at
+sign-in. A passenger can select a ride to resume it; refresh and new
+request/cancel actions update the recent-ride list. Guidance is derived from
+the current ride status and the exact server-returned offers; the selected
+offer displays its amount, currency and expiry, not a fabricated route
+quote. Reservation remains disabled until a current listed offer is chosen.
+Changing a ride ID or clearing the selected ride invalidates the old action
+context immediately; a failed lookup hides stale ride details, PIN and
+payment evidence instead of enabling old-ride actions. Payment results are
+not carried across a changed ride/version/status; a failed payment request
+is labeled unconfirmed and the existing same-command retry context is kept.
+The passenger browser acceptance method also exercises automatic history
+loading, selection/amount, invalid replacement ID, and canceled-payment
+display. No new server command, provider, database table, UI route or
+deployment change; drop-off, live maps, real payment and other unsupported
+parity functions remain outside this bounded workbench.
