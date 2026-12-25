@@ -88,6 +88,7 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertTrue(used, "no actions found")
         self.assertLessEqual(used, set(_FIELDS), used - set(_FIELDS))
         # No invented operations, no SQLite routes, no browser storage of sessions.
+        self.assertIn("decline_invitation", used)            # #229: the real command, never a local hide
         self.assertNotIn("decline", used)
         for banned in ("localStorage", "sessionStorage", "/requests/", "/api/", "document.cookie",
                        "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):  # #223: text-only output
@@ -117,17 +118,37 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertEqual(len(vehicles), 1)
         vehicle = vehicles[0]["vehicle_id"]
         lease = run("enable", {"consent_seconds": 120, "online_seconds": 60}, driver)
+        self.assertEqual(run("driver_online_status", {}, driver)["publication"] in ("UNKNOWN", "NOT_PUBLISHED", "MISSING"), True)
         self.assertEqual(run("publish_catalog", {"location": "IAH", "epoch": lease["epoch"]}, driver)["cache_status"],
                          "UPDATED")
         # Passenger requests a ride (separate session).
         start = datetime.now(timezone.utc) + timedelta(seconds=6)
         ride = run("request", {"key": uid(), "start": start.isoformat(),
                                "end": (start + timedelta(hours=1)).isoformat(), "seats": 2}, rider)["ride_id"]
+        online = run("driver_online_status", {}, driver)
+        self.assertEqual((online["state"], online["publication"]), ("ACTIVE_LEASE", "CONFIRMED"))
         run("set_pickup", {"ride_id": ride, "version": 1, "pickup": "IAH", "mode": "NEARBY"}, rider)
+        self.assertEqual(run("set_dropoff", {"ride_id": ride, "version": 1, "key": uid(), "dropoff": "Katy"}, rider)
+                         ["version"], 1)
+        # #229 A: a declined request disappears for this driver only; it can't be offered on afterwards.
+        other_ride = run("request", {"key": uid(), "start": start.isoformat(),
+                                     "end": (start + timedelta(hours=1)).isoformat(), "seats": 1}, rider)["ride_id"]
+        run("set_pickup", {"ride_id": other_ride, "version": 1, "pickup": "IAH", "mode": "NEARBY"}, rider)
+        self.assertEqual(run("discover", {"ride_id": other_ride, "version": 1, "limit": 2}, rider)["created"], 1)
+        decline = {"ride_id": other_ride, "version": 1, "key": uid()}
+        first = run("decline_invitation", decline, driver)
+        self.assertEqual(run("decline_invitation", decline, driver)["declined_at"], first["declined_at"])
+        run("decline_invitation", {"ride_id": other_ride, "version": 1, "key": uid()},
+            client.login("rider_two", pw["rider_two"]), expect=403)
+        self.assertNotIn(other_ride, [i["ride_id"] for i in run("driver_invitations", {}, driver)["invitations"]])
+        self.assertGreaterEqual(client.http("/pg-preview/offer", {"ride_id": other_ride, "version": 1, "key": uid(),
+                                                                  "fare_cents": 5000}, driver)[0], 400)
         self.assertEqual(run("discover", {"ride_id": ride, "version": 1, "limit": 2}, rider)["created"], 1)
         # 2. Invitation, then an offer (retried with the same key: one offer row).
         invites = run("driver_invitations", {}, driver)["invitations"]
-        self.assertEqual([(i["ride_id"], i["pickup"], i["version"]) for i in invites], [(ride, "IAH", 1)])
+        self.assertEqual([(i["ride_id"], i["pickup"], i["version"], i["dropoff"]) for i in invites],
+                         [(ride, "IAH", 1, "Katy")])
+        self.assertNotIn("contact_alias", invites[0])                # no passenger context before assignment
         offer_key = uid()
         offer = run("offer", {"ride_id": ride, "version": 1, "key": offer_key, "fare_cents": 7600}, driver)
         self.assertEqual(run("offer", {"ride_id": ride, "version": 1, "key": offer_key, "fare_cents": 7600}, driver)
@@ -138,6 +159,13 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["status"], "RESERVED_TEST")
         run("assign", {"ride_id": ride, "version": 2, "key": uid(), "vehicle_id": vehicle}, driver)
         self.assertEqual(run("assignment", {"ride_id": ride}, driver)["fare_cents"], 7600)
+        # #229 B: while heading to pickup the server gives the pickup target, the contact alias and readiness.
+        view = run("driver_ride", {"ride_id": ride}, driver)
+        self.assertEqual((view["navigation_target"], view["contact_alias"], view["readiness"], view["dropoff"]),
+                         ({"kind": "PICKUP", "catalog": "IAH"}, "Test passenger (no contact relay)", "UNKNOWN", "Katy"))
+        run("set_readiness", {"ride_id": ride, "version": 3, "key": uid(), "state": "COMING_OUT"}, rider)
+        self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["readiness"], "COMING_OUT")
+        run("set_readiness", {"ride_id": ride, "version": 3, "key": uid(), "state": "AT_CAR"}, driver, expect=403)
         # Re-login (the page keeps nothing): the recovery read returns the held ride with this
         # driver's own fare, the ride read carries the same fare, and the other driver sees none.
         driver = client.login("driver_one", pw["driver_one"])
@@ -150,6 +178,8 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertEqual(run("driver_current_rides", {"limit": 32}, other)["rides"], [])
         # 4. Arrive, a wrong PIN (counted, not started), the right PIN, then complete.
         run("arrive", {"ride_id": ride, "version": 3, "key": uid()}, driver)
+        view = run("driver_ride", {"ride_id": ride}, driver)         # arrival is a new version: readiness resets
+        self.assertEqual((view["navigation_target"], view["readiness"]), (None, "UNKNOWN"))
         pin = run("issue_pickup_pin", {"ride_id": ride, "version": 4, "key": uid()}, rider)["pin"]
         time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + .1)
         wrong = "000000" if pin != "000000" else "111111"
@@ -157,6 +187,9 @@ class DriverAppTests(preview.PreviewCompositionTests):
                          ["status"], "PIN_DENIED")
         self.assertEqual(run("driver_ride", {"ride_id": ride}, driver)["status"], "ARRIVED_TEST")
         run("start_ride", {"ride_id": ride, "version": 4, "key": uid(), "pin": pin}, driver)
+        view = run("driver_ride", {"ride_id": ride}, driver)         # in the trip: drop-off target, no contact
+        self.assertEqual((view["navigation_target"], view["contact_alias"], view["readiness"]),
+                         ({"kind": "DROPOFF", "catalog": "Katy"}, None, None))
         done = run("complete_ride", {"ride_id": ride, "version": 5, "key": uid()}, driver)
         self.assertEqual(done["payment_status"], "CAPTURED_TEST")
         # 5. Earnings read back from the completion record.
@@ -168,8 +201,8 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertEqual(self.rows("SELECT status, version FROM ride WHERE id=%s", (ride,)), [("COMPLETED_TEST", 6)])
         self.assertEqual([k for (k,) in self.rows("SELECT kind FROM audit_event WHERE ride_id=%s ORDER BY occurred_at, id",
                                                   (ride,))],
-                         ["REQUESTED", "OFFERED", "RESERVED_TEST", "PAYMENT_AUTHORIZED_TEST", "ASSIGNED_TEST",
-                          "ARRIVED_TEST", "PICKUP_PIN_ISSUED", "IN_PROGRESS_TEST", "COMPLETED_TEST",
+                         ["REQUESTED", "DROPOFF_SET", "OFFERED", "RESERVED_TEST", "PAYMENT_AUTHORIZED_TEST", "ASSIGNED_TEST",
+                          "READINESS_SET", "ARRIVED_TEST", "PICKUP_PIN_ISSUED", "IN_PROGRESS_TEST", "COMPLETED_TEST",
                           "CAPTURE_RECORDED_TEST"])   # one OFFERED despite the same-key retry; PIN_DENIED adds none
         self.assertEqual(self.rows("SELECT count(*) FROM offer WHERE ride_id=%s", (ride,)), [(1,)])
         self.assertEqual(self.rows("SELECT status, fare_cents FROM reservation WHERE ride_id=%s", (ride,)),
@@ -194,6 +227,7 @@ class DriverAppTests(preview.PreviewCompositionTests):
                          [("CREDIT", 7600), ("DEBIT", 7600)])
         # Going offline after the trip revokes discovery: a new epoch, no lease.
         run("revoke", {}, driver)
+        self.assertEqual(run("driver_online_status", {}, driver)["state"], "OFFLINE")
         self.assertEqual(self.rows("""SELECT online_until IS NULL, epoch > %s FROM driver_discovery
                                       WHERE driver_id=(SELECT driver_id FROM pilot_principal WHERE username='driver_one')""",
                                    (lease["epoch"],)), [(True, True)])

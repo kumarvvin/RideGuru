@@ -88,6 +88,9 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(viewport=LAYOUTS[layout], device_scale_factor=1)
+            outside = []   # every request must stay on the runtime's own origin: no map provider, CDN or telemetry
+            page.on("request", lambda r: r.url.startswith("http") and not r.url.startswith("http://" + client.host + "/")
+                    and outside.append(r.url))
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.clock.install()   # real time flows; fast_forward only for the lease-expiry check at the end
@@ -157,6 +160,15 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             page.select_option("#location", "IAH")
             page.click("#go-online")
             expect(page.locator("#online-pill")).to_have_text("Online")
+            # The status never names an area: the server doesn't return the published one, so changing the
+            # selector must not change what the driver is told.
+            page.select_option("#location", "Katy")
+            page.click("#check-online")
+            expect(page.locator("#message")).to_have_text("Status: Online.")
+            expect(page.locator("#lease")).to_contain_text("confirmed by the server")
+            expect(page.locator("#lease")).not_to_contain_text("Katy")
+            expect(page.locator("#lease")).not_to_contain_text("IAH")
+            page.select_option("#location", "IAH")
             check("02-online")
             # Passenger (HTTP) requests a ride at IAH and runs discovery.
             start = datetime.now(timezone.utc) + timedelta(seconds=40)
@@ -164,49 +176,84 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                                           "end": (start + timedelta(hours=1)).isoformat(), "seats": 2},
                               rider)["ride_id"]
             client.run("set_pickup", {"ride_id": ride, "version": 1, "pickup": "IAH", "mode": "NEARBY"}, rider)
-            self.assertGreaterEqual(client.run("discover", {"ride_id": ride, "version": 1, "limit": 2},
-                                               rider)["created"], 1)
-            # 2. Invitation: decline is shown as unsupported; send an offer.
+            client.run("set_dropoff", {"ride_id": ride, "version": 1, "key": uid(), "dropoff": "Katy"}, rider)
+            # A second request the driver declines (#229 A).
+            unwanted = client.run("request", {"key": uid(), "start": start.isoformat(),
+                                              "end": (start + timedelta(hours=1)).isoformat(), "seats": 1},
+                                  rider)["ride_id"]
+            client.run("set_pickup", {"ride_id": unwanted, "version": 1, "pickup": "IAH", "mode": "NEARBY"}, rider)
+            for r in (ride, unwanted):
+                self.assertGreaterEqual(client.run("discover", {"ride_id": r, "version": 1, "limit": 2},
+                                                   rider)["created"], 1)
+            # 2. Invitations: decline one for real; offer on the other.
             page.click("#refresh-invites")
             card = page.locator(f".invite[data-ride='{ride}']")
             expect(card).to_be_visible()
-            expect(card.locator(".decline")).to_be_disabled()
-            expect(card).to_contain_text("Declining isn't supported by the server yet")
+            expect(card).to_contain_text("Drop-off: Katy")
+            no = page.locator(f".invite[data-ride='{unwanted}']")
+            expect(no).to_contain_text("Drop-off: not recorded")
             check("03-request")
+            no.locator(".decline").click()
+            expect(page.locator("#message")).to_have_text("Request declined.")
+            expect(no).to_have_count(0)
+            page.click("#refresh-invites")                      # the server no longer lists it
+            expect(page.locator("#message")).to_have_text("1 ride request.")   # the refresh has finished
+            expect(page.locator(".invite")).to_have_count(1)
+            expect(card).to_be_visible()
             card.locator(".fare").fill("76.00")
             card.locator(".offer").click()
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(card.locator(".decline")).to_have_count(0)          # no Decline once an offer is sent
+            page.click("#refresh-invites")                             # and the request is no longer actionable
+            expect(page.locator("#message")).to_have_text("0 ride requests.")
+            expect(page.locator(".invite")).to_have_count(0)
             # Re-login recovers the pending offer and own fare from PostgreSQL, not page memory.
             # Slow network (Codex's 450 ms reproduction): the visible controls must already be usable.
             cdp = self.relogin(page, driver_name, pw[driver_name], latency_ms=450)
             expect(page.locator("#ride-state")).to_have_text("Offer sent")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
             expect(page.locator("#app")).to_have_attribute("data-ready", "true")   # shown only once ready
-            expect(page.locator("#online-pill")).to_have_text("Unknown")   # never assumed after sign-in
+            page.click("#refresh-invites")                             # after re-login: still not actionable
+            expect(page.locator("#message")).to_have_text("0 ride requests.")
+            expect(page.locator(".invite .decline")).to_have_count(0)
+            expect(page.locator("#online-pill")).to_have_text("Online")   # read from the server after sign-in
             offer = client.run("passenger_ride", {"ride_id": ride}, rider)["offers"][0]
             self.assertEqual(offer["fare_cents"], 7600)
             client.run("reserve", {"ride_id": ride, "version": 1, "key": uid(), "offer_id": offer["offer_id"]}, rider)
-            # 3. Assigned ride, with navigation to the pickup area. One real Refresh click, still at 450 ms.
-            page.click("#refresh-ride")
+            # 3. Booked: no navigation or passenger context until the driver confirms the vehicle.
+            page.click("#refresh-ride")                         # one real Refresh click, still at 450 ms
             expect(page.locator("#ride-state")).to_have_text("Booked by passenger")
             cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0,
                                                           "downloadThroughput": -1, "uploadThroughput": -1})
             cdp.detach()
+            expect(page.locator("#ride-dropoff")).to_have_text("Katy")
+            expect(page.locator("#nav-label")).to_be_hidden()          # no server target while only booked
+            expect(page.locator("#fact-passenger")).to_be_hidden()
+            # #219 optional pickup handoff is unchanged: tap-only, public centre of the pickup test area.
             google = page.locator("#nav-google")
             expect(google).to_be_visible()
             self.assertIn("destination=29.9902,-95.3368", google.get_attribute("href"))
             self.assertEqual((google.get_attribute("target"), google.get_attribute("rel")),
                              ("_blank", "noopener noreferrer"))
-            expect(page.locator("[data-screen=ride] .unsupported")).to_contain_text("passenger readiness")
             check("04-booked")
             page.click("#assign")
             expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            # Heading to pickup: server pickup target, permitted contact alias, readiness from the passenger.
+            expect(page.locator("#nav-label")).to_have_text("Next stop: pickup · IAH (test area).")
+            expect(page.locator("#ride-passenger")).to_have_text("Test passenger (no contact relay)")
+            expect(page.locator("#contact-note")).to_be_visible()
+            expect(page.locator("#ride-readiness")).to_have_text("Not confirmed yet")
+            client.run("set_readiness", {"ride_id": ride, "version": 3, "key": uid(), "state": "COMING_OUT"}, rider)
+            page.click("#refresh-ride")
+            expect(page.locator("#ride-readiness")).to_contain_text("Coming out")
             # Re-login while holding the ride: it comes back first, with its state and fare.
             self.relogin(page, driver_name, pw[driver_name])
             expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#ride-readiness")).to_contain_text("Coming out")
+            expect(page.locator("#online-pill")).to_have_text("On a trip")      # BUSY while holding a ride
             expect(page.locator("#act-arrive")).to_be_visible()
             expect(page.locator("#schedule li")).to_have_count(1)
             expect(page.locator("#schedule")).to_contain_text("Heading to pickup")
@@ -215,6 +262,8 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             # 4. Arrive, wrong PIN, right PIN, start and complete.
             page.click("#arrive")
             expect(page.locator("#ride-state")).to_have_text("At pickup")
+            expect(page.locator("#nav-label")).to_be_hidden()          # the server gives no target at pickup
+            expect(page.locator("#ride-readiness")).to_have_text("Not confirmed yet")   # new version: reset
             time.sleep(max(0, (start - timedelta(seconds=100) - datetime.now(timezone.utc)).total_seconds()))
             pin = client.run("issue_pickup_pin", {"ride_id": ride, "version": 4, "key": uid()}, rider)["pin"]
             time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + .2)
@@ -227,6 +276,13 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             page.fill("#pin", pin)
             page.click("#start")
             expect(page.locator("#ride-state")).to_have_text("Trip in progress")
+            # In the trip: drop-off target only, no passenger contact or readiness.
+            expect(page.locator("#nav-label")).to_have_text("Next stop: drop-off · Katy (test area).")
+            expect(page.locator("#nav")).to_be_hidden()                # a local handoff: no map link for it
+            self.assertIsNone(page.locator("#nav-google").get_attribute("href"))
+            self.assertIsNone(page.locator("#nav-apple").get_attribute("href"))
+            expect(page.locator("#fact-passenger")).to_be_hidden()
+            expect(page.locator("#fact-readiness")).to_be_hidden()
             page.click("#complete")
             expect(page.locator("#ride-state")).to_have_text("Trip completed")
             if unconfirmed_capture:
@@ -268,6 +324,12 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                              ("COMPLETED_TEST",))
             self.assertEqual(c.execute(f'''SELECT p.attempts FROM "{schema}".pickup_pin p
                 JOIN "{schema}".reservation r ON r.id=p.reservation_id WHERE r.ride_id=%s''', (ride,)).fetchone(), (1,))
+            # The decline is persisted for this driver and ride version; the trip kept its catalog drop-off.
+            self.assertEqual(c.execute(f'SELECT count(*) FROM "{schema}".invitation_decline WHERE ride_id=%s',
+                                       (unwanted,)).fetchone(), (1,))
+            self.assertEqual(c.execute(f'SELECT dropoff_catalog FROM "{schema}".fixture_ride_itinerary WHERE ride_id=%s',
+                                       (ride,)).fetchone(), ("Katy",))
+            self.assertEqual(outside, [])
             # One offer, one completion and one capture, despite re-logins and any retry.
             for table, alias in (("offer", "o"), ("trip_completion", "t"), ("capture_journal", "t")):
                 where = ("o.ride_id=%s" if alias == "o" else
