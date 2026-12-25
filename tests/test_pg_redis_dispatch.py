@@ -334,6 +334,148 @@ class CombinedDispatchTests(unittest.TestCase):
             self.assertEqual(c.execute(
                 "SELECT count(*) FROM dispatch_invitation_provenance WHERE ride_id=%s",(other,)).fetchone()[0],0)
 
+    def _install_test_business_contract(self):
+        # This is a real PostgreSQL contract fixture, not #189's actual
+        # customer/settings migration. Still run full #189/#191 integration.
+        with self.db.transaction() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS driver_business(driver_id uuid)")
+            c.execute("CREATE TABLE IF NOT EXISTS ride_driver_preference(ride_id uuid)")
+            c.execute("CREATE TABLE test_business_block(ride_id uuid, driver_id uuid)")
+            c.execute("""CREATE OR REPLACE FUNCTION ride_driver_dispatch_blocked(rid uuid,did uuid)
+                RETURNS boolean LANGUAGE sql VOLATILE AS $$
+                    SELECT EXISTS (SELECT 1 FROM test_business_block b WHERE b.ride_id=rid AND b.driver_id=did)
+                $$""")
+            # Fixture for the locked contract only: real 011 lock semantics
+            # are tested separately by test_pg_redis_business_locks.
+            c.execute("""CREATE OR REPLACE FUNCTION ride_driver_dispatch_reason_locked(rid uuid,did uuid)
+                RETURNS text LANGUAGE sql VOLATILE AS $$
+                    SELECT CASE WHEN ride_driver_dispatch_blocked(rid,did) IS FALSE
+                                THEN NULL::text ELSE 'PREFERRED_DRIVER' END
+                $$""")
+
+    def _business_block(self, ride, driver):
+        with self.db.transaction() as c:
+            c.execute("SELECT id FROM ride WHERE id=%s FOR UPDATE",(ride,))
+            c.execute("SELECT id FROM driver WHERE id=%s FOR UPDATE",(driver,))
+            c.execute("INSERT INTO test_business_block VALUES (%s,%s)",(ride,driver))
+
+    def test_business_selection_before_output_limit_and_after_cache_lookup(self):
+        self._install_test_business_contract()
+        self.publish(self.driver)
+        self.publish(self.driver2,"Downtown")
+        # Four closer observations hide the further eligible driver from a
+        # naive limit=1 (4-row raw GEO fetch). No client-supplied identity.
+        extras=[]
+        for index in range(3):
+            driver,vehicle=uid(),uid()
+            extras.append(driver)
+            now=datetime.now(timezone.utc)
+            with self.db.transaction() as c:
+                c.execute("""INSERT INTO driver(id,eligible,verified_until,available_from,available_until,seat_capacity)
+                    VALUES (%s,true,%s,%s,%s,4)""",(driver,self.end+timedelta(days=1),now-timedelta(hours=1),self.end+timedelta(days=1)))
+                c.execute("INSERT INTO synthetic_vehicle VALUES (%s,%s,4,true,%s)",
+                          (vehicle,driver,self.end+timedelta(days=1)))
+            name=f"extra_driver_{index}"
+            self.api.provision_test_account(name,"synthetic-testing-passphrase","driver",driver)
+            self.tokens[driver]=self.api.login(name,"synthetic-testing-passphrase")["token"]
+            self.publish(driver)
+        ride=self.request()
+        for driver in [self.driver,*extras]:
+            self._business_block(ride,driver)
+        self.assertEqual(self.discover(ride,limit=1)["created"],1)
+        self.assertEqual(self._invited_drivers(ride),{self.driver2})
+        # A ride-scoped rule must not globally clear any driver's consent.
+        next_ride=self.request()
+        self.cache.hook=lambda:self._business_block(next_ride,self.driver2)
+        self.assertEqual(self.discover(next_ride)["created"],4)
+        self.assertEqual(self._invited_drivers(next_ride),{self.driver,*extras})
+        # Scheduled fallback must filter before the SQL LIMIT.
+        self.cache.fail=True
+        scheduled=self.request("SCHEDULED")
+        for driver in [self.driver,*extras]:
+            self._business_block(scheduled,driver)
+        self.assertEqual(self.discover(scheduled,limit=1)["created"],1)
+        self.assertEqual(self._invited_drivers(scheduled),{self.driver2})
+
+    def test_missing_or_null_business_authority_fails_closed(self):
+        self._install_test_business_contract()
+        self.publish()
+        ride=self.request()
+        with self.db.transaction() as c:
+            c.execute("""ALTER FUNCTION ride_driver_dispatch_blocked(uuid,uuid)
+                          RENAME TO test_hidden_business_predicate""")
+        calls=self.cache.calls
+        self.err("DISPATCH_UNAVAILABLE",lambda:self.discover(ride))
+        self.assertEqual(self.cache.calls,calls)
+        self.assertEqual(self.invite_count(ride),0)
+        with self.db.transaction() as c:
+            c.execute("""ALTER FUNCTION test_hidden_business_predicate(uuid,uuid)
+                          RENAME TO ride_driver_dispatch_blocked""")
+            c.execute("""ALTER FUNCTION ride_driver_dispatch_reason_locked(uuid,uuid)
+                          RENAME TO test_hidden_locked_predicate""")
+        self.err("DISPATCH_UNAVAILABLE",lambda:self.discover(ride))
+        self.assertEqual(self.cache.calls,calls)
+        self.assertEqual(self.invite_count(ride),0)
+        with self.db.transaction() as c:
+            c.execute("""ALTER FUNCTION test_hidden_locked_predicate(uuid,uuid)
+                          RENAME TO ride_driver_dispatch_reason_locked""")
+            c.execute("""CREATE OR REPLACE FUNCTION ride_driver_dispatch_blocked(rid uuid,did uuid)
+                RETURNS boolean LANGUAGE sql VOLATILE AS $$ SELECT NULL::boolean $$""")
+        self.assertEqual(self.discover(ride)["created"],0)
+        self.assertEqual(self.invite_count(ride),0)
+
+    def test_business_rejection_savepoint_and_receipt_errors(self):
+        import psycopg
+        self.publish()
+        self.publish(self.driver2)
+        first,last=sorted((self.driver,self.driver2))
+        with self.db.transaction() as c:
+            c.execute("CREATE TABLE test_business_rejection(driver_id uuid, reason text)")
+            c.execute("INSERT INTO test_business_rejection VALUES (%s,'PREFERRED_DRIVER')",(first,))
+            c.execute("""CREATE FUNCTION test_ride_business_rejection() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                DECLARE rejection text;
+                BEGIN
+                    SELECT reason INTO rejection FROM test_business_rejection WHERE driver_id=NEW.driver_id;
+                    IF FOUND THEN
+                        RAISE EXCEPTION '%' , rejection USING ERRCODE='RGB01';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$""")
+            for table in ("invitation","offer","reservation"):
+                c.execute(f"""CREATE TRIGGER test_ride_business_rejection BEFORE INSERT ON {table}
+                    FOR EACH ROW EXECUTE FUNCTION test_ride_business_rejection()""")
+        ride=self.request()
+        self.assertEqual(self.discover(ride)["created"],1)
+        self.assertEqual(self._invited_drivers(ride),{last})
+        with self.db.transaction() as c:
+            self.assertEqual([str(x[0]) for x in c.execute(
+                "SELECT driver_id FROM dispatch_invitation_provenance WHERE ride_id=%s",(ride,)).fetchall()],[last])
+            c.execute("UPDATE test_business_rejection SET driver_id=%s,reason='unrecognized'",(last,))
+        other=self.request()
+        with self.assertRaises(psycopg.Error) as exc:
+            self.discover(other)
+        self.assertEqual(exc.exception.sqlstate,"RGB01")
+        self.assertEqual(self.invite_count(other),0)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM dispatch_invitation_provenance WHERE ride_id=%s",
+                                       (other,)).fetchone()[0],0)
+            c.execute("UPDATE test_business_rejection SET reason='OWN_CUSTOMERS_ONLY'")
+        key=uid()
+        self.err("OWN_CUSTOMERS_ONLY",lambda:self.api.offer(self.tokens[last],key,ride,1,7500))
+        with self.db.transaction() as c:
+            c.execute("DELETE FROM test_business_rejection")
+        offer=self.api.offer(self.tokens[last],key,ride,1,7500)["offer_id"]
+        with self.db.transaction() as c:
+            c.execute("INSERT INTO test_business_rejection VALUES (%s,'BUFFER')",(last,))
+        hold_key=uid()
+        self.err("BUFFER",lambda:self.api.reserve(self.tokens[self.rider],hold_key,ride,1,offer))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM reservation").fetchone()[0],0)
+            c.execute("DELETE FROM test_business_rejection")
+        self.assertEqual(self.api.reserve(self.tokens[self.rider],hold_key,ride,1,offer)["status"],"RESERVED_TEST")
+
     def test_concurrent_discover_and_hold_authority(self):
         a,b=self.request(),self.request(actor=self.other)
         self.publish()

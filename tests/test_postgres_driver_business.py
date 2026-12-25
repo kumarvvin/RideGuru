@@ -161,6 +161,99 @@ class DriverBusinessTests(base.PostgresReservationTests):
         self.guarded("OWN_CUSTOMERS_ONLY", lambda: self.invite(market, self.driver))
         self.invite(market, self.driver2)
 
+    def test_dispatch_predicate_reasons_and_stale_offer_at_hold(self):
+        """#207 migration 011: one ride-scoped rule for discovery and for the durable guards."""
+        def reason(ride, driver):
+            with self.db.transaction() as c:
+                return c.execute("SELECT ride_driver_dispatch_reason(%s,%s), ride_driver_dispatch_blocked(%s,%s)",
+                                 (ride, driver, ride, driver)).fetchone()
+        market = self.db.request(self.other, uid(), self.start, self.end, 2)["ride_id"]
+        self.assertEqual(reason(market, self.driver), (None, False))       # no business: marketplace as before
+        # An offer made while the owner still filled gaps...
+        self.open_business()
+        self.invite(market, self.driver)
+        offer = self.db.offer(self.driver, uid(), market, 1, 5000)["offer_id"]
+        # ...can't be held once they take only their own customers.
+        self.biz.configure(self.t_driver, uid(), 1, {**OPEN_ALL_DAY, "marketplace": "OWN_ONLY"})
+        self.assertEqual(reason(market, self.driver), ("OWN_CUSTOMERS_ONLY", True))
+        self.code("DISPATCH_STALE", lambda: self.db.reserve(self.other, uid(), market, 1, offer))
+        self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
+        # Their own customer's ONLY ride is theirs alone; another driver is refused.
+        self.customer()
+        ride = self.db.request(self.rider, uid(), self.start + timedelta(hours=1), self.end + timedelta(hours=1),
+                               2)["ride_id"]
+        self.biz.prefer(self.t_rider, uid(), ride, 1, self.driver, "ONLY")
+        self.assertEqual(reason(ride, self.driver), (None, False))
+        self.assertEqual(reason(ride, self.driver2), ("PREFERRED_DRIVER", True))
+        # Outside working hours the owner isn't offered the ride at all.
+        with self.db.transaction() as c:
+            weekday = c.execute("SELECT extract(isodow FROM %s::timestamptz AT TIME ZONE 'America/Chicago')::int - 1",
+                                (self.start + timedelta(hours=1),)).fetchone()[0]
+        self.biz.configure(self.t_driver, uid(), 2, {**OPEN_ALL_DAY, "marketplace": "OWN_ONLY",
+                                                      "workdays": [d for d in range(7) if d != weekday]})
+        self.assertEqual(reason(ride, self.driver), ("OUTSIDE_WORKING_HOURS", True))
+
+    def test_confirmed_proposal_books_through_canonical_ride_creation(self):
+        """#207: confirmation uses Codex's _create_ride; one ride, one audit event, one outbox row."""
+        from backend.postgres_staff_access import PostgresStaffAccess
+        from backend.postgres_support_compliance import PostgresSupportCompliance
+        self.open_business()
+        self.customer()
+        p = self.propose()
+        before = [self.count(f"SELECT count(*) FROM {t}") for t in ("ride", "audit_event", "outbox")]
+        key = uid()
+        confirmed = self.biz.answer(self.t_rider, key, p["proposal_id"], 1, True)
+        self.assertEqual(confirmed["status"], "CONFIRMED")
+        ride = confirmed["ride_id"]
+        # A duplicate confirmation (same key) returns the same answer and books nothing more.
+        self.assertEqual(self.biz.answer(self.t_rider, key, p["proposal_id"], 1, True), {**confirmed, "replayed": True})
+        self.code("STALE_VERSION", lambda: self.biz.answer(self.t_rider, uid(), p["proposal_id"], 1, True))
+        self.code("NOT_OPEN", lambda: self.biz.answer(self.t_rider, uid(), p["proposal_id"], 2, True))
+        after = [self.count(f"SELECT count(*) FROM {t}") for t in ("ride", "audit_event", "outbox")]
+        self.assertEqual([a - b for a, b in zip(after, before)], [1, 1, 1])
+        with self.db.transaction() as c:
+            row = c.execute("""SELECT r.rider_id::text, r.status, r.version, r.seats,
+                                      r.window_start = q.window_start AND r.window_end = q.window_end
+                               FROM ride r JOIN business_proposal q ON q.ride_id = r.id WHERE r.id=%s""",
+                            (ride,)).fetchone()
+            events = c.execute("""SELECT e.ride_version, e.actor_id::text, e.kind, count(o.event_id)
+                                  FROM audit_event e LEFT JOIN outbox o ON o.event_id = e.id
+                                  WHERE e.ride_id=%s GROUP BY e.id""", (ride,)).fetchall()
+        self.assertEqual(row, (self.rider, "REQUESTED", 1, 2, True))
+        self.assertEqual(events, [(1, self.rider, "REQUESTED", 1)])
+        # Preferred driver: the ride is the owner's alone.
+        self.guarded("PREFERRED_DRIVER", lambda: self.invite(ride, self.driver2))
+        # An expired offer can't be held; a live one can.
+        self.invite(ride, self.driver)
+        offer = self.db.offer(self.driver, uid(), ride, 1, 6800)["offer_id"]
+        self.tamper("UPDATE offer SET expires_at=clock_timestamp()-interval '1 second' WHERE id=%s", (offer,))
+        self.code("OFFER_EXPIRED", lambda: self.db.reserve(self.rider, uid(), ride, 1, offer))
+        self.tamper("UPDATE offer SET expires_at=clock_timestamp()+interval '10 minutes' WHERE id=%s", (offer,))
+        self.assertEqual(self.db.reserve(self.rider, uid(), ride, 1, offer)["status"], "RESERVED_TEST")
+        # A second hold overlapping the owner's booked ride is refused by the buffer rule.
+        market = self.db.request(self.other, uid(), self.start + timedelta(minutes=30),
+                                 self.start + timedelta(minutes=90), 2)["ride_id"]
+        self.invite(market, self.driver)
+        market_offer = self.db.offer(self.driver, uid(), market, 1, 5000)["offer_id"]
+        self.code("BUFFER", lambda: self.db.reserve(self.other, uid(), market, 1, market_offer))
+        self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
+        # Business rules: a proposal that would break the owner's buffer isn't even made.
+        self.code("BUFFER", lambda: self.propose(offset=timedelta(minutes=70)))
+        # Compliance: while a driver-wide hold is active nothing is proposed or booked; lifting it allows it.
+        q = self.propose(offset=timedelta(hours=6))
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        staff.provision_test_member("membership_one", "synthetic-testing-passphrase", "MEMBERSHIP")
+        st = staff.login("membership_one", "synthetic-testing-passphrase")["token"]
+        support = PostgresSupportCompliance(self.connect, self.schema)
+        hold = support.place_hold(st, uid(), self.driver, "INSURANCE_LAPSE")
+        rides = self.count("SELECT count(*) FROM ride")
+        self.code("DRIVER_INELIGIBLE", lambda: self.biz.answer(self.t_rider, uid(), q["proposal_id"], 1, True))
+        self.code("DRIVER_INELIGIBLE", lambda: self.propose(offset=timedelta(hours=9)))
+        self.assertEqual(self.count("SELECT count(*) FROM ride"), rides)
+        self.assertEqual(self.count("SELECT status FROM business_proposal WHERE id=%s", (q["proposal_id"],)), "PROPOSED")
+        support.lift_hold(st, uid(), hold["hold_id"], "Insurance renewed (synthetic)")
+        self.assertEqual(self.biz.answer(self.t_rider, uid(), q["proposal_id"], 1, True)["status"], "CONFIRMED")
+
     def test_proposal_confirms_once_and_races_make_one_ride(self):
         self.open_business()
         self.customer()
@@ -213,7 +306,18 @@ class DriverBusinessTests(base.PostgresReservationTests):
                                  self.start + timedelta(minutes=70), 2)["ride_id"]
         self.invite(market, self.driver)
         offer = self.db.offer(self.driver, uid(), market, 1, 5000)["offer_id"]
-        self.guarded("BUFFER", lambda: self.db.reserve(self.other, uid(), market, 1, offer))
+        # The command reports the canonical domain code (#207/#208)...
+        self.code("BUFFER", lambda: self.db.reserve(self.other, uid(), market, 1, offer))
+        # ...and the guard itself still refuses the row in SQL, with RGB01 and the reason.
+        def raw_hold():
+            with self.db.transaction() as c:
+                c.execute("""INSERT INTO reservation(id,ride_id,offer_id,driver_id,ride_version,fare_cents,
+                               window_start,window_end,status)
+                             SELECT %s,o.ride_id,o.id,o.driver_id,o.ride_version,o.fare_cents,
+                                    r.window_start,r.window_end,'HELD_TEST'
+                             FROM offer o JOIN ride r ON r.id=o.ride_id WHERE o.id=%s""", (uid(), offer))
+        self.guarded("BUFFER", raw_hold)
+        self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
         # Daily limit.
         self.biz.configure(self.t_driver, uid(), 1, {**OPEN_ALL_DAY, "buffer_minutes": 0, "max_rides_per_day": 1})
         self.code("DAILY_LIMIT", lambda: self.propose(offset=timedelta(hours=3)))

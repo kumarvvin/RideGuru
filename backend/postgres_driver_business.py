@@ -164,6 +164,15 @@ class PostgresDriverBusiness:
         return cur.fetchone()
 
     @staticmethod
+    def _not_held(cur, driver):
+        """Refuse while a driver-wide compliance hold is active (#199's predicate, #191's rule).
+        Locks the driver row first, the order hold placement and reserve use."""
+        cur.execute("SELECT 1 FROM driver WHERE id=%s FOR SHARE", (driver,))
+        cur.execute("SELECT driver_dispatch_blocked(%s, NULL::uuid) IS NOT FALSE", (driver,))
+        if cur.fetchone()[0]:
+            raise ReservationError("DRIVER_INELIGIBLE")
+
+    @staticmethod
     def _now(cur):
         cur.execute("SELECT clock_timestamp()")
         return cur.fetchone()[0]
@@ -366,6 +375,7 @@ class PostgresDriverBusiness:
             raise ReservationError("INVALID_WINDOW")
 
         def action(cur, driver):
+            self._not_held(cur, driver)
             b = self._business(cur, driver, lock=True)
             if b is None:
                 raise ReservationError("BUSINESS_REQUIRED")
@@ -436,6 +446,7 @@ class PostgresDriverBusiness:
                                WHERE id=%s""", (proposal,))
                 self._event(cur, driver, rider, "PROPOSAL_DECLINED", proposal)
                 return self._public(self._proposal(cur, proposal, owner=False))
+            self._not_held(cur, driver)                 # a driver-wide compliance hold (#191) refuses
             self._business(cur, driver, lock=True)     # serializes every commitment for this owner
             cur.execute("SELECT business_conflict(%s, NULL, %s, %s)", (driver, p["window_start"], p["window_end"]))
             reason = cur.fetchone()[0]
@@ -444,12 +455,9 @@ class PostgresDriverBusiness:
                                decided_at=clock_timestamp() WHERE id=%s""", (reason, proposal))
                 self._event(cur, driver, rider, "PROPOSAL_UNAVAILABLE", proposal)
                 return self._public(self._proposal(cur, proposal, owner=False))
-            # The same ride Codex's request command makes (001), plus its REQUESTED event.
-            ride = str(uuid4())
-            cur.execute("""INSERT INTO ride (id, rider_id, service_type, window_start, window_end, seats)
-                           VALUES (%s,%s,'AIRPORT_TRANSFER',%s,%s,%s)""",
-                        (ride, rider, p["window_start"], p["window_end"], p["seats"]))
-            PostgresReservations._event(cur, ride, 1, rider, "REQUESTED")
+            # Codex's canonical ride creation (#207): the same checks and REQUESTED event as request().
+            cur.execute("SELECT window_start, window_end, seats FROM business_proposal WHERE id=%s", (proposal,))
+            ride = PostgresReservations._create_ride(cur, rider, *cur.fetchone())["ride_id"]
             cur.execute("INSERT INTO ride_driver_preference (ride_id, driver_id, policy) VALUES (%s,%s,'ONLY')",
                         (ride, driver))
             cur.execute("""UPDATE business_proposal SET status='CONFIRMED', ride_id=%s, version=version+1,
