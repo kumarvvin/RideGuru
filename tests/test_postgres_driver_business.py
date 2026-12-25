@@ -320,7 +320,17 @@ class DriverBusinessTests(base.PostgresReservationTests):
         self.assertEqual(self.count("SELECT count(*) FROM reservation WHERE ride_id=%s", (market,)), 0)
         # Daily limit.
         self.biz.configure(self.t_driver, uid(), 1, {**OPEN_ALL_DAY, "buffer_minutes": 0, "max_rides_per_day": 1})
-        self.code("DAILY_LIMIT", lambda: self.propose(offset=timedelta(hours=3)))
+        # A second ride on the same Houston calendar day as the confirmed one (the race above
+        # confirms either proposal), not overlapping it: an hour after it, or 75 minutes before
+        # it when an hour after would cross Houston midnight. The two never both cross, and
+        # AT TIME ZONE handles daylight saving. Both stay past the 30-minute proposal lead.
+        with self.db.transaction() as c:
+            booked, later = c.execute("""SELECT window_start, ((window_start + interval '1 hour')
+                                            AT TIME ZONE 'America/Chicago')::date
+                                          = (window_start AT TIME ZONE 'America/Chicago')::date
+                                          FROM business_proposal WHERE status='CONFIRMED'""").fetchone()
+        same_day = booked + (timedelta(hours=1) if later else -timedelta(minutes=75)) - self.start
+        self.code("DAILY_LIMIT", lambda: self.propose(offset=same_day, minutes=30))
         # Working hours (Houston time): every day but the pickup's.
         with self.db.transaction() as c:
             weekday = c.execute("SELECT extract(isodow FROM (%s::timestamptz + interval '1 day') AT TIME ZONE "
