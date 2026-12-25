@@ -355,3 +355,59 @@ Two exact-session POST commands (existing Host/Origin/cookie/CSRF rules):
 No real location/contact or payout functionality is implied. The dependent
 browser screens are a separate Claude integration and must be tested against
 the actual PostgreSQL/Redis service and reviewed together before release.
+
+## Fixture destination and assigned-passenger readiness (#229 B)
+
+The protected passenger workbench can choose a fixture drop-off when creating a
+request or save one on an existing REQUESTED ride before any invitation.
+Older rides may have no destination; the UI says **Unavailable** rather than
+inventing a route. No exact addresses, external map/provider, GPS, location
+sharing or route estimates are introduced. Pickup/discovery and payment rules
+remain unchanged. Migration 013 adds an immutable catalog itinerary keyed to
+the canonical ride, plus one latest readiness record per immutable assignment.
+
+Two exact protected POST actions use the existing cookie/CSRF/session checks:
+
+- `set_dropoff {key,ride_id,version,dropoff}` returns
+  `{ride_id,version,dropoff,synthetic:true}`. Passenger owns the current
+  REQUESTED ride; drop-off may be saved once before any invitation. The same
+  command key replays the prior receipt, not a current-state assertion.
+- `set_readiness {key,ride_id,version,state}` returns
+  `{ride_id,version,state,updated_at,synthetic:true}`. The only states are
+  COMING_OUT and AT_CAR. Only the owning passenger on a held, assigned or
+  arrived ride with a current immutable assignment can submit. Readiness is
+  scoped to the exact reservation and ride version. Arrival changes the
+  version, so readiness becomes UNKNOWN until confirmed again. Release,
+  cancellation, start and completion revoke the visible context. An
+  idempotent replay is historical; refresh the ride for current status.
+  No readiness action marks the driver arrived, confirms a PIN, starts the
+  ride, or changes payment or discovery authority. Only the rider explicitly
+  submits a readiness state; no inference or automatic tracking.
+
+Read shapes are additive in the protected profile:
+
+- Passenger ride: `dropoff` (catalog or null), `dropoff_editable` (boolean),
+  `readiness` (UNKNOWN/COMING_OUT/AT_CAR or null outside current assignment),
+  `readiness_updated_at` (nullable).
+- Driver invitation: coarse `dropoff` (nullable), no readiness/contact.
+- Driver detail/current/assignment: `dropoff`, `readiness`,
+  `readiness_updated_at`, `contact_alias`, `navigation_target`.
+  An authorized held assignment in ASSIGNED_TEST may receive
+  `{kind:"PICKUP",catalog:"IAH"}`, and only IN_PROGRESS_TEST may receive
+  `{kind:"DROPOFF",catalog:"Katy"}` for a recorded destination.
+  Otherwise navigation_target is null, including when the drop-off is
+  unavailable. Caller must explicitly open a local fixture handoff; do not
+  use real map links, coordinates, telemetry or polling. Only current
+  ASSIGNED_TEST/ARRIVED_TEST drivers see the synthetic literal contact alias
+  "Test passenger (no contact relay)" plus current-version readiness. No
+  phone, email, callable relay, personal identity or provider integration.
+  Completed driver detail does not expose new destination/readiness/contact.
+  The passenger's own ride history can still show their catalog destination.
+  The protected assignment read rechecks current reservation/version and
+  authenticated role before enriching the canonical result.
+
+The passenger workbench displays destination and readiness from service reads,
+allows explicit changes in the permitted phase, and resets on new version.
+Driver UI/explicit navigation handoff and its actual Chromium acceptance are
+owned by the driver contributor. These are synthetic workflows, not a live
+navigation or communication service.

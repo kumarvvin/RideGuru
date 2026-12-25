@@ -41,8 +41,8 @@ button{background:var(--accent);color:white;border:1px solid transparent;cursor:
 <section id="passenger" hidden>
 <div class="panel">
 <h2>Request an airport transfer</h2>
-<div class="grid"><div><label for="pickup">Fixture pickup area</label><select id="pickup" class="catalog"></select></div><div><label for="delay">Pickup in minutes</label><input type="number" id="delay" min="1" max="360" value="2"></div><div><label for="seats">Seats</label><input type="number" id="seats" min="1" max="6" value="2"></div><div><label for="mode">Dispatch</label><select id="mode"><option value="NEARBY">Nearby</option><option value="SCHEDULED">Scheduled</option></select></div></div>
-<p class="muted">One-hour test window. Create the request, enable the driver in the other browser, then find a driver.</p>
+<div class="grid"><div><label for="pickup">Fixture pickup area</label><select id="pickup" class="catalog"></select></div><div><label for="dropoff">Fixture drop-off area</label><select id="dropoff" class="catalog"><option value="">Select destination</option></select></div><div><label for="delay">Pickup in minutes</label><input type="number" id="delay" min="1" max="360" value="2"></div><div><label for="seats">Seats</label><input type="number" id="seats" min="1" max="6" value="2"></div><div><label for="mode">Dispatch</label><select id="mode"><option value="NEARBY">Nearby</option><option value="SCHEDULED">Scheduled</option></select></div></div>
+<p class="muted">One-hour test window. Choose a fixture destination for drop-off navigation; no exact address or live route is used. Old requests may have no destination.</p>
 <div class="actions"><button id="request">Create request</button></div>
 </div>
 <div class="panel ride-history">
@@ -76,13 +76,23 @@ button{background:var(--accent);color:white;border:1px solid transparent;cursor:
 <div class="actions"><button id="refresh" class="secondary">Refresh ride status</button></div>
 <div id="detail" hidden>
 <div class="state" id="ride-status"></div><p id="ride-next" class="ride-next" hidden></p>
-<div class="facts"><div class="fact"><span>Pickup</span><strong id="ride-pickup"></strong></div><div class="fact"><span>Scheduled start</span><strong id="ride-start"></strong></div><div class="fact"><span>Version</span><strong id="ride-version"></strong></div><div class="fact"><span>Payment / journal</span><strong id="payment-status">—</strong></div></div>
+<div class="facts"><div class="fact"><span>Pickup</span><strong id="ride-pickup"></strong></div><div class="fact"><span>Drop-off</span><strong id="ride-dropoff">Unavailable</strong></div><div class="fact"><span>Scheduled start</span><strong id="ride-start"></strong></div><div class="fact"><span>Version</span><strong id="ride-version"></strong></div><div class="fact"><span>Payment / journal</span><strong id="payment-status">—</strong></div></div>
 <div id="passenger-actions" hidden>
 <section id="missing-pickup" class="notice" hidden>
 <h2>Set pickup for this request</h2><p class="muted">A confirmed proposal still needs a fixture pickup before dispatch.</p>
 <label for="proposal-pickup">Fixture pickup area</label><select id="proposal-pickup" class="catalog"></select>
 <label for="proposal-mode">Dispatch</label><select id="proposal-mode"><option value="SCHEDULED">Scheduled</option><option value="NEARBY">Nearby</option></select>
 <div class="actions"><button id="proposal-save-pickup" class="secondary">Save pickup</button></div>
+</section>
+<section id="missing-dropoff" class="notice" hidden>
+<h2>Set drop-off for this request</h2><p class="muted">Choose once before driver invitations. Only fixture areas are supported.</p>
+<label for="proposal-dropoff">Fixture destination</label><select id="proposal-dropoff" class="catalog"><option value="">Select destination</option></select>
+<div class="actions"><button id="proposal-save-dropoff" class="secondary">Save drop-off</button></div>
+</section>
+<section id="readiness-panel" class="notice" hidden>
+<h2>Passenger readiness</h2><p class="muted">Share your test readiness with the current assigned driver. This does not confirm arrival, replace the PIN, or start a ride.</p>
+<p id="readiness-state" role="status">Unknown</p>
+<div class="actions"><button id="coming-out" class="secondary">Coming out</button><button id="at-car" class="secondary">At car</button></div>
 </section>
 <section id="preference-panel" class="notice" hidden>
 <h2>Request a preferred driver</h2>
@@ -127,8 +137,8 @@ function options(el,items,placeholder){const old=el.value;el.replaceChildren(new
 for(const select of document.querySelectorAll(".catalog"))for(const point of points)select.add(new Option(point,point));
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
 function clearReceipt(){$("receipt-panel").hidden=true;$("receipt-facts").hidden=true;for(const id of ["receipt-note","receipt-completed","receipt-amount","receipt-payment"])$(id).textContent="";}
-function clearRide(){clearReceipt();ride=null;$("detail").hidden=true;$("retry-payment").hidden=true;$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";$("payment-status").textContent="—";options($("offers"),[],"Select an offer");$("offer-summary").textContent="Select a fare offer to review.";}
-function reset(){clearRide();clearBusiness();$("history-state").textContent="Sign in to load your rides.";csrf=null;role=null;ride=null;keys.clear();requestDraft=null;pendingPayment=null;$("retry-payment").hidden=true;$("session").hidden=true;$("signin").hidden=false;$("detail").hidden=true;$("pin-output").hidden=true;$("pin").value="";$("password").value="";$("ride-id").value="";$("lease").textContent="Online discovery lasts up to 60 seconds. Refresh before discovery if expired.";for(const id of ["offers","rides","invites","vehicles"])options($(id),[],"Select");$("payment-status").textContent="—";}
+function clearRide(){clearReceipt();$("readiness-panel").hidden=true;$("readiness-state").textContent="Unknown";$("ride-dropoff").textContent="Unavailable";$("proposal-dropoff").value="";ride=null;$("detail").hidden=true;$("retry-payment").hidden=true;$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";$("payment-status").textContent="—";options($("offers"),[],"Select an offer");$("offer-summary").textContent="Select a fare offer to review.";}
+function reset(){clearRide();$("dropoff").value="";clearBusiness();$("history-state").textContent="Sign in to load your rides.";csrf=null;role=null;ride=null;keys.clear();requestDraft=null;pendingPayment=null;$("retry-payment").hidden=true;$("session").hidden=true;$("signin").hidden=false;$("detail").hidden=true;$("pin-output").hidden=true;$("pin").value="";$("password").value="";$("ride-id").value="";$("lease").textContent="Online discovery lasts up to 60 seconds. Refresh before discovery if expired.";for(const id of ["offers","rides","invites","vehicles"])options($(id),[],"Select");$("payment-status").textContent="—";}
 async function api(action,body={}){const headers={"Content-Type":"application/json"};if(csrf)headers.Authorization="Bearer "+csrf;let r;try{r=await fetch("/pg-preview/"+action,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify(body),cache:"no-store"});}catch{throw new Error("Server response unavailable. Refresh to confirm the outcome before taking another action.");}let data;try{data=await r.json();}catch{throw new Error("Invalid server response. Refresh to confirm the outcome.");}if(!r.ok){if(r.status===401&&action!=="login")reset();throw new Error(data.error||("Request failed ("+r.status+")"));}return data;}
 function change(action,fields){const signature=action+":"+JSON.stringify(fields);if(!keys.has(signature))keys.set(signature,crypto.randomUUID());return api(action,{...fields,key:keys.get(signature)});}
 function context(){if(!ride||ride.ride_id!==$("ride-id").value)throw new Error("Refresh the selected ride first");return {ride_id:ride.ride_id,version:ride.version};}
@@ -136,11 +146,15 @@ function requireValue(id){if(!$(id).value)throw new Error("Select "+id.replaceAl
 const passengerNext={REQUESTED:"Find available drivers, refresh the ride to see offers, then choose a fare.",RESERVED_TEST:"Your test booking is held. Wait for the driver to confirm the vehicle.",ASSIGNED_TEST:"Driver assigned. Wait for arrival before issuing the PIN.",ARRIVED_TEST:"Driver arrived. Issue the pickup PIN and share it only with your assigned test driver.",IN_PROGRESS_TEST:"Ride underway. No new discovery or route refresh is needed.",COMPLETED_TEST:"Ride complete. Read your simulated payment receipt.",CANCELED:"Ride canceled. You can create a new request."};
 function describeOffer(){const offer=ride?.offers?.find(o=>o.offer_id===$("offers").value);$("offer-summary").textContent=offer?"Selected fare: $"+(offer.fare_cents/100).toFixed(2)+" "+offer.currency+" · valid until "+new Date(offer.expires_at).toLocaleTimeString()+". Test payment only.":(ride?.status==="REQUESTED"?"Select an available driver offer. Refresh for new offers.":"No active offers for this ride.");$("reserve").disabled=!ride||ride.status!=="REQUESTED"||!offer;}
 $("offers").addEventListener("change",describeOffer);
-function render(row){const previous=ride;ride=row;$("ride-id").value=row.ride_id;$("detail").hidden=false;$("ride-status").textContent=row.status;$("ride-pickup").textContent=row.pickup||"Not set";$("ride-start").textContent=row.start?new Date(row.start).toLocaleString():"—";$("ride-version").textContent=row.version;
+function render(row){const previous=ride;ride=row;$("ride-id").value=row.ride_id;$("detail").hidden=false;$("ride-status").textContent=row.status;$("ride-pickup").textContent=row.pickup||"Not set";$("ride-dropoff").textContent=row.dropoff||"Unavailable";$("ride-start").textContent=row.start?new Date(row.start).toLocaleString():"—";$("ride-version").textContent=row.version;
 if(previous?.ride_id!==row.ride_id||previous?.version!==row.version||previous?.status!==row.status){clearReceipt();$("payment-status").textContent="—";$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";} $("retry-payment").hidden=!pendingPayment||pendingPayment.fields.ride_id!==row.ride_id;
 $("passenger-actions").hidden=role!=="passenger";$("driver-actions").hidden=role!=="driver";
 options($("offers"),(row.offers||[]).map(o=>[o.offer_id,"$"+(o.fare_cents/100).toFixed(2)+" · expires "+new Date(o.expires_at).toLocaleTimeString()]),"Select an offer");
 const state=row.status;for(const [id,enabled] of Object.entries({discover:state==="REQUESTED",reserve:state==="REQUESTED",offer:state==="REQUESTED",assign:state==="RESERVED_TEST",arrive:state==="ASSIGNED_TEST","issue-pin":state==="ARRIVED_TEST",start:state==="ARRIVED_TEST",complete:state==="IN_PROGRESS_TEST",release:["RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(state),"passenger-cancel":["REQUESTED","RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(state),receipt:state==="COMPLETED_TEST"}))$(id).disabled=!enabled;
+$("missing-dropoff").hidden=role!=="passenger"||row.dropoff_editable!==true;
+if(previous?.ride_id!==row.ride_id)$("proposal-dropoff").value="";
+$("readiness-panel").hidden=role!=="passenger"||!(["ASSIGNED_TEST","ARRIVED_TEST"].includes(state)&&row.readiness!==null&&row.readiness!==undefined);
+$("readiness-state").textContent=({COMING_OUT:"Coming out",AT_CAR:"At car",UNKNOWN:"Unknown"})[row.readiness]||"Unknown";
 $("ride-next").hidden=role!=="passenger";$("ride-next").textContent=passengerNext[state]||"Refresh to see the current server state.";if(role==="passenger"){describeOffer();renderPreference();}}
 async function refresh(id=$("ride-id").value){if(!id){clearRide();throw new Error("Select or enter a ride ID");}if(ride?.ride_id!==id)clearRide();try{const row=await api(role==="passenger"?"passenger_ride":"driver_ride",{ride_id:id});render(row);return row;}catch(err){clearRide();throw err;}}
 $("ride-id").addEventListener("input",()=>{if(ride&&ride.ride_id!==$("ride-id").value)clearRide();});
@@ -244,8 +258,24 @@ bind("proposal-save-pickup",async()=>{
   await api("set_pickup",{...c,pickup:requireValue("proposal-pickup"),mode:$("proposal-mode").value});
   await refresh(c.ride_id);message("Pickup saved. Continue with driver discovery.");
 });
+bind("proposal-save-dropoff",async()=>{
+  const c=context();if(!ride.dropoff_editable)throw new Error("Refresh the request first.");
+  await change("set_dropoff",{...c,dropoff:requireValue("proposal-dropoff")});
+  await refresh(c.ride_id);message("Drop-off saved.");
+});
+async function saveReadiness(state){
+  const c=context();if(!["ASSIGNED_TEST","ARRIVED_TEST"].includes(ride.status)||ride.readiness==null)throw new Error("Refresh the current assignment first.");
+  const fields={...c,state},signature="set_readiness:"+JSON.stringify(fields);
+  await change("set_readiness",fields);
+  // A later intentional change back to the same state is a new command,
+  // not a replay of the earlier successful click. Unknown outcomes retain key.
+  keys.delete(signature);
+  await refresh(c.ride_id);message("Readiness updated.");
+}
+bind("coming-out",async()=>saveReadiness("COMING_OUT"));
+bind("at-car",async()=>saveReadiness("AT_CAR"));
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
-bind("request",async()=>{if(!requestDraft){const delay=Number($("delay").value),seats=Number($("seats").value);if(!Number.isInteger(delay)||delay<1||delay>360||!Number.isInteger(seats)||seats<1||seats>6)throw new Error("Choose valid time and seats");const start=new Date(Date.now()+delay*60000);requestDraft={start:start.toISOString(),end:new Date(+start+3600000).toISOString(),seats,pickup:$("pickup").value,mode:$("mode").value};}const {pickup,mode,...fields}=requestDraft;const r=await change("request",fields);await api("set_pickup",{ride_id:r.ride_id,version:r.version,pickup,mode});requestDraft=null;await refresh(r.ride_id);try{await loadHistory();}catch(err){if(!csrf)throw err;}message("Request created. Enable the driver, then find drivers.");});
+bind("request",async()=>{if(!requestDraft){const delay=Number($("delay").value),seats=Number($("seats").value);if(!Number.isInteger(delay)||delay<1||delay>360||!Number.isInteger(seats)||seats<1||seats>6)throw new Error("Choose valid time and seats");const start=new Date(Date.now()+delay*60000);requestDraft={start:start.toISOString(),end:new Date(+start+3600000).toISOString(),seats,pickup:$("pickup").value,mode:$("mode").value,dropoff:$("dropoff").value};}const {pickup,mode,dropoff,...fields}=requestDraft;const r=await change("request",fields);await api("set_pickup",{ride_id:r.ride_id,version:r.version,pickup,mode});if(dropoff)await change("set_dropoff",{ride_id:r.ride_id,version:r.version,dropoff});requestDraft=null;await refresh(r.ride_id);try{await loadHistory();}catch(err){if(!csrf)throw err;}message("Request created. Enable the driver, then find drivers.");});
 bind("history",async()=>{const rows=await loadHistory();message(rows.length+" rides loaded.");});
 function selectRide(id){$(id).addEventListener("change",async()=>{if(busy)return;const selected=$(id).value;if(!selected){$("ride-id").value="";clearRide();return;}$("ride-id").value=selected;setBusy(true);try{await refresh(selected);message("Ride loaded.");}catch(err){message(err.message,true);}finally{setBusy(false);}});}
 selectRide("rides");selectRide("invites");

@@ -39,6 +39,20 @@ class PreviewCommandContractTests(unittest.TestCase):
             self.err("INVALID_FIELDS","driver_online_status",{field:"driver"})
         self.err("INVALID_NUMBER","decline_invitation",{**fields,"version":True})
 
+    def test_fixture_dropoff_and_readiness_exact_fields(self):
+        fields={"key":str(uuid4()),"ride_id":str(uuid4()),"version":1}
+        self.assertEqual(parse_preview_command("set_dropoff",{**fields,"dropoff":"Katy"}),
+                         (fields["key"],fields["ride_id"],1,"Katy"))
+        self.assertEqual(parse_preview_command("set_readiness",{**fields,"state":"AT_CAR"}),
+                         (fields["key"],fields["ride_id"],1,"AT_CAR"))
+        for bad in ("42 Example Street",{"lat":1,"lon":2},None,""):
+            self.err("INVALID_FIELDS","set_dropoff",{**fields,"dropoff":bad})
+        for bad in ("ARRIVED","UNKNOWN","STARTED",True,None):
+            self.err("INVALID_FIELDS","set_readiness",{**fields,"state":bad})
+        for extra in ("actor","driver_id","reservation_id","role","phone","pin"):
+            self.err("INVALID_FIELDS","set_readiness",{**fields,"state":"AT_CAR",extra:"x"})
+            self.err("INVALID_FIELDS","set_dropoff",{**fields,"dropoff":"Katy",extra:"x"})
+
     def test_driver_current_rides_bounded_and_actor_from_session_only(self):
         self.assertEqual(parse_preview_command("driver_current_rides", {"limit":32}), (32,))
         for limit in (0, 33, True, "1"):
