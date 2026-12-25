@@ -233,12 +233,17 @@ class StaffConsoleBrowser(preview.PreviewCompositionTests):
             page, outside = open_page("mobile")
             self.sign_in(page, "staff_treasurer", pw["staff_treasurer"])
             self.assertEqual(self.visible_tabs(page), ["Overview", "Rides", "Drivers & riders", "Support", "Finance"])
+            # Quick taps: Support chosen while Finance is still loading opens next, not dropped.
+            page.click("nav.tabs >> text=Finance")
+            page.click("nav.tabs >> text=Support")
+            expect(page.locator("#cases")).to_have_text("No cases match.")   # only finance escalations
+            expect(page.locator("[data-view=support]")).to_be_visible()
             page.click("nav.tabs >> text=Finance")
             expect(page.locator("#fin-tiles")).to_contain_text("$75.00")
             self.no_overflow(page)
             check(page, "mobile-finance")
             page.click("nav.tabs >> text=Support")
-            expect(page.locator("#cases")).to_have_text("No cases match.")   # only finance escalations
+            expect(page.locator("#cases")).to_have_text("No cases match.")
             expect(page.locator("#case-detail")).to_be_hidden()
             self.assertEqual(self.refused(page, "support_detail", {"case_id": case_id}), "That case isn't visible to your role.")
             self.assertEqual(self.refused(page, "staff_roster", {"limit": 5, "after": None}), "Your role can't see this view.")
