@@ -6,7 +6,7 @@ from secrets import token_hex
 import unittest
 from uuid import uuid4
 
-from backend.postgres_protected_preview import (FIXTURE_ROLES, PreviewSettings, PreviewStartupError,
+from backend.postgres_protected_preview import (FIXTURE_ROLES, STAFF_FIXTURE_ROLES, PreviewSettings, PreviewStartupError,
                                                 parse_preview_command)
 from backend.postgres_reservations import ReservationError
 
@@ -138,6 +138,30 @@ class PreviewCommandContractTests(unittest.TestCase):
         for action in ("authorize_test","capture_test","record_payment"):
             self.err("UNKNOWN_ACTION",action,{})
 
+    def test_staff_actions_enforce_exact_fields_and_nested_types(self):
+        cases = {
+            "staff_session": {}, "ops_overview": {}, "ops_attention": {"limit": 10},
+            "ops_rides": {"filters": {}, "limit": 10, "before": None},
+            "ops_ride": {"ride_id": str(uuid4())},
+            "ops_drivers": {"filters": {"eligible": True}, "limit": 10, "after": None},
+            "ops_riders": {"filters": None, "limit": 10, "after": None},
+            "staff_roster": {"limit": 10, "after": None},
+            "staff_audit": {"limit": 10, "before": None, "target": None},
+            "support_queue": {"filters": {"owner": "me", "overdue": False}, "limit": 10, "offset": 0},
+            "support_detail": {"case_id": str(uuid4())},
+            "compliance_holds": {"driver": None, "active_only": True, "limit": 10},
+            "finance_summary": {"query": {}}, "finance_rides": {"query": {"limit": 10}},
+            "finance_drivers": {"query": None}, "finance_exceptions": {"query": {"status": "OPEN"}},
+        }
+        for action, fields in cases.items():
+            self.assertEqual(len(parse_preview_command(action, fields)), len(fields))
+            self.err("INVALID_FIELDS", action, {**fields, "caps": ["finance.read"]})
+        self.err("INVALID_FILTER", "ops_rides", {**cases["ops_rides"], "filters": {"role": "LEAD"}})
+        self.err("INVALID_NUMBER", "finance_rides", {"query": {"offset": "1"}})
+        self.err("INVALID_PERIOD", "finance_summary", {"query": {"from": "2030-02-30"}})
+        self.err("INVALID_CHOICE", "support_queue", {**cases["support_queue"], "filters": {"overdue": "false"}})
+        self.err("UNKNOWN_ACTION", "finance_export", {"query": {}})
+
 
 def preview_env(schema="rg_test_preview_example"):
     return {
@@ -187,6 +211,19 @@ class PreviewStartupContractTests(unittest.TestCase):
     def test_connector_profile_still_not_https_approved(self):
         env = {**preview_env(),"STAGING_MODE":"container-local","STAGING_LOCAL_PORT_ONLY":"yes"}
         self.assertEqual(PreviewSettings.load(env).schema,"rg_test_preview_example")
+
+    def test_staff_fixture_credentials_are_separate_and_opt_in(self):
+        env = preview_env()
+        self.assertEqual(dict(PreviewSettings.load(env).staff_passwords), {})
+        passwords = {name: token_hex(24) for name in STAFF_FIXTURE_ROLES}
+        key = "STAGING_PG_STAFF_TEST_PASSWORDS"
+        settings = PreviewSettings.load({**env, key: json.dumps(passwords)})
+        self.assertEqual(dict(settings.staff_passwords), passwords)
+        for invalid in ({}, {**passwords, "staff_lead": passwords["staff_support"]},
+                        {**passwords, "staff_lead": json.loads(env["STAGING_PG_TEST_PASSWORDS"])["rider_one"]},
+                        {**passwords, "extra_staff": token_hex(24)}):
+            with self.assertRaises(PreviewStartupError):
+                PreviewSettings.load({**env, key: json.dumps(invalid)})
 
 
 class StagingProfileSelectorTests(unittest.TestCase):
