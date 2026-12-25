@@ -295,6 +295,26 @@ class GeoServiceTests(unittest.TestCase):
         self.assertEqual([(x.available_supply,x.request_count) for x in result.cells],[(None,3)])
         self.assertEqual(set(self.nearby().drivers),{"grid-b","grid-c"})
 
+    def test_paired_advisory_benchmark_smoke(self):
+        try:
+            import h3
+        except ImportError:
+            if REQUIRED:
+                self.fail("Install pinned h3 dependency for mandatory benchmark smoke")
+            self.skipTest("Optional H3 benchmark dependency absent")
+        from scripts.benchmark_h3_candidates import benchmark_advisory
+        keys = set(self.client.scan_iter())
+        result = benchmark_advisory(self.client, drivers=100, queries=30, seed=209)
+        self.assertEqual(result["h3_version"], "4.3.1")
+        self.assertEqual(result["redis_eval_by_mode"], {"redis_only":30,"redis_plus_h3":30})
+        self.assertEqual(result["advisory_changed_redis_results"], 0)
+        self.assertEqual(result["h3_oracle_mismatches"], 0)
+        self.assertGreaterEqual(result["redis_refresh_writes"], 100)
+        self.assertGreater(result["redis_namespace_peak_bytes"], 0)
+        self.assertGreater(result["h3_index_peak_python_allocated_bytes"], 0)
+        self.assertGreater(result["redis_matched_hints"], 0)
+        self.assertTrue(set(self.client.scan_iter()) <= keys)
+
     def test_h3_and_redis_agree_on_interior_fixture(self):
         try:
             import h3

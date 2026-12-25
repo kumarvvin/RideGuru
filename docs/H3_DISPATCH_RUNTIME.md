@@ -115,3 +115,47 @@ installed. Run with requirements-h3.txt installed; a skip is not a geometry
 pass. The module is intentionally not wired to the #202 profile yet.
 Integration and Redis-vs-H3 workload/cost benchmarking remain before any
 enablement decision. No Railway or Docker changes in this slice.
+
+
+### Paired Redis + H3 advisory measurement
+
+Run with the existing pinned H3 and Redis Python clients installed, and an
+explicit local Redis/Valkey executable. The runner starts its own disposable
+Unix-socket-only server without persistence or network listeners; it accepts
+no remote URL. The previous in-memory-only benchmark mode is unchanged.
+
+```sh
+for n in 100 1000 10000; do
+  python -m scripts.benchmark_h3_candidates --redis-bin redis-server --drivers "$n" --queries 30000 --seed 209
+done
+```
+
+Each mode sees the same seeded synthetic points, radii and changing
+placeholder authority (including an only-preferred-driver predicate).
+The H3-assisted mode computes an exact advisory but returns precisely the
+same bounded Redis hint as the Redis-only mode. It does not add a second
+cache/index or replace Redis with H3. Each pair is checked for identical
+hints and each H3 answer against the full linear exact-radius oracle.
+Report Redis truncation and differences from the oracle separately
+(including untruncated differences): Redis uses a different spherical
+radius and quantized coordinates; bounded cache results are not complete
+authorization. This is not a test of real PostgreSQL business rules.
+
+The runner refreshes the same snapshot before its 60-second lease expires;
+a failed refresh, missing service, stale result, H3 oracle mismatch,
+unexpected Redis operation count or changed advisory-mode result aborts.
+Pairs alternate order, query timings exclude fixture refresh/build and the
+oracle. Report p50/p95 wall time, process CPU (not Redis server CPU),
+Redis key memory and EVAL counts, H3 index construction time and separately
+traced Python peak allocation (not process RSS or native memory), refresh
+writes and an extrapolation of incremental client CPU seconds per million
+queries including index rebuild. This is a *projection*, not a cloud bill;
+repeat on representative hardware before comparing resource costs. Redis
+operations are unchanged by the advisory; no cost reduction is assumed.
+Neither mode tests concurrent load, HTTP, PostgreSQL or trip throughput.
+
+Existing mandatory real Redis CI runs a small 100-driver, 30-pair smoke
+test, not the 90,000-pair full benchmark. No timing thresholds; require
+actual service, pinned H3, parity, measurement fields and namespace cleanup.
+No new CI workflow, provider or infrastructure. Full measured results and
+runtime integration remain pending; keep the flag default off.
