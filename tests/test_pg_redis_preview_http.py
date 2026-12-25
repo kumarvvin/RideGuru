@@ -608,7 +608,8 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertEqual(status,200,data)
             return data
         self.assertEqual(http("/health")[0],200)
-        self.assertIn(b"Protected PostgreSQL core test",http("/")[2])
+        self.assertIn(b"<title>RideGuru \xc2\xb7 Ride</title>",http("/")[2])           # #243 map-first app
+        self.assertIn(b"Protected PostgreSQL core test",http("/workbench")[2])
         self.assertEqual(http("/admin")[0],403)
         self.assertEqual(http("/health",overrides={"Host":"wrong.invalid"})[0],403)
         pw=json.loads(env["STAGING_PG_TEST_PASSWORDS"])
@@ -958,7 +959,8 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertIn(b"Staging startup rejected",result.stderr)
             self.assertNotIn(env["STAGING_PG_PICKUP_KEY"].encode(),result.stderr)
         first=start()
-        self.assertIn(b"Protected PostgreSQL core test",http("/app")[2])
+        self.assertIn(b"<title>RideGuru \xc2\xb7 Ride</title>",http("/app")[2])
+        self.assertIn(b"Protected PostgreSQL core test",http("/workbench")[2])
         self.assertEqual(http("/admin")[0],403)
         self.assertEqual(http("/mobile")[0],403)
         passwords=json.loads(env["STAGING_PG_TEST_PASSWORDS"])
@@ -1064,7 +1066,7 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                                 context.route("**/*",local_only)
                                 page = context.new_page()
                                 page.on("pageerror",lambda _:page_errors.append(True))
-                                page.goto(origin + "/app")
+                                page.goto(origin + "/workbench")
                                 expect(page.locator("#heading")).to_have_text("Test the ride journey")
                                 return page
 

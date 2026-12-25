@@ -102,7 +102,8 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
         self.assertEqual(client.http("/driver", headers={"Host": "wrong.invalid"})[0], 403)
         self.assertEqual(client.http("/driver/extra")[0], 403)
-        self.assertIn(b"Protected PostgreSQL core test", client.http("/")[2])   # Codex's workbench unchanged
+        self.assertIn(b"<title>RideGuru \xc2\xb7 Ride</title>", client.http("/")[2])      # #243 passenger app
+        self.assertIn(b"Protected PostgreSQL core test", client.http("/workbench")[2])  # Codex's workbench unchanged
 
     def test_driver_journey_over_http_and_persisted_rows(self):
         client, pw = self.serve()

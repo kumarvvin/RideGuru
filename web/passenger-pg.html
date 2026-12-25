@@ -1,0 +1,493 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RideGuru · Ride</title>
+<link rel="stylesheet" href="/vendor/maplibre-gl/maplibre-gl.css">
+<style>
+:root{color-scheme:dark;--bg:#0a0f17;--sheet:#111823;--card:#172030;--card2:#1c2738;--line:#263247;--ink:#eef2f8;--muted:#93a1b6;--faint:#64728a;
+--accent:#5eead4;--accent-ink:#04201b;--drop:#fb7185;--gold:#f8d38a;--warn:#fbbf24;--bad:#f87171;--r:18px;--font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;min-height:46px;padding:10px 16px;font-weight:650;background:var(--card2);color:var(--ink)}
+button.primary{background:var(--accent);color:var(--accent-ink)}button.ghost{background:transparent;border:1px solid var(--line)}button.danger{background:transparent;border:1px solid #5b2a33;color:#fda4af}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input,select{width:100%;min-height:46px;border-radius:12px;border:1px solid var(--line);background:#0d141f;padding:10px 12px}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px;font-weight:550}
+h1,h2,h3{margin:0;letter-spacing:-.02em}h2{font-size:22px}h3{font-size:15px}
+p{margin:0}.muted{color:var(--muted)}.faint{color:var(--faint);font-size:12.5px}.small{font-size:13px}
+[hidden]{display:none!important}
+/* layout: the street map fills the screen; the sheet floats beside it (desktop) or over its lower half (phone) */
+#map{position:fixed;inset:0;background:radial-gradient(120% 90% at 70% 30%,#101a28 0,#0a0f17 70%)}
+#map-off{position:fixed;inset:0;display:grid;place-items:center;padding:24px 24px 60vh;text-align:center;pointer-events:none}
+#map-off div{max-width:420px;border:1px dashed #334158;border-radius:var(--r);padding:20px;background:#0d141fcc}
+@media(min-width:900px){#map-off{padding:24px 24px 24px 460px}}
+.brand{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none;z-index:5}
+.brand>*{pointer-events:auto}
+.logo{display:flex;align-items:center;gap:10px;background:#0d141fe6;backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:999px;padding:8px 14px 8px 8px;font-weight:750;letter-spacing:-.02em}
+.mark{width:28px;height:28px;border-radius:50%;background:conic-gradient(from 200deg,var(--accent),#38bdf8,var(--accent));display:grid;place-items:center;color:var(--accent-ink);font-size:13px;font-weight:800}
+.who{white-space:nowrap;display:flex;gap:8px;align-items:center;background:#0d141fe6;border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 12px;font-size:13px}
+.who button{min-height:32px;padding:4px 12px;border-radius:999px;font-size:13px}
+#sheet{position:fixed;z-index:4;background:var(--sheet);border:1px solid var(--line);box-shadow:0 20px 60px #0009;overflow:auto;overscroll-behavior:contain}
+@media(min-width:900px){#sheet{top:72px;left:14px;bottom:14px;width:410px;border-radius:24px;padding:20px}}
+@media(max-width:899px){#sheet{left:0;right:0;bottom:0;max-height:62vh;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom))}
+ #sheet::before{content:"";display:block;width:40px;height:5px;border-radius:9px;background:#334158;margin:0 auto 12px}
+ .logo .name{display:none}.logo{padding:8px}}
+.maplibregl-ctrl-top-right{top:66px}
+.stack>*+*{margin-top:14px}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.row>.fit{flex:0 0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.note{font-size:12.5px;color:var(--muted);border-left:3px solid #334158;padding:2px 0 2px 10px}
+.alert{border-radius:14px;padding:10px 12px;background:#2a1c1f;color:#fecdd3;font-size:13.5px}.alert.info{background:#13263a;color:#cfe3f7}
+#toast{min-height:0}#toast:empty{display:none}
+/* where-to */
+.where{position:relative;padding:6px 6px 6px 38px}
+.where::before{content:"";position:absolute;left:18px;top:30px;bottom:30px;border-left:2px dotted #3a4860}
+.field{position:relative}.field+.field{margin-top:8px}
+.field .dot{position:absolute;left:-26px;top:17px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px #5eead422}
+.field.to .dot{background:var(--drop);border-radius:3px;box-shadow:0 0 0 4px #fb718522}
+.field input{padding-right:84px;background:#0d141f}
+.field .tools{position:absolute;right:6px;top:6px;display:flex;gap:4px}
+.field .tools button{min-height:34px;padding:4px 10px;border-radius:10px;font-size:12.5px;background:#1a2433}
+.field .tools button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.place-meta{font-size:12px;color:var(--faint);margin:4px 2px 0}
+#results{list-style:none;margin:8px 0 0;padding:4px;border-radius:14px;background:#0d141f;border:1px solid var(--line);max-height:280px;overflow:auto}
+#results li{padding:10px 12px;border-radius:10px;cursor:pointer}#results li[aria-selected=true],#results li:hover{background:#1a2638}
+#results .t{font-weight:600}#results .d{font-size:12.5px;color:var(--muted)}#results .empty{cursor:default;color:var(--muted)}
+/* trip */
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#0f1622;border-radius:14px;padding:10px 12px}
+.metric b{display:block;font-size:22px;letter-spacing:-.02em}.metric span{font-size:12px;color:var(--muted)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{flex:1 0 auto;min-height:40px;padding:6px 10px;border-radius:12px;background:#0f1622;border:1px solid var(--line);font-weight:600}
+.seg button[aria-pressed=true]{background:#123b36;border-color:var(--accent);color:var(--accent)}
+.cars{display:flex;gap:12px;align-items:center}.cars .n{width:46px;height:46px;border-radius:14px;background:#2a2416;color:var(--gold);display:grid;place-items:center;font-weight:800;font-size:19px;flex:0 0 auto}
+.cars.none .n{background:#1a2230;color:var(--faint)}
+/* ride */
+.state{font-size:26px;font-weight:750;letter-spacing:-.03em}
+.steps{display:flex;gap:4px;margin-top:10px}.steps i{flex:1;height:4px;border-radius:4px;background:#243046}.steps i.on{background:var(--accent)}
+.offer{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;border:1px solid var(--line);background:#0f1622;cursor:pointer}
+.offer+.offer{margin-top:8px}.offer input{width:20px;min-height:20px;accent-color:var(--accent);flex:0 0 auto}
+.offer .fare{font-size:20px;font-weight:750}.offer:has(input:checked){border-color:var(--accent);background:#0f2a28}
+.plate{font:700 26px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;background:#f4f1e6;color:#111;border-radius:10px;padding:10px 14px;display:inline-block;border:3px solid #0b0b0b;box-shadow:inset 0 0 0 2px #f4f1e6}
+.pin-code{font:750 40px/1 ui-monospace,Menlo,monospace;letter-spacing:.28em;color:var(--accent);text-align:center;padding:14px;background:#0d1b1a;border-radius:16px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;padding:4px 10px;border-radius:999px;background:#1a2433;color:var(--muted)}
+.chip.ok{background:#0f2a28;color:var(--accent)}
+.receipt-amt{font-size:40px;font-weight:800;letter-spacing:-.03em}
+.history button{width:100%;text-align:left;display:flex;justify-content:space-between;background:#0f1622;border:1px solid var(--line);min-height:44px;font-weight:500}
+.history button+button{margin-top:6px}
+/* map pins */
+.pin{width:30px;height:42px;position:relative;cursor:grab;filter:drop-shadow(0 6px 8px #000a)}
+.pin-head{position:absolute;left:3px;top:0;width:24px;height:24px;border-radius:50%;background:var(--accent);border:4px solid #fff}
+.pin-stem{position:absolute;left:14px;top:24px;width:2px;height:16px;background:#fff;border-radius:2px}
+.pin-dropoff .pin-head{background:var(--drop);border-radius:6px}
+.maplibregl-ctrl-attrib{background:#0d141fd0!important;color:var(--muted)}.maplibregl-ctrl-attrib a{color:#c5d0e0}
+.maplibregl-ctrl-group{background:#111823;border:1px solid var(--line)}.maplibregl-ctrl-group button+button{border-top:1px solid var(--line)}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon{filter:invert(1) opacity(.8)}
+#sheet[aria-busy=true] button{pointer-events:none}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Street map of the Houston service area" role="region"></div>
+<div id="map-off" hidden><div><h3>Street map unavailable</h3><p class="muted small" id="map-off-reason" style="margin-top:6px"></p></div></div>
+<div class="brand"><div class="logo"><span class="mark">R</span><span class="name">RideGuru</span></div>
+<div class="who" id="who" hidden><span id="identity"></span><button id="logout" class="ghost">Sign out</button></div></div>
+
+<main id="sheet" aria-busy="false">
+<section id="signin" class="stack">
+ <h2 id="heading">Ride across Houston</h2>
+ <p class="muted">Test accounts only. Rides, drivers and payments here are synthetic; no card is charged.</p>
+ <form id="login" class="stack">
+  <div><label for="username">Test account</label><select id="username"><option>rider_one</option><option>rider_two</option></select></div>
+  <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+  <button class="primary">Sign in</button>
+ </form>
+</section>
+
+<section id="plan" class="stack" hidden>
+ <h2>Where to?</h2>
+ <div class="card where" id="where">
+  <div class="field from" id="from-field"><span class="dot"></span>
+   <label for="from-q" class="sr" hidden>Pickup</label>
+   <input id="from-q" placeholder="Pickup address or place" autocomplete="off" role="combobox" aria-controls="results" aria-expanded="false" aria-label="Pickup">
+   <div class="tools"><button type="button" id="from-pin" aria-pressed="false" title="Choose pickup on the map">Map</button></div>
+   <p class="place-meta" id="from-meta"></p></div>
+  <div class="field to" id="to-field"><span class="dot"></span>
+   <input id="to-q" placeholder="Drop-off address or place" autocomplete="off" role="combobox" aria-controls="results" aria-expanded="false" aria-label="Drop-off">
+   <div class="tools"><button type="button" id="to-pin" aria-pressed="false" title="Choose drop-off on the map">Map</button></div>
+   <p class="place-meta" id="to-meta"></p></div>
+  <ul id="results" role="listbox" aria-label="Places" hidden></ul>
+ </div>
+ <div class="row" id="pin-help" hidden><p class="small muted">Tap the map, drag the pin, or move the map with the arrow keys and use its centre.</p><button type="button" class="fit ghost" id="use-centre">Use map centre</button></div>
+ <div class="card stack" id="area-fallback" hidden>
+  <p class="note" id="area-note">Street search is unavailable on this server. Book by service area instead; your driver gets the area, not an address.</p>
+  <div class="row"><div><label for="pickup">Pickup area</label><select id="pickup"></select></div><div><label for="dropoff">Drop-off area</label><select id="dropoff"></select></div></div>
+ </div>
+ <div class="card stack" id="trip" hidden>
+  <div class="metrics"><div class="metric"><b id="trip-distance">—</b><span>Road distance</span></div><div class="metric"><b id="trip-time">—</b><span>Drive time</span></div></div>
+  <p class="faint" id="trip-basis"></p>
+ </div>
+ <div class="card cars none" id="nearby"><span class="n" id="nearby-count">–</span><div><p id="nearby-text">Choose a pickup to see cars online nearby.</p><p class="faint" id="nearby-eta"></p></div></div>
+ <div><label>Riders</label><div class="seg" id="seat-seg"><button type="button" data-seats="1">1</button><button type="button" data-seats="2" aria-pressed="true">2</button><button type="button" data-seats="3">3</button><button type="button" data-seats="4">4</button><button type="button" data-seats="5">5</button><button type="button" data-seats="6">6</button></div>
+  <p class="faint" id="seat-note" style="margin-top:6px">Up to 4 riders: sedan or larger. 5–6: SUV or minivan only.</p><input type="hidden" id="seats" value="2"></div>
+ <div class="row"><div><label for="delay">Pickup in (minutes)</label><input id="delay" type="number" min="1" max="360" value="5" inputmode="numeric"></div>
+  <div class="seg fit" id="delay-seg" style="align-self:end"><button type="button" data-delay="5" aria-pressed="true">5</button><button type="button" data-delay="15">15</button><button type="button" data-delay="30">30</button></div></div>
+ <p class="note">Drivers near you send their own fare offers. You pick one, or none. Test payment only.</p>
+ <button class="primary" id="request" disabled>Request ride</button>
+ <div class="history stack" id="history-box" hidden><h3>Recent rides</h3><div id="history"></div></div>
+</section>
+
+<section id="ride" class="stack" hidden>
+ <div><div class="row"><p class="faint" id="ride-when"></p><button class="ghost fit" id="refresh" style="min-height:34px;padding:4px 12px;font-size:13px">Refresh</button></div><p class="state" id="ride-status" data-status="">—</p><div class="steps" id="steps"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <p class="muted small" id="ride-hint" style="margin-top:10px"></p><input type="hidden" id="ride-id"></div>
+ <div class="card"><dl class="kv"><dt>From</dt><dd id="ride-from">—</dd><dt>To</dt><dd id="ride-to">—</dd><dt>Riders</dt><dd id="ride-seats">—</dd><dt>Payment</dt><dd><span class="chip" id="payment-status">—</span></dd></dl></div>
+
+ <div class="stack" id="offers-box" hidden>
+  <button class="primary" id="discover">Send to nearby drivers</button>
+  <p class="small muted" id="discover-result" role="status"></p>
+  <div id="offer-list" role="radiogroup" aria-label="Fare offers"></div>
+  <button class="primary" id="reserve" disabled>Book</button>
+ </div>
+
+ <div class="card stack" id="vehicle-box" hidden>
+  <h3>Check your car</h3>
+  <div id="ride-vehicle"></div>
+  <p class="faint">Only get in if the plate matches. Your driver must enter your PIN to start the trip.</p>
+ </div>
+ <div class="card stack" id="ready-box" hidden>
+  <div class="row"><h3>Let your driver know</h3><span class="chip fit" id="readiness-state">Not confirmed</span></div>
+  <div class="row"><button class="ghost" id="coming-out">Coming out</button><button class="ghost" id="at-car">At the car</button></div>
+ </div>
+ <div class="card stack" id="pin-box" hidden>
+  <h3>Your pickup PIN</h3><p class="small muted">Say it to your driver in person when you're at the car. Never share it in a message.</p>
+  <button class="primary" id="issue-pin">Show my PIN</button><div class="pin-code" id="pin-output" hidden aria-live="polite"></div>
+ </div>
+ <div class="card stack" id="safety-box" hidden>
+  <h3>Safety</h3>
+  <p class="small muted">In an emergency, call 911. Your trip and its route are recorded in this test system. In-app support cases and trip sharing are not available in this test runtime.</p>
+ </div>
+
+ <div class="card stack" id="receipt-box" hidden>
+  <p class="faint">Receipt · test payment</p>
+  <p class="receipt-amt" id="receipt-amount">—</p>
+  <dl class="kv"><dt>Payment</dt><dd id="receipt-payment">—</dd><dt>Completed</dt><dd id="receipt-completed">—</dd><dt>Distance</dt><dd id="receipt-distance">—</dd></dl>
+  <p class="faint" id="receipt-note"></p>
+  <button class="ghost" id="receipt">Refresh receipt</button>
+ </div>
+ <div class="row"><button class="ghost" id="back">New ride</button><button class="danger" id="passenger-cancel" hidden>Cancel ride</button></div>
+</section>
+<div id="toast" class="alert" role="alert" aria-live="assertive"></div>
+</main>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const sheet = $("sheet");
+let csrf = null, status = null, mapView = null, busy = false, ride = null, route = null, poll = null, offerChoice = null;
+const keys = new Map();
+const plan = { from: null, to: null, active: "from", pin: null, quote: null, seats: 2 };
+const LABEL = { REQUESTED: "Finding your driver", RESERVED_TEST: "Booked", ASSIGNED_TEST: "Driver on the way",
+  ARRIVED_TEST: "Your driver is here", IN_PROGRESS_TEST: "On your way", COMPLETED_TEST: "You've arrived", CANCELED: "Canceled" };
+const STEP = { REQUESTED: 1, RESERVED_TEST: 2, ASSIGNED_TEST: 3, ARRIVED_TEST: 4, IN_PROGRESS_TEST: 5, COMPLETED_TEST: 6 };
+const HINT = { REQUESTED: "Send your request to drivers online near your pickup, then choose a fare.",
+  RESERVED_TEST: "Your booking is held. Your driver confirms the car next.",
+  ASSIGNED_TEST: "Your driver is heading to your pickup. Check the plate before you get in.",
+  ARRIVED_TEST: "Meet your driver at the car and say your PIN.", IN_PROGRESS_TEST: "Heading to your drop-off.",
+  COMPLETED_TEST: "Thanks for riding with RideGuru.", CANCELED: "This ride was canceled." };
+const ERR = { OUTSIDE_SERVICE_AREA: "That spot is outside the RideGuru service area.", TRIP_TOO_SHORT: "Pickup and drop-off are too close together.",
+  NO_ROAD_NEARBY: "No road near that pin. Move it onto a street.", OUTSIDE_MAP: "That spot is outside the street map.",
+  QUERY_TOO_SHORT: "Type at least three letters.", PLACES_UNAVAILABLE: "Exact places can only be set before drivers are invited.",
+  DISPATCH_STALE: "This ride changed. Refreshed; try again.", VERSION_CONFLICT: "This ride changed. Refreshed; try again." };
+const money = c => "$" + (c / 100).toFixed(2);
+const miles = m => (m / 1609.344).toFixed(m < 16093 ? 1 : 0) + " mi";
+const mins = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; };
+const time = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function toast(text, info) { $("toast").textContent = text || ""; $("toast").className = info ? "alert info" : "alert"; }
+function setBusy(v) { busy = v; sheet.setAttribute("aria-busy", String(v)); }
+
+async function api(action, body = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (csrf) headers.Authorization = "Bearer " + csrf;
+  let r, data;
+  try { r = await fetch("/pg-preview/" + action, { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(body), cache: "no-store" }); }
+  catch { throw new Error("Server unavailable. Check your connection, then refresh to confirm."); }
+  try { data = await r.json(); } catch { throw new Error("Unexpected server response. Refresh to confirm."); }
+  if (!r.ok) { if (r.status === 401 && action !== "login") signedOut(); const e = new Error(ERR[data.error] || data.error || "Request failed"); e.code = data.error; throw e; }
+  return data;
+}
+// The same request path as the other RideGuru pages (browser tests call it to prove server refusals).
+// It grants nothing: every action is authorized by the server from the HttpOnly session.
+window.api = api;
+function change(action, fields) { const sig = action + ":" + JSON.stringify(fields); if (!keys.has(sig)) keys.set(sig, crypto.randomUUID()); return api(action, { ...fields, key: keys.get(sig) }); }
+function bind(id, fn) { $(id).addEventListener(id === "login" ? "submit" : "click", async e => { e.preventDefault(); if (busy) return; setBusy(true); toast(""); try { await fn(e); } catch (err) { toast(err.message); } finally { setBusy(false); } }); }
+function show(id, on) { $(id).hidden = !on; }
+function view(name) { for (const v of ["signin", "plan", "ride"]) show(v, v === name); document.body.dataset.view = name; }
+
+// ---- map -----------------------------------------------------------------------------------
+function mapOff(reason) {
+  const text = { MAP_DATA_NOT_CONFIGURED: "No street map data is installed on this server yet.", MAP_DATA_MISSING: "The street map data folder is missing.",
+    MAP_DATA_INVALID: "The street map data failed its integrity check.", MAP_DATA_VERSION: "The street map data has an unsupported format.", MAP_RUNTIME_MISSING: "This server is missing the map reader (numpy).",
+    WEBGL_UNAVAILABLE: "This browser cannot draw the map (WebGL is off).", WEBGL_LOST: "The map stopped drawing. Reload to try again.",
+    MAP_DATA_UNAVAILABLE: "Street tiles stopped loading from this server.", MAP_LOAD_TIMEOUT: "The street map did not finish loading." }[reason] || "The street map is not available.";
+  $("map-off-reason").textContent = text + " Booking by service area still works; no streets are shown rather than made-up ones.";
+  show("map-off", true); $("map").hidden = true; document.body.dataset.map = "unavailable"; document.body.dataset.mapReason = reason;
+  mapView = null; plan.pin = null; pinMode(null); fallback(true);
+}
+async function startMap() {
+  if (!status.available) return mapOff(status.reason);
+  const { mountPassengerMap } = await import("/map/passenger-map.mjs");
+  const c = status.areas.find(a => a.area === "Downtown");
+  mapView = mountPassengerMap($("map"), { center: c, onFail: mapOff,
+    onPick: p => { if (plan.pin && !busy) setPoint(plan.pin, p, true); },
+    onDrag: (kind, p) => setPoint(kind === "pickup" ? "from" : "to", p, true) });
+  if (!mapView) return;
+  const timer = setTimeout(() => { if (document.body.dataset.map !== "ready") mapOff("MAP_LOAD_TIMEOUT"); }, 20000);
+  mapView.ready.then(() => { clearTimeout(timer); if (mapView) { document.body.dataset.map = "ready"; drawPlan(); } });
+}
+function pinMode(which) {
+  plan.pin = which;
+  $("from-pin").setAttribute("aria-pressed", String(which === "from")); $("to-pin").setAttribute("aria-pressed", String(which === "to"));
+  show("pin-help", !!which && !!mapView);
+}
+function drawPlan() {
+  if (!mapView) return;
+  const editable = document.body.dataset.view === "plan";
+  mapView.setPoint("pickup", plan.from, { draggable: editable, label: "Pickup: " + (plan.from?.label || "") });
+  mapView.setPoint("dropoff", plan.to, { draggable: editable, label: "Drop-off: " + (plan.to?.label || "") });
+  mapView.setRoute(plan.quote?.route?.geometry || null);
+  mapView.fit([...(plan.quote?.route?.geometry || []), plan.from && [plan.from.lon, plan.from.lat], plan.to && [plan.to.lon, plan.to.lat]], fitPad());
+}
+const fitPad = () => innerWidth >= 900 ? { top: 110, bottom: 70, left: 490, right: 110 }
+  : { top: 100, bottom: Math.min(sheet.getBoundingClientRect().height, innerHeight * .62) + 40, left: 48, right: 64 };
+
+// ---- planning --------------------------------------------------------------------------------
+function fallback(on) {
+  show("area-fallback", on); $("where").hidden = on; show("trip", false);
+  if (on && !$("pickup").options.length) for (const id of ["pickup", "dropoff"]) {
+    $(id).append(new Option(id === "pickup" ? "Choose pickup area" : "Choose drop-off area", ""));
+    for (const a of status.areas) $(id).append(new Option(a.area + (a.airport ? " airport" : ""), a.area));
+  }
+  ready();
+}
+function ready() {
+  const exact = !$("where").hidden;
+  $("request").disabled = exact ? !(plan.from && plan.to && plan.quote) : !($("pickup").value && $("dropoff").value);
+}
+async function setPoint(which, p, reverse) {
+  plan[which] = { ...p }; plan.quote = null; ready();
+  const input = $(which + "-q"), meta = $(which + "-meta");
+  if (reverse) {
+    input.value = "Finding address…";
+    try { const r = await api("place_reverse", { point: { lat: p.lat, lon: p.lon } });
+      plan[which] = { lat: p.lat, lon: p.lon, label: r.title, area: r.area };
+      input.value = r.title; meta.textContent = r.area ? r.detail + " · " + r.area + " area" : "Outside the service area";
+    } catch (err) { plan[which] = null; input.value = ""; meta.textContent = ""; toast(err.message); }
+  }
+  drawPlan(); await quote();
+}
+async function quote() {
+  if (plan.from) refreshNearby(plan.from);
+  if (!plan.from || !plan.to) { show("trip", false); return; }
+  try {
+    const q = await api("trip_quote", { pickup: { lat: plan.from.lat, lon: plan.from.lon }, dropoff: { lat: plan.to.lat, lon: plan.to.lon }, seats: plan.seats });
+    plan.quote = q; show("trip", true);
+    if (q.route?.distance_m) { $("trip-distance").textContent = miles(q.route.distance_m); $("trip-time").textContent = mins(q.route.duration_s);
+      $("trip-basis").textContent = q.route.basis; }
+    else { $("trip-distance").textContent = "—"; $("trip-time").textContent = "—";
+      $("trip-basis").textContent = "Road route unavailable (" + (q.route?.unavailable || "no data") + "). Drivers still see your service areas."; }
+    renderNearby(q.nearby);
+  } catch (err) { plan.quote = null; show("trip", false); toast(err.message); }
+  drawPlan(); ready();
+}
+async function refreshNearby(p) { try { renderNearby(await api("nearby_cars", { point: { lat: p.lat, lon: p.lon }, seats: plan.seats })); } catch { renderNearby(null); } }
+function renderNearby(n) {
+  const box = $("nearby");
+  if (!n || (!n.available && !n.total)) { box.className = "card cars none"; $("nearby-count").textContent = "?"; $("nearby-text").textContent = "Nearby cars unavailable right now."; $("nearby-eta").textContent = "Your request still goes to dispatch."; mapView?.setAreas([]); return; }
+  box.className = "card cars" + (n.total ? "" : " none"); $("nearby-count").textContent = n.total;
+  $("nearby-text").textContent = n.total ? n.total + (n.total === 1 ? " car" : " cars") + " online near your pickup" : "No cars online near your pickup right now";
+  $("nearby-eta").textContent = n.eta ? "About " + n.eta.minutes_low + "–" + n.eta.minutes_high + " min away (from the " + n.eta.from_area + " area centre). " + "No live traffic." : (n.total ? "" : "You can still request; drivers who come online can be invited.");
+  box.title = n.note || ""; mapView?.setAreas(n.areas);
+}
+// search
+let searchTimer = null, results = [], selected = -1;
+function closeResults() { show("results", false); for (const w of ["from", "to"]) $(w + "-q").setAttribute("aria-expanded", "false"); results = []; selected = -1; }
+function renderResults(list, empty) {
+  const ul = $("results"); ul.replaceChildren(); results = list; selected = list.length ? 0 : -1;
+  if (!list.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = empty; ul.append(li); }
+  list.forEach((r, i) => { const li = document.createElement("li"); li.role = "option"; li.id = "result-" + i; li.dataset.index = i;
+    li.setAttribute("aria-selected", String(i === selected));
+    const t = document.createElement("div"); t.className = "t"; t.textContent = r.title;
+    const d = document.createElement("div"); d.className = "d"; d.textContent = [r.detail, r.area ? r.area + " area" : "Outside service area"].filter(Boolean).join(" · ");
+    li.append(t, d); li.addEventListener("mousedown", e => { e.preventDefault(); choose(i); }); ul.append(li); });
+  show("results", true); $(plan.active + "-q").setAttribute("aria-expanded", "true");
+}
+function choose(i) {
+  const r = results[i]; if (!r) return; closeResults(); pinMode(null);
+  if (!r.area) { toast(ERR.OUTSIDE_SERVICE_AREA); return; }
+  $(plan.active + "-q").value = r.title; $(plan.active + "-meta").textContent = r.detail + " · " + r.area + " area";
+  setPoint(plan.active, { lat: r.lat, lon: r.lon, label: r.title, area: r.area }, false);
+  if (plan.active === "from" && !plan.to) $("to-q").focus();
+}
+for (const w of ["from", "to"]) {
+  const input = $(w + "-q");
+  input.addEventListener("focus", () => { plan.active = w; });
+  input.addEventListener("input", () => {
+    plan.active = w; plan[w] = null; plan.quote = null; $(w + "-meta").textContent = ""; ready(); clearTimeout(searchTimer);
+    const q = input.value.trim(); if (q.length < 3) { closeResults(); return; }
+    searchTimer = setTimeout(async () => {
+      try { const near = plan.from && w === "to" ? { lat: plan.from.lat, lon: plan.from.lon } : null;
+        const r = await api("place_search", { q, near });
+        if (input.value.trim() !== q) return;
+        renderResults(r.available ? r.results : [], r.available ? "No matching places in the Houston map." : "Search unavailable on this server.");
+      } catch (err) { renderResults([], err.message); }
+    }, 220);
+  });
+  input.addEventListener("keydown", e => {
+    if ($("results").hidden || !results.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); selected = (selected + (e.key === "ArrowDown" ? 1 : results.length - 1)) % results.length;
+      [...$("results").children].forEach((li, i) => li.setAttribute("aria-selected", String(i === selected))); input.setAttribute("aria-activedescendant", "result-" + selected); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(selected); } else if (e.key === "Escape") closeResults();
+  });
+  input.addEventListener("blur", () => setTimeout(closeResults, 120));
+  $(w + "-pin").addEventListener("click", () => { plan.active = w; pinMode(plan.pin === w ? null : w); if (plan.pin && !mapView) toast("The street map is unavailable."); });
+}
+$("use-centre").addEventListener("click", () => { if (mapView && plan.pin) setPoint(plan.pin, mapView.center(), true); });
+for (const id of ["pickup", "dropoff"]) $(id).addEventListener("change", ready);
+$("seat-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; plan.seats = +b.dataset.seats; $("seats").value = plan.seats;
+  for (const x of $("seat-seg").children) x.setAttribute("aria-pressed", String(x === b)); if (plan.from) quote(); });
+$("delay-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; $("delay").value = b.dataset.delay;
+  for (const x of $("delay-seg").children) x.setAttribute("aria-pressed", String(x === b)); });
+$("delay").addEventListener("input", () => { for (const x of $("delay-seg").children) x.setAttribute("aria-pressed", String(x.dataset.delay === $("delay").value)); });
+
+let draft = null;
+bind("request", async () => {
+  const exact = !$("where").hidden, delay = Number($("delay").value);
+  if (!Number.isInteger(delay) || delay < 1 || delay > 360) throw new Error("Choose a pickup time from 1 to 360 minutes.");
+  if (!draft) {
+    const start = new Date(Date.now() + delay * 60000);
+    draft = { start: start.toISOString(), end: new Date(+start + 3600000).toISOString(), seats: plan.seats,
+      pickup: exact ? plan.from.area : $("pickup").value, dropoff: exact ? plan.to.area : $("dropoff").value,
+      places: exact ? { pickup: { lat: plan.from.lat, lon: plan.from.lon, label: plan.from.label.slice(0, 160) },
+        dropoff: { lat: plan.to.lat, lon: plan.to.lon, label: plan.to.label.slice(0, 160) } } : null };
+  }
+  const { pickup, dropoff, places, ...fields } = draft;
+  const r = await change("request", fields);
+  await api("set_pickup", { ride_id: r.ride_id, version: r.version, pickup, mode: "NEARBY" });
+  await change("set_dropoff", { ride_id: r.ride_id, version: r.version, dropoff });
+  if (places) { try { await api("set_places", { ride_id: r.ride_id, version: r.version, ...places }); }
+    catch (err) { toast("Booked by service area; exact places were not saved (" + err.message + ")."); } }
+  draft = null; await openRide(r.ride_id);
+});
+
+// ---- ride ------------------------------------------------------------------------------------
+function ctx() { return { ride_id: ride.ride_id, version: ride.version }; }
+async function openRide(id) {
+  ride = null; route = null; offerChoice = null; $("ride-id").value = id; $("pin-output").hidden = true; show("receipt-box", false);
+  $("payment-status").textContent = "—"; $("payment-status").className = "chip"; $("discover-result").textContent = "";
+  view("ride"); await refresh(true); startPoll();
+}
+async function refresh(full) {
+  const id = $("ride-id").value; if (!id) return;
+  const r = await api("passenger_ride", { ride_id: id });
+  if ($("ride-id").value !== id) return;
+  const changed = !ride || ride.status !== r.status; ride = r;
+  if (full || changed) { try { route = await api("ride_route", { ride_id: id }); } catch { route = null; } }
+  render(changed || full);
+}
+function render(moved) {
+  const s = ride.status;
+  $("ride-status").textContent = LABEL[s] || s; $("ride-status").dataset.status = s; $("ride-hint").textContent = HINT[s] || "";
+  [...$("steps").children].forEach((x, i) => x.classList.toggle("on", i < (STEP[s] || 0)));
+  $("ride-when").textContent = "Pickup " + time(ride.start) + "–" + time(ride.end);
+  $("ride-from").textContent = route?.pickup?.label || (ride.pickup ? ride.pickup + " (service area)" : "—");
+  $("ride-to").textContent = route?.dropoff?.label || (ride.dropoff ? ride.dropoff + " (service area)" : "—");
+  $("ride-seats").textContent = ride.seats;
+  show("offers-box", s === "REQUESTED"); renderOffers();
+  const v = ride.assigned_vehicle, assigned = ["ASSIGNED_TEST", "ARRIVED_TEST", "IN_PROGRESS_TEST"].includes(s);
+  show("vehicle-box", !!v && assigned);
+  const box = $("ride-vehicle"); box.replaceChildren();
+  if (v) { const p = document.createElement("p"); p.style.fontWeight = "650";
+    p.textContent = v.details_available ? v.make + " " + v.model + " · " + v.seats + " seats" : v.seats + "-seat test vehicle (details unavailable)"; box.append(p);
+    if (v.details_available && v.plate) { const plate = document.createElement("span"); plate.className = "plate"; plate.id = "ride-plate"; plate.textContent = v.plate; box.append(plate); } }
+  const prestart = ["ASSIGNED_TEST", "ARRIVED_TEST"].includes(s) && ride.readiness != null;
+  show("ready-box", prestart);
+  $("readiness-state").textContent = { COMING_OUT: "Coming out", AT_CAR: "At the car", UNKNOWN: "Not confirmed" }[ride.readiness] || "Not confirmed";
+  show("pin-box", s === "ARRIVED_TEST"); show("safety-box", assigned);
+  show("passenger-cancel", ["REQUESTED", "RESERVED_TEST", "ASSIGNED_TEST", "ARRIVED_TEST"].includes(s));
+  if (s === "COMPLETED_TEST" && moved) receipt().catch(err => toast(err.message));
+  if (["COMPLETED_TEST", "CANCELED"].includes(s)) stopPoll();
+  if (mapView && moved) {
+    const pk = route?.pickup || area(ride.pickup), dp = route?.dropoff || area(ride.dropoff);
+    mapView.setPoint("pickup", pk, { label: "Pickup" }); mapView.setPoint("dropoff", dp, { label: "Drop-off" });
+    mapView.setRoute(route?.route?.geometry || null); mapView.setAreas([]);
+    mapView.fit([...(route?.route?.geometry || []), pk && [pk.lon, pk.lat], dp && [dp.lon, dp.lat]], fitPad());
+  }
+}
+const area = name => { const a = status?.areas.find(x => x.area === name); return a ? { lat: a.lat, lon: a.lon } : null; };
+function renderOffers() {
+  const list = $("offer-list"), offers = ride.status === "REQUESTED" ? ride.offers || [] : [];
+  if (offerChoice && !offers.some(o => o.offer_id === offerChoice)) offerChoice = null;
+  list.replaceChildren();
+  const dist = route?.recorded?.distance_m;
+  for (const o of offers) {
+    const label = document.createElement("label"); label.className = "offer"; label.dataset.offer = o.offer_id;
+    const input = document.createElement("input"); input.type = "radio"; input.name = "offer"; input.value = o.offer_id; input.checked = o.offer_id === offerChoice;
+    input.addEventListener("change", () => { offerChoice = o.offer_id; $("reserve").disabled = false; $("reserve").textContent = "Book for " + money(o.fare_cents); });
+    const body = document.createElement("div"); body.style.flex = "1";
+    const fare = document.createElement("div"); fare.className = "fare"; fare.textContent = money(o.fare_cents);
+    const info = document.createElement("div"); info.className = "faint";
+    info.textContent = (dist ? (o.fare_cents / 100 / (dist / 1609.344)).toFixed(2) + " per mile · " : "") + "Offer valid until " + time(o.expires_at);
+    body.append(fare, info); label.append(input, body); list.append(label);
+  }
+  if (!offers.length) { const p = document.createElement("p"); p.className = "small muted"; p.textContent = "No fare offers yet. Offers appear here as drivers respond."; list.append(p); }
+  $("reserve").disabled = !offerChoice; if (!offerChoice) $("reserve").textContent = "Book";
+}
+function startPoll() { stopPoll(); poll = setInterval(() => { if (!busy && document.visibilityState === "visible") refresh(false).catch(() => {}); }, 4000); }
+function stopPoll() { clearInterval(poll); poll = null; }
+function payment(r) { if (!r.payment_status) return; $("payment-status").textContent = r.payment_status; $("payment-status").className = "chip" + (/AUTHORIZED|CAPTURED/.test(r.payment_status) ? " ok" : ""); }
+bind("discover", async () => { const r = await api("discover", { ...ctx(), limit: 2 }); $("discover-result").textContent = r.created
+  ? "Sent to " + r.created + (r.created === 1 ? " driver" : " drivers") + " near your pickup." : "No eligible drivers were online near your pickup. Try again shortly."; await refresh(false); });
+bind("refresh", async () => { await refresh(false); });
+bind("reserve", async () => { if (!offerChoice) throw new Error("Choose a fare offer first."); const r = await change("reserve", { ...ctx(), offer_id: offerChoice }); payment(r); await refresh(false); });
+async function readiness(state) { if (!ride || !["ASSIGNED_TEST", "ARRIVED_TEST"].includes(ride.status)) throw new Error("Refresh the ride first.");
+  const fields = { ...ctx(), state }; await change("set_readiness", fields); keys.delete("set_readiness:" + JSON.stringify(fields)); await refresh(false); }
+bind("coming-out", () => readiness("COMING_OUT")); bind("at-car", () => readiness("AT_CAR"));
+bind("issue-pin", async () => { const r = await change("issue_pickup_pin", ctx()); $("pin-output").textContent = r.pin; $("pin-output").hidden = false; });
+async function receipt() {
+  const c = ctx(), r = await api("completion_status", { ride_id: c.ride_id }), done = new Date(r.completed_at);
+  if (r.ride_id !== c.ride_id || r.status !== "COMPLETED_TEST" || r.synthetic !== true || !Number.isSafeInteger(r.fare_cents) || r.fare_cents < 1 || r.currency !== "USD" || !Number.isFinite(+done))
+    throw new Error("Receipt could not be verified for this ride.");
+  show("receipt-box", true); $("receipt-amount").textContent = money(r.fare_cents) + " " + r.currency; $("receipt-payment").textContent = r.payment_status;
+  $("receipt-completed").textContent = done.toLocaleString(); payment(r);
+  const d = route?.recorded?.distance_m; $("receipt-distance").textContent = d ? miles(d) + " (planned road route)" : "Not recorded";
+  $("receipt-note").textContent = r.payment_status === "CAPTURED_TEST" ? "Simulated payment recorded in the test ledger. No card was charged." : "Ride completed; simulated payment capture is not confirmed yet.";
+}
+bind("receipt", receipt);
+bind("passenger-cancel", async () => { const a = ["ASSIGNED_TEST", "ARRIVED_TEST"].includes(ride.status) ? "cancel_assignment" : "cancel"; await change(a, ctx()); await refresh(true); });
+bind("back", async () => { stopPoll(); ride = null; $("ride-id").value = ""; await toPlan(); });
+
+// ---- session ---------------------------------------------------------------------------------
+async function toPlan() {
+  view("plan"); drawPlan(); if (mapView) mapView.setAreas([]); ready();
+  try { const rows = await api("history", { limit: 6 }); const box = $("history"); box.replaceChildren(); show("history-box", rows.length > 0);
+    for (const h of rows) { const b = document.createElement("button"); b.dataset.ride = h.ride_id;
+      const a = document.createElement("span"); a.textContent = LABEL[h.status] || h.status; const t = document.createElement("span"); t.className = "faint"; t.textContent = new Date(h.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      b.append(a, t); b.addEventListener("click", () => openRide(h.ride_id).catch(err => toast(err.message))); box.append(b); } } catch { show("history-box", false); }
+  if (plan.from) refreshNearby(plan.from);
+}
+function signedOut() { stopPoll(); csrf = null; ride = null; keys.clear(); show("who", false); view("signin"); $("password").value = ""; }
+bind("login", async () => {
+  const username = $("username").value, data = await api("login", { username, password: $("password").value });
+  $("password").value = ""; if (data.role !== "passenger") { await api("logout").catch(() => {}); csrf = null; throw new Error("This app is for passengers. Drivers use /driver."); }
+  csrf = data.csrf; status = await api("map_status");
+  $("identity").textContent = username + " · passenger"; show("who", true);
+  if (!status.search) fallback(true);
+  if (!status.available) mapOff(status.reason); else await startMap().catch(() => mapOff("WEBGL_UNAVAILABLE"));
+  await toPlan();
+});
+bind("logout", async () => { await api("logout"); signedOut(); });
+addEventListener("resize", () => mapView?.resize());
+view("signin");
+</script>
+</body>
+</html>

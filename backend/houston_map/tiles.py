@@ -9,7 +9,10 @@ import threading
 from collections import OrderedDict
 from math import atan, exp, log, pi, radians, sinh, tan
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:          # map features then answer MAP_RUNTIME_MISSING; the rest of the runtime is unaffected
+    np = None
 
 EXTENT = 4096
 MIN_Z, MAX_Z = 9, 16
@@ -172,6 +175,10 @@ class Tiles:
     def tile(self, z, x, y):
         if not (MIN_Z <= z <= MAX_Z and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
             return None
+        w, so, e, n = tile_bounds(z, x, y)
+        bw, bs, be, bn = self.ds.bbox
+        if e < bw or w > be or n < bs or so > bn:
+            return None                       # outside the dataset: no tile, not an empty one
         key = (z, x, y)
         with self._lock:
             if key in self._cache:

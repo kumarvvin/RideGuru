@@ -1013,9 +1013,10 @@ def _load_map_places(preview):
 
 
 _TILE = re.compile(r"/map/tiles/([0-9]{1,2})/([0-9]{1,6})/([0-9]{1,6})\.mvt")
-_GLYPH = re.compile(r"/map/fonts/(Inter Regular|Inter Medium)(?:,[A-Za-z ]{1,40})?/((?:0|256|8192)-(?:255|511|8447))\.pbf")
+_GLYPH = re.compile(r"/map/fonts/(Inter-Regular|Inter-Medium)(?:,[A-Za-z-]{1,40})?/((?:0|256|8192)-(?:255|511|8447))\.pbf")
 _MAP_FILES = {"/vendor/maplibre-gl/maplibre-gl.mjs", "/vendor/maplibre-gl/maplibre-gl-worker.mjs",
-              "/vendor/maplibre-gl/maplibre-gl.css", "/vendor/maplibre-gl/LICENSE.txt", "/map/fonts/LICENSE.txt"}
+              "/vendor/maplibre-gl/maplibre-gl.css", "/vendor/maplibre-gl/LICENSE.txt", "/map/fonts/LICENSE.txt",
+              "/map/passenger-map.mjs"}
 _tiles = {}
 
 
@@ -1134,7 +1135,9 @@ def serve_preview_request(handler, runtime):
         if handler.server.config.mode not in ("local","container-local"):
             raise Problem(403,"PostgreSQL core preview is local only")
         parts = handler.validate()
-        if parts.query:
+        # The vendored MapLibre runtime names its own worker with its version: the one query allowed.
+        if parts.query and not (handler.command=="GET" and parts.path=="/vendor/maplibre-gl/maplibre-gl-worker.mjs"
+                                and parts.query=="v=6.23.1"):
             raise Problem(400,"Unexpected query")
         body = _http_body(handler)
         path = parts.path

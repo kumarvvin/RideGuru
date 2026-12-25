@@ -378,7 +378,7 @@ class PostgresPassengerMap:
                                   p.distance_m,p.duration_s,p.dataset_id,
                                   (SELECT h.driver_id FROM reservation h JOIN synthetic_assignment_snapshot a
                                      ON a.reservation_id=h.id WHERE h.ride_id=r.id AND h.status='HELD_TEST')
-                           FROM ride r JOIN ride_place p ON p.ride_id=r.id WHERE r.id=%s FOR SHARE OF r""", (ride,))
+                           FROM ride r LEFT JOIN ride_place p ON p.ride_id=r.id WHERE r.id=%s FOR SHARE OF r""", (ride,))
             row = cur.fetchone()
         if row is None:
             raise ReservationError("NOT_FOUND")
@@ -394,13 +394,16 @@ class PostgresPassengerMap:
                 raise ReservationError("NOT_FOUND")
             show_pickup = status in ("ASSIGNED_TEST", "ARRIVED_TEST")
             show_dropoff = status == "IN_PROGRESS_TEST"
+        if row[13] is None:          # booked by service area only: nothing exact to show
+            return {"ride_id": ride, "status": status, "places": False, "pickup": None, "dropoff": None,
+                    "route": None, "recorded": None, "synthetic": True}
         ds, reason = self._dataset()
         route = None
         if show_pickup and show_dropoff and ds is not None and ds.id == row[13]:
             route = self._route(ds, pickup, dropoff)
         elif ds is None:
             route = {"unavailable": reason}
-        return {"ride_id": ride, "status": status, "pickup": pickup if show_pickup else None,
+        return {"ride_id": ride, "status": status, "places": True, "pickup": pickup if show_pickup else None,
                 "dropoff": dropoff if show_dropoff else None, "route": route,
                 "recorded": {"source": row[10], "distance_m": row[11], "duration_s": row[12]}
                 if role == "passenger" else None, "synthetic": True}

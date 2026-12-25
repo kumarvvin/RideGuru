@@ -4,11 +4,13 @@
 Real PostgreSQL 16, Redis 7 and Chromium; desktop and 390px. No mocked API, intercepted response,
 direct SQL write or test clock: every step is a click in the page that the person in that role uses.
 
-    passenger /app    request -> discover -> choose offer -> reserve -> coming out -> PIN -> receipt
+    passenger /app    street search -> road route -> nearby cars -> request -> discover -> fare choice
+                      -> reserve -> check car -> coming out -> PIN -> receipt          (#243 map-first app)
     driver    /driver online -> offer -> confirm vehicle -> arrive -> PIN start -> complete -> earnings
     staff     /admin  the same ride completed, captured fare in finance, audit-safe read-only role
 
-Every browser request must stay on the runtime's own origin.
+Every browser request must stay on the runtime's own origin. The streets are the SYNTHETIC fixture
+(tests/map_fixture.py) served by the real local map pipeline.
 """
 from datetime import datetime, timedelta, timezone
 import os
@@ -18,12 +20,14 @@ import unittest
 from urllib.parse import urlsplit
 
 from backend.postgres_console_reads import ride_ref
-from e2e_pg_admin_console import LAYOUTS, StaffConsoleBrowser
+from e2e_pg_admin_console import LAYOUTS
+from e2e_pg_passenger_map import PassengerMapBrowser
 
 
-class V1Acceptance(StaffConsoleBrowser):
+class V1Acceptance(PassengerMapBrowser):
     def test_passenger_driver_and_staff_on_one_runtime(self):
         from playwright.sync_api import sync_playwright, expect
+        self.fixture_map()
         runtime, host, port, pw = self.runtime()
         origin = "http://" + host
         shots = os.environ.get("RIDEGURU_E2E_SHOTS")
@@ -68,8 +72,10 @@ class V1Acceptance(StaffConsoleBrowser):
                     rider.fill("#password", pw["rider_one"])
                     rider.click("#login button")
                     expect(rider.locator("#identity")).to_have_text("rider_one · passenger")
-                    expect(rider.locator("#session")).to_have_attribute("aria-busy", "false")
-                    expect(rider.locator("#driver")).to_be_hidden()          # no driver controls for a passenger
+                    expect(rider.locator("#sheet")).to_have_attribute("aria-busy", "false")
+                    expect(rider.locator("#plan")).to_be_visible()
+                    expect(rider.locator("body")).to_have_attribute("data-map", "ready", timeout=15000)
+                    self.assertEqual(rider.locator("#assign, #offer, #go-online").count(), 0)   # no driver controls
                     driver.select_option("#username", "driver_one")
                     driver.fill("#password", pw["driver_one"])
                     driver.click("button[type=submit]")
@@ -78,26 +84,43 @@ class V1Acceptance(StaffConsoleBrowser):
                     for page in (rider, driver, staff):
                         self.assertTrue(page.evaluate("localStorage.length === 0 && sessionStorage.length === 0"))
 
-                    # 1. Passenger requests IAH -> Katy, a minute from now.
-                    rider.select_option("#pickup", "IAH")
-                    rider.select_option("#dropoff", "Katy")
+                    # 1. Driver goes online at IAH (real Redis presence).
+                    driver.select_option("#location", "IAH")
+                    driver.click("#go-online")
+                    expect(driver.locator("#online-pill")).to_have_text("Online")
+
+                    # 2. Passenger finds the terminal and a Katy street address, sees the road route and the
+                    #    one eligible car near the pickup, and requests a minute from now.
+                    rider.fill("#from-q", "fixture terminal")
+                    expect(rider.locator("#results li").first).to_contain_text("Fixture Terminal A")
+                    rider.press("#from-q", "Enter")
+                    expect(rider.locator("#from-meta")).to_contain_text("IAH area")
+                    expect(rider.locator("#nearby-text")).to_have_text("1 car online near your pickup")
+                    expect(rider.locator("#nearby-eta")).to_contain_text("from the IAH area centre")
+                    rider.fill("#to-q", "120 fixture west street 4")
+                    expect(rider.locator("#results li").first).to_contain_text("120 Fixture West Street 4")
+                    rider.press("#to-q", "Enter")
+                    expect(rider.locator("#to-meta")).to_contain_text("Katy area")
+                    expect(rider.locator("#trip-distance")).to_have_text("33 mi")
+                    expect(rider.locator("#trip-basis")).to_contain_text("no live traffic")
+                    check(rider, "00-passenger-route")
                     rider.fill("#delay", "1")
                     requested_at = datetime.now(timezone.utc)
                     rider.click("#request")
-                    expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                    expect(rider.locator("#ride-status")).to_have_attribute("data-status", "REQUESTED")
+                    expect(rider.locator("#ride-from")).to_have_text("Fixture Terminal A")
+                    expect(rider.locator("#ride-to")).to_have_text("120 Fixture West Street 4")
                     ride = rider.locator("#ride-id").input_value()
                     self.assertTrue(ride)
                     check(rider, "01-passenger-requested")
 
-                    # 2. Driver goes online at IAH; the passenger's discovery invites that driver.
-                    driver.select_option("#location", "IAH")
-                    driver.click("#go-online")
-                    expect(driver.locator("#online-pill")).to_have_text("Online")
+                    # The passenger's discovery invites that driver, who sees only the service areas.
                     rider.click("#discover")
-                    expect(rider.locator("#message")).to_contain_text("1 invitations")
+                    expect(rider.locator("#discover-result")).to_have_text("Sent to 1 driver near your pickup.")
                     driver.click("#refresh-invites")
                     card = driver.locator(f".invite[data-ride='{ride}']")
                     expect(card).to_contain_text("Drop-off: Katy")
+                    expect(card).not_to_contain_text("Fixture")               # no exact place before assignment
                     card.locator(".fare").fill("76.00")
                     card.locator(".offer").click()
                     expect(driver.locator("#ride-state")).to_have_text("Offer sent")
@@ -105,9 +128,14 @@ class V1Acceptance(StaffConsoleBrowser):
 
                     # 3. Passenger chooses that driver's offer and reserves (synthetic authorization).
                     rider.click("#refresh")
-                    expect(rider.locator("#offers option")).to_have_count(2)
-                    rider.locator("#offers").select_option(index=1)
-                    expect(rider.locator("#offer-summary")).to_contain_text("Selected fare: $76.00 USD")
+                    offer = rider.locator("#offer-list .offer")
+                    expect(offer).to_have_count(1)
+                    expect(offer).to_contain_text("$76.00")
+                    expect(offer).to_contain_text("per mile")
+                    expect(rider.locator("#reserve")).to_be_disabled()        # nothing chosen for the passenger
+                    offer.click()
+                    expect(rider.locator("#reserve")).to_have_text("Book for $76.00")
+                    check(rider, "02-passenger-offers")
                     rider.click("#reserve")
                     expect(rider.locator("#payment-status")).to_have_text("AUTHORIZED_TEST")
                     check(rider, "03-passenger-reserved")
@@ -117,10 +145,15 @@ class V1Acceptance(StaffConsoleBrowser):
                     expect(driver.locator("#ride-state")).to_have_text("Booked by passenger")
                     driver.click("#assign")
                     expect(driver.locator("#ride-state")).to_have_text("Heading to pickup")
+                    expect(driver.locator("#nav-exact")).to_have_text("Pickup: Fixture Terminal A")
+                    expect(driver.locator("#nav-note")).to_be_visible()      # optional, tap-only handoff
+                    self.assertTrue(driver.locator("#nav-google").get_attribute("href")
+                                    .startswith("https://www.google.com/maps/dir/?api=1&destination=29.99"))
                     rider.click("#refresh")
-                    expect(rider.locator("#ride-vehicle-row")).to_be_visible()
+                    expect(rider.locator("#vehicle-box")).to_be_visible()
                     expect(rider.locator("#ride-vehicle")).to_have_text("4-seat test vehicle (details unavailable)")
-                    expect(rider.locator("#readiness-panel")).to_be_visible()
+                    expect(rider.locator("#ready-box")).to_be_visible()
+                    expect(rider.locator("#safety-box")).to_contain_text("call 911")
                     rider.click("#coming-out")
                     expect(rider.locator("#readiness-state")).to_contain_text("Coming out")
                     driver.click("#refresh-ride")
@@ -130,7 +163,7 @@ class V1Acceptance(StaffConsoleBrowser):
                     driver.click("#arrive")
                     expect(driver.locator("#ride-state")).to_have_text("At pickup")
                     rider.click("#refresh")
-                    expect(rider.locator("#ride-status")).to_have_text("ARRIVED_TEST")
+                    expect(rider.locator("#ride-status")).to_have_attribute("data-status", "ARRIVED_TEST")
                     rider.click("#issue-pin")
                     expect(rider.locator("#pin-output")).to_be_visible()
                     pin = rider.locator("#pin-output").text_content().strip()
@@ -141,6 +174,7 @@ class V1Acceptance(StaffConsoleBrowser):
                     driver.click("#start")
                     expect(driver.locator("#ride-state")).to_have_text("Trip in progress")
                     expect(driver.locator("#nav-label")).to_have_text("Next stop: drop-off · Katy (test area).")
+                    expect(driver.locator("#nav-exact")).to_have_text("Drop-off: 120 Fixture West Street 4")
                     check(driver, "04-driver-trip")
                     driver.click("#complete")
                     expect(driver.locator("#ride-state")).to_have_text("Trip completed")
@@ -149,11 +183,12 @@ class V1Acceptance(StaffConsoleBrowser):
 
                     # 6. Passenger's persisted receipt.
                     rider.click("#refresh")
-                    expect(rider.locator("#ride-status")).to_have_text("COMPLETED_TEST")
+                    expect(rider.locator("#ride-status")).to_have_attribute("data-status", "COMPLETED_TEST")
                     rider.click("#receipt")
                     expect(rider.locator("#receipt-amount")).to_have_text("$76.00 USD")
                     expect(rider.locator("#receipt-payment")).to_have_text("CAPTURED_TEST")
                     expect(rider.locator("#receipt-note")).to_contain_text("Simulated payment recorded")
+                    expect(rider.locator("#receipt-distance")).to_have_text("33 mi (planned road route)")
                     check(rider, "05-passenger-receipt")
 
                     # 7. Staff see the same ride and the captured fare; the lead's console is read-only.
@@ -183,6 +218,9 @@ class V1Acceptance(StaffConsoleBrowser):
             # Two rides, each with exactly one offer, completion and balanced capture.
             self.assertEqual(c.execute("SELECT count(*) FROM ride WHERE status='COMPLETED_TEST'").fetchone(), (2,))
             self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone(), (2,))
+            # Both rides carry the exact places and the server-computed road route (#243).
+            self.assertEqual(c.execute("SELECT route_source, pickup_area, dropoff_area, count(*) FROM ride_place"
+                                       " GROUP BY 1, 2, 3").fetchall(), [("LOCAL_OSM_ROUTER", "IAH", "Katy", 2)])
             self.assertEqual(c.execute("SELECT side, sum(cents) FROM capture_journal_entry GROUP BY side ORDER BY side")
                              .fetchall(), [("CREDIT", captured), ("DEBIT", captured)])
 

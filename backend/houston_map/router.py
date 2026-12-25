@@ -9,7 +9,10 @@ such: never a straight line passed off as a road.
 from heapq import heappop, heappush
 from math import cos, radians, sqrt
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:          # map features then answer MAP_RUNTIME_MISSING; the rest of the runtime is unaffected
+    np = None
 
 from .dataset import CELL
 

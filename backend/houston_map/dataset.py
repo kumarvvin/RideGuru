@@ -6,7 +6,10 @@ import threading
 from array import array
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:          # map features then answer MAP_RUNTIME_MISSING; the rest of the runtime is unaffected
+    np = None
 
 FORMAT = 1
 ROAD_FILES = ("node_lat", "node_lon", "edge_from", "edge_to", "edge_len", "edge_class", "edge_speed",
@@ -121,6 +124,8 @@ def current():
     folder = os.environ.get("RIDEGURU_MAP_DATA_DIR", "").strip()
     if not folder:
         raise MapUnavailable("MAP_DATA_NOT_CONFIGURED")
+    if np is None:
+        raise MapUnavailable("MAP_RUNTIME_MISSING")
     with _current_lock:
         if _current["folder"] != folder:
             _current.update(folder=folder, dataset=None, error=None)

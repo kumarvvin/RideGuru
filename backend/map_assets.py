@@ -23,6 +23,7 @@ STATIC = {
     "/vendor/maplibre-gl/maplibre-gl-worker.mjs": ("vendor/maplibre-gl/maplibre-gl-worker.mjs", "text/javascript; charset=utf-8", WORKER_CSP),
     "/vendor/maplibre-gl/maplibre-gl.css": ("vendor/maplibre-gl/maplibre-gl.css", "text/css; charset=utf-8", None),
     "/map/mobile-map.mjs": ("map/mobile-map.mjs", "text/javascript; charset=utf-8", None),
+    "/map/passenger-map.mjs": ("map/passenger-map.mjs", "text/javascript; charset=utf-8", None),
     "/map/streets.geojson": ("map/streets.geojson", "application/geo+json", None),
 }
 # Recorded upstream licence, linked from the map's attribution.

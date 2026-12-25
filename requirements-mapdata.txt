@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Only for building the local Houston map dataset (scripts/build_houston_map.py, #243).
+# The runtime reads the built files with numpy alone; it needs none of these.
+# Also needs the osmium-tool command (Debian/Ubuntu: apt-get install osmium-tool) to cut the extract.
+osmium==4.4.0
+numpy>=2.0

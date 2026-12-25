@@ -4,7 +4,7 @@
 The map draws street and place labels with these files, served from the runtime's own origin.
 Default font: Inter (SIL Open Font License 1.1), as installed by the fonts-inter package.
 
-    python3 scripts/build_map_glyphs.py            # Inter Regular and Inter Medium, Latin ranges
+    python3 scripts/build_map_glyphs.py            # Inter-Regular and Inter-Medium, Latin ranges
 """
 import argparse
 from pathlib import Path
@@ -14,8 +14,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 SIZE, BUFFER, RADIUS, CUTOFF = 24, 3, 8, 0.25      # the values MapLibre's glyph shader expects
 RANGES = (0, 256, 8192)                             # Basic Latin + Latin-1, Latin Extended-A/B, punctuation
-FONTS = {"Inter Regular": "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
-         "Inter Medium": "/usr/share/fonts/opentype/inter/Inter-Medium.otf"}
+FONTS = {"Inter-Regular": "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+         "Inter-Medium": "/usr/share/fonts/opentype/inter/Inter-Medium.otf"}
 OUT = Path(__file__).resolve().parents[1] / "web" / "map" / "fonts"
 
 

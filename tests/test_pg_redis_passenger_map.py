@@ -274,6 +274,8 @@ class PassengerMapTests(dispatch.CombinedDispatchTests):
             self.err("MAP_UNAVAILABLE", lambda: self.run_("set_places", {"ride_id": ride, "version": 1,
                                                           "pickup": NORTH, "dropoff": WEST}, self.rider_t))
             self.assertEqual(self.run_("passenger_ride", {"ride_id": ride}, self.rider_t)["status"], "REQUESTED")
+            self.assertEqual(self.run_("ride_route", {"ride_id": ride}, self.rider_t)["places"], False)
+            self.err("NOT_FOUND", lambda: self.run_("ride_route", {"ride_id": ride}, self.other_t))
         with patch.dict(os.environ, {"RIDEGURU_MAP_DATA_DIR": self.mapdir + "/missing"}):
             map_dataset._current.update(folder=None, dataset=None, error=None)
             self.assertEqual(self.run_("map_status", {}, self.rider_t)["reason"], "MAP_DATA_MISSING")
