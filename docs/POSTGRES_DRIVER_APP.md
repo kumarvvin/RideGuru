@@ -12,7 +12,7 @@ The existing SQLite driver app (`web/app.html`), including My business, is uncha
 | 2. Invitations and offers | Refreshes requests, enters a fare and sends an offer | `driver_invitations`, `offer` |
 | 3. Assigned ride | Sees the passenger's booking and their own fare, confirms the vehicle | `driver_ride`, `assign` |
 | 4. Pickup to drop-off | Marks arrived, enters the passenger's PIN (a wrong PIN is refused and counted), starts, completes; retries an unconfirmed test payment with the same command | `arrive`, `start_ride`, `complete_ride`; `release` / `release_assignment` before start |
-| 5. Navigation and earnings | Opens Google or Apple Maps to the pickup area; sees each completed trip's fare and the session total | external link (no server call), `completion_status` |
+| 5. Navigation, history and earnings | Opens Google or Apple Maps to the pickup area. Sees vehicle and driver verification status, the upcoming schedule, and closed-trip history with payment state and captured test gross, paged | external link (no server call), `driver_dashboard` (#221), `completion_status` |
 
 Each write sends one idempotency key per distinct command. A retry after a network error replays the stored result and never books twice; the test retries an offer with the same key and checks there is one offer row.
 
@@ -31,9 +31,9 @@ The page labels each of these "Not available yet" and never simulates a result:
 - **Declining an invitation.** There is no decline action, so the button is disabled with a note that the request expires on its own. The test checks that `/pg-preview/decline` is an unknown action.
 - **Passenger readiness and contact** (flight status, at-curb, notes).
 - **Drop-off.** The runtime records a pickup area only, so navigation goes to pickup.
-- **Vehicle details** (make, model, plate) and **verification expiry**.
-- **Trip history and earnings across sessions.** `history` is passenger-only (403 for a driver). The earnings card lists the trips completed in this page session, each read back from `completion_status`.
-- **Completed trips from earlier sign-ins.** `driver_current_rides` lists active offers and holds only, so a completed trip, including one with an unconfirmed payment, isn't shown after re-login. A reload also resets the CSRF marker; sign in again.
+- **Vehicle details** (make, model, plate) and adding or renewing a vehicle. Verification status and expiry are shown read-only from `driver_dashboard`.
+- **Net earnings, payouts and expenses.** The history card sums `captured_gross_cents` of the listed trips only. That is test gross, not net pay, and not an all-time total.
+- **Retrying an unconfirmed payment after re-login.** Completed trips appear in the dashboard history with their payment state, but the same-key retry is possible only while the page still holds the original completion. A reload also resets the CSRF marker; sign in again.
 - **My business** (customers, invite codes, preferred bookings, proposals). These are in PostgreSQL (#189, #207), but the protected HTTP contract doesn't expose them.
 
 ## What PostgreSQL holds after one trip

@@ -99,7 +99,15 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                     if len(completions) == 1:
                         body["payment_status"] = "AUTHORIZED_TEST"
                     route.fulfill(response=response, json=body)
+                def dashboard_route(route):
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        for row in body["closed"]:
+                            row.update(payment_status="AUTHORIZED_TEST", captured_gross_cents=None)
+                    route.fulfill(response=response, json=body)
                 page.route("**/pg-preview/complete_ride", complete_route)
+                page.route("**/pg-preview/driver_dashboard", dashboard_route)
                 page.route("**/pg-preview/completion_status", status_route)
 
             def check(name):
@@ -123,8 +131,18 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             page.fill("#password", pw[driver_name])
             page.click("button[type=submit]")
             expect(page.locator("#app")).to_be_visible()
-            self.assertEqual(page.locator("#vehicles option").count(), 1)
+            # Sign-in reveals the app before driver_vehicles returns: wait for the real loaded option.
+            expect(page.locator("#vehicles option")).to_have_count(1)
+            expect(page.locator("#vehicle-some")).to_be_visible()
             expect(page.locator("#vehicle-none")).to_be_hidden()
+            expect(page.locator("#go-online")).to_be_enabled()
+            expect(page.locator("#message")).to_contain_text("Signed in.")
+            # Dashboard (#221): read-only vehicle and driver verification, empty history.
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            expect(page.locator("#vehicle-status")).to_contain_text("Verified to")
+            expect(page.locator("#driver-status")).to_contain_text("eligible for rides")
+            expect(page.locator("#history-summary")).to_have_text("No closed bookings yet.")
+            expect(page.locator("#earned")).to_have_text("$0.00")
             page.select_option("#location", "IAH")
             page.click("#go-online")
             expect(page.locator("#online-pill")).to_have_text("Online")
@@ -174,6 +192,9 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
             expect(page.locator("#ride-fare")).to_have_text("$76.00")
             expect(page.locator("#act-arrive")).to_be_visible()
+            expect(page.locator("#schedule li")).to_have_count(1)
+            expect(page.locator("#schedule")).to_contain_text("Heading to pickup")
+            expect(page.locator("#schedule")).to_contain_text("$76.00")
             check("04b-recovered")
             # 4. Arrive, wrong PIN, right PIN, start and complete.
             page.click("#arrive")
@@ -196,6 +217,7 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 # Unconfirmed: no "You earned", no total, and a retry of the *same* command.
                 expect(page.locator("#receipt-fare")).to_have_text("Fare $76.00")
                 expect(page.locator("#earned")).to_have_text("$0.00")
+                expect(page.locator("#trips")).to_contain_text("payment authorized, not captured")
                 expect(page.locator("#pay-note")).to_contain_text("Retry resends the same completion")
                 expect(page.locator("#act-retry")).to_be_visible()
                 expect(page.locator("#act-complete")).to_be_hidden()
@@ -206,6 +228,11 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 self.assertEqual(completions[0], completions[1], "retry must reuse the idempotency key")
             # 5. Earnings from the completion record.
             expect(page.locator("#earned")).to_have_text("$76.00")
+            expect(page.locator("#trips li")).to_have_count(1)
+            expect(page.locator("#trips")).to_contain_text("Completed")
+            expect(page.locator("#trips")).to_contain_text("payment captured (test)")
+            expect(page.locator("#history-summary")).to_have_text("Showing 1 of 1 closed booking, newest first.")
+            expect(page.locator("#schedule")).to_contain_text("No booked rides")
             expect(page.locator("#receipt-fare")).to_have_text("You earned $76.00")
             expect(page.locator("#nav")).to_be_hidden()
             expect(page.locator("#pay-note")).to_be_hidden()

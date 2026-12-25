@@ -159,3 +159,43 @@ loading, selection/amount, invalid replacement ID, and canceled-payment
 display. No new server command, provider, database table, UI route or
 deployment change; drop-off, live maps, real payment and other unsupported
 parity functions remain outside this bounded workbench.
+
+
+### Passenger receipt
+
+Reading completion uses only the existing owner-scoped completion_status.
+The receipt verifies that the returned ride and version match the visible
+completed ride, the record is explicitly synthetic, and timestamp, fare and
+currency are valid. It shows the stored completion instant, agreed fare and
+actual test payment state. It distinguishes a recorded simulated capture
+from an unconfirmed capture; it does not invent a charge or tax invoice.
+A changed ride or sign-out clears all receipt details, including hidden
+text. Read errors clear the previous receipt and give an actionable
+unavailable state. The explicit passenger browser test now creates a
+second completed ride using existing canonical commands on real PG/Redis,
+reads its receipt after re-login, asserts balanced journal rows and checks
+that changing back to the canceled ride clears the receipt. It does not
+stub a response or write artificial rows into database tables.
+
+
+### Driver dashboard contract (#221 increment A)
+
+`POST /pg-preview/driver_dashboard` uses the same HttpOnly cookie, per-session
+CSRF marker and protected local-only transport as other core profile actions.
+Send exactly `{"closed_limit":10,"closed_before":null}` on the first page (limit
+1–50), then use the returned `closed_next` string as `closed_before`. An invalid
+cursor or additional field is refused. It uses the session's driver; no role,
+driver ID or payment assertion is supplied by the caller. Passenger, revoked
+or invalid sessions cannot access the dashboard.
+
+The existing dashboard profile, vehicles, invitations, offers, schedule, closed,
+closed_next and counts are returned in one consistent read-only PostgreSQL
+snapshot. Each closed reservation additionally includes `payment_status` (or
+null), `captured_gross_cents` (or null), and `currency` (or null). Only the same
+completed reservation's captured test authorization and matching immutable
+journal can supply gross cents; released/canceled/unconfirmed records never
+count. No provider references, rider identity, new Redis access or live payment.
+Do not describe loaded-page gross captured test fares as net driver earnings,
+payout, or all-time totals. Vehicle status is read-only; the durable availability
+window is not a Redis online lease. Default console read callers retain their
+original shape and do not join payment tables.
