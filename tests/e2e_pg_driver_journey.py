@@ -123,8 +123,12 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
             page.fill("#password", pw[driver_name])
             page.click("button[type=submit]")
             expect(page.locator("#app")).to_be_visible()
-            self.assertEqual(page.locator("#vehicles option").count(), 1)
+            # Sign-in reveals the app before driver_vehicles returns: wait for the real loaded option.
+            expect(page.locator("#vehicles option")).to_have_count(1)
+            expect(page.locator("#vehicle-some")).to_be_visible()
             expect(page.locator("#vehicle-none")).to_be_hidden()
+            expect(page.locator("#go-online")).to_be_enabled()
+            expect(page.locator("#message")).to_contain_text("Signed in.")
             page.select_option("#location", "IAH")
             page.click("#go-online")
             expect(page.locator("#online-pill")).to_have_text("Online")
