@@ -277,3 +277,30 @@ and decline, proposal pickup, preference, re-login, leave, and durable state at
 desktop and 390px. The driver fixture is configured through real canonical
 commands, with no mocked passenger API. Confirmed and preference-only requests
 must have no reservation or payment capture.
+
+
+## Driver parity: decline and online status (#229 A)
+
+Two exact-session POST commands (existing Host/Origin/cookie/CSRF rules):
+- `decline_invitation {key,ride_id,version}`: returns
+  `{ride_id,version,status:"DECLINED",declined_at,synthetic:true}`.
+  Current REQUESTED invitation only, before a bid, not a withdrawal or a
+  cancellation. Replaying the same command key returns its original receipt.
+  Migration 012 preserves invitation/provenance and audit history; DB locks
+  and constraints protect the offer-vs-decline race. Other eligible drivers
+  and fresh ride versions remain independent. The driver invitation, detail,
+  current-rides and dashboard reads exclude the declined triple.
+- `driver_online_status {}`: returns `{state,epoch,online_until,consent_until,
+  publication,published_until,as_of,synthetic}` with nullable timestamps/epoch.
+  `OFFLINE` means no valid lease; `UNAVAILABLE` means eligibility/availability
+  or vehicle/compliance gates fail; `BUSY` means held/in-progress.
+  `ACTIVE_LEASE` is durable authority only; show an online/publication
+  confirmation **only** for `publication:"CONFIRMED"` up to
+  `published_until`. Otherwise `UNKNOWN` is truthful: missing, stale, wrong
+  epoch or unavailable cache. Inactive states have `NOT_APPLICABLE` and no
+  confirmed publication. Explicit refresh only, no polling, no coordinates,
+  cache writes, discovery scans or cache access for inactive/held trips.
+  A current authenticated driver is rechecked after the bounded Redis read.
+No real location/contact or payout functionality is implied. The dependent
+browser screens are a separate Claude integration and must be tested against
+the actual PostgreSQL/Redis service and reviewed together before release.

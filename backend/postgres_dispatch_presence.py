@@ -97,6 +97,49 @@ class PostgresDispatchPresence:
                     (driver,driver,driver,driver))
         return row if cur.fetchone()[0] else None
 
+    def _status_snapshot(self, token):
+        with self._transaction() as cur:
+            driver = self._actor(cur,token,"driver")
+            # Driver lock serializes profile/hold/epoch transitions; release it
+            # before touching Redis, then acquire and revalidate afterwards.
+            cur.execute("SELECT id FROM driver WHERE id=%s FOR UPDATE",(driver,))
+            if cur.fetchone() is None:
+                raise ReservationError("NOT_FOUND")
+            cur.execute("""SELECT epoch,online_until,consent_until FROM driver_discovery
+                           WHERE driver_id=%s""",(driver,))
+            lease = cur.fetchone()
+            cur.execute("""SELECT EXISTS (SELECT 1 FROM reservation
+                           WHERE driver_id=%s AND status='HELD_TEST')
+                           OR EXISTS (SELECT 1 FROM active_driver_trip WHERE driver_id=%s)""",
+                        (driver,driver))
+            busy = cur.fetchone()[0]
+            available = None if busy else self._available_driver(cur,driver)
+            cur.execute("SELECT clock_timestamp()")
+            now = cur.fetchone()[0]
+            epoch,online,consent = lease or (None,None,None)
+            state = ("BUSY" if busy else "UNAVAILABLE" if available is None else
+                     "OFFLINE" if online is None or consent is None or min(online,consent)<=now else
+                     "ACTIVE_LEASE")
+            deadline = min(online,consent,*available) if state=="ACTIVE_LEASE" else None
+            if deadline is not None and deadline<=now:
+                state,deadline = "OFFLINE",None
+            return driver,deadline,{"state":state,"epoch":epoch,"online_until":online,
+                    "consent_until":consent,"publication":"UNKNOWN" if state=="ACTIVE_LEASE" else "NOT_APPLICABLE",
+                    "published_until":None,"as_of":now,"synthetic":True}
+
+    def online_status(self, token):
+        driver, deadline, result = self._status_snapshot(token)
+        if deadline is None:
+            return result
+        expiry = self._geo.own_publication(driver,version=result["epoch"])
+        current_driver,current_deadline,current = self._status_snapshot(token)
+        if (expiry is not None and current_deadline is not None and driver==current_driver
+                and result["epoch"]==current["epoch"]):
+            published = datetime.fromtimestamp(expiry/1000,timezone.utc)
+            if current["as_of"]<published<=current_deadline:
+                current.update(publication="CONFIRMED",published_until=published)
+        return current
+
     def enable(self, token, *, consent_seconds, online_seconds):
         """Explicit short consent and availability lease; a fresh epoch each time."""
         consent_seconds = bounded(consent_seconds, 1, 300)
@@ -179,7 +222,7 @@ class PostgresDispatchPresence:
         # connection. Scale benchmark and indexed batch candidate validation
         # are follow-ons before runtime rollout.
         policy = " AND ride_driver_dispatch_blocked(%s::uuid,d.id) IS FALSE" if business else ""
-        params = (row[4],row[4],row[5],row[4],row[5]) + ((ride,) if business else ()) + (MAX_MEMBERS+1,)
+        params = (row[4],row[4],row[5],row[4],row[5],ride,row[2]) + ((ride,) if business else ()) + (MAX_MEMBERS+1,)
         cur.execute("""SELECT p.driver_id,p.epoch FROM driver_discovery p
                     JOIN driver d ON d.id=p.driver_id
                     WHERE p.online_until>clock_timestamp() AND p.consent_until>clock_timestamp()
@@ -194,6 +237,8 @@ class PostgresDispatchPresence:
                                 AND driver_dispatch_blocked(d.id,v.id) IS FALSE)
                     AND NOT EXISTS (SELECT 1 FROM reservation h WHERE h.driver_id=d.id AND h.status='HELD_TEST')
                     AND NOT EXISTS (SELECT 1 FROM active_driver_trip a WHERE a.driver_id=d.id)
+                    AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=%s
+                        AND x.ride_version=%s AND x.driver_id=d.id)
                     """+policy+" ORDER BY p.driver_id LIMIT %s",params)
         rows=cur.fetchall()
         return None if len(rows)>MAX_MEMBERS else {str(d):v for d,v in rows}
@@ -202,7 +247,7 @@ class PostgresDispatchPresence:
     def _scheduled(cur,row,ride,limit,business):
         # A schedule query is not a proximity result; no GPS/consent assertion.
         policy = " AND ride_driver_dispatch_blocked(%s::uuid,d.id) IS FALSE" if business else ""
-        params=(row[4],row[3],row[4],row[5],row[4],row[5],row[3],row[4]) + ((ride,) if business else ()) + (limit+1,)
+        params=(row[4],row[3],row[4],row[5],row[4],row[5],row[3],row[4],ride,row[2]) + ((ride,) if business else ()) + (limit+1,)
         cur.execute("""SELECT d.id FROM driver d
                     WHERE d.eligible AND d.verified_until>=%s AND d.available_from<=%s
                       AND d.available_until>=%s AND d.seat_capacity>=%s
@@ -215,6 +260,8 @@ class PostgresDispatchPresence:
                       AND NOT EXISTS (SELECT 1 FROM active_driver_trip a WHERE a.driver_id=d.id)
                       AND NOT EXISTS (SELECT 1 FROM reservation h WHERE h.driver_id=d.id AND h.status='HELD_TEST'
                            AND tstzrange(h.window_start,h.window_end,'[)') && tstzrange(%s,%s,'[)'))
+                      AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=%s
+                          AND x.ride_version=%s AND x.driver_id=d.id)
                     """+policy+" ORDER BY d.id LIMIT %s",params)
         rows=cur.fetchall()
         return [str(x[0]) for x in rows[:limit]],len(rows)>limit
