@@ -102,6 +102,7 @@ _FIELDS = MappingProxyType({
     "passenger_ride": (("ride_id", _id),),
     "driver_invitations": (),
     "driver_ride": (("ride_id", _id),),
+    "driver_current_rides": (("limit", _number(1, 32)),),
     "driver_vehicles": (),
 })
 
@@ -152,6 +153,7 @@ class PostgresProtectedPreview:
             "revoke": self._dispatch.revoke, "passenger_ride": self._passenger_ride,
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
             "driver_ride": self._driver_ride,
+            "driver_current_rides": self._driver_current_rides,
             "publish_catalog": self._publish_catalog,
         })
 
@@ -290,29 +292,70 @@ class PostgresProtectedPreview:
                       for r,v,start,end,seats,exp,pickup in cur.fetchall()]
         return {"invitations": result, "synthetic": True}
 
+    @staticmethod
+    def _driver_ride_view(row):
+        rid, status, version, start, end, seats, pickup, fare = row
+        return {"ride_id":str(rid),"status":status,"version":version,"start":start,
+                "end":end,"seats":seats,"pickup":pickup,"fare_cents":fare,
+                "currency":"USD" if fare is not None else None,"synthetic":True}
+
+    def _driver_current_rides(self, token, limit):
+        """Recover the actor's active offers and holds after sign-in, not history.
+
+        One bounded DB read, no Redis or route refresh. Held rides sort before
+        pending offers so a full page cannot silently displace an active trip.
+        """
+        with self._db.transaction() as cur:
+            _, role, actor = _principal(cur, _digest(token))
+            if role != "driver":
+                raise ReservationError("FORBIDDEN")
+            cur.execute("""SELECT id,status,version,window_start,window_end,seats,pickup_catalog,fare_cents
+                           FROM (
+                             SELECT r.id,r.status,r.version,r.window_start,r.window_end,r.seats,
+                                    c.pickup_catalog,h.fare_cents,0 AS priority
+                             FROM reservation h JOIN ride r ON r.id=h.ride_id
+                             JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                             WHERE h.driver_id=%s AND h.status='HELD_TEST'
+                             UNION ALL
+                             SELECT r.id,r.status,r.version,r.window_start,r.window_end,r.seats,
+                                    c.pickup_catalog,o.fare_cents,1 AS priority
+                             FROM invitation i JOIN ride r ON r.id=i.ride_id
+                             JOIN offer o ON o.ride_id=i.ride_id AND o.ride_version=i.ride_version
+                                 AND o.driver_id=i.driver_id
+                             JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                             WHERE i.driver_id=%s AND r.status='REQUESTED' AND i.ride_version=r.version
+                               AND i.expires_at>clock_timestamp() AND o.expires_at>clock_timestamp()
+                           ) active ORDER BY priority,window_start,id LIMIT %s""",(actor,actor,limit+1))
+            rows=cur.fetchall()
+        return {"rides":[self._driver_ride_view(row) for row in rows[:limit]],
+                "truncated":len(rows)>limit,"synthetic":True}
+
     def _driver_ride(self, token, ride):
-        # Only the current actively invited or held driver can inspect this
-        # ride; a released/reassigned driver cannot follow its new state.
+        # Only the current actively invited or held driver (or the driver who
+        # completed this ride) can inspect it, including their own fare only.
         with self._db.transaction() as cur:
             _, role, actor = _principal(cur,_digest(token))
             if role != "driver":
                 raise ReservationError("FORBIDDEN")
-            cur.execute("""SELECT r.status,r.version,r.window_start,r.window_end,r.seats,
-                        c.pickup_catalog
+            cur.execute("""SELECT r.id,r.status,r.version,r.window_start,r.window_end,r.seats,
+                        c.pickup_catalog,COALESCE(h.fare_cents,o.fare_cents)
                         FROM ride r JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                        LEFT JOIN reservation h ON h.ride_id=r.id AND h.driver_id=%s
+                          AND (h.status='HELD_TEST' OR
+                               (h.status='COMPLETED_TEST' AND r.status='COMPLETED_TEST'))
+                        LEFT JOIN offer o ON o.ride_id=r.id AND o.driver_id=%s
+                          AND r.status='REQUESTED' AND o.ride_version=r.version
+                          AND o.expires_at>clock_timestamp()
                         WHERE r.id=%s AND (
                           (r.status='REQUESTED' AND EXISTS (SELECT 1 FROM invitation i
                             WHERE i.ride_id=r.id AND i.ride_version=r.version AND i.driver_id=%s
                               AND i.expires_at>clock_timestamp()))
-                          OR EXISTS (SELECT 1 FROM reservation h WHERE h.ride_id=r.id
-                            AND h.driver_id=%s AND (h.status='HELD_TEST' OR
-                              (h.status='COMPLETED_TEST' AND r.status='COMPLETED_TEST'))))
-                        FOR SHARE OF r""",(ride,actor,actor))
+                          OR h.id IS NOT NULL)
+                        FOR SHARE OF r""",(actor,actor,ride,actor))
             row = cur.fetchone()
             if row is None:
                 raise ReservationError("NOT_FOUND")
-        return {"ride_id":ride,"status":row[0],"version":row[1],"start":row[2],
-                "end":row[3],"seats":row[4],"pickup":row[5],"synthetic":True}
+        return self._driver_ride_view(row)
 
     def _driver_vehicles(self, token):
         with self._db.transaction() as cur:

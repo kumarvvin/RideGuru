@@ -75,6 +75,22 @@ the SQLite preview retains its existing locked Expo asset requirement.
    marker and operation keys; sign in again. No browser session-token/secret
    storage or real charges. This is not the full rider/driver/admin app.
 
+### Driver active ride recovery
+
+POST /pg-preview/driver_current_rides accepts exactly a bounded limit
+(1–32) from an authenticated driver session. It returns current unexpired
+offers plus held bookings only. Held bookings sort first, then pickup time
+and ride ID; truncated=true indicates more than the requested limit.
+Each row uses the same redacted shape as driver_ride: ride_id, status,
+version, start/end, seats, pickup, fare_cents, currency, synthetic.
+The fare belongs only to the signed-in driver's active offer or reservation,
+or is null before an offer. Released, replaced, expired or completed rides
+are excluded from the current list. An explicitly addressed completed ride
+remains readable only by its completing driver. No cache/routing call, write,
+caller-supplied driver ID, passenger contact or historical earnings summary.
+Driver UI can recover active bookings after sign-in; closed-trip/history,
+drop-off, business and admin parity remain follow-up scope.
+
 Health exposes only ready/unavailable and the synthetic marker, not schema,
 credentials, ride data or endpoints. All HTTP actions must be routed through
 this adapter in this profile; do not expose SQLite routes.
