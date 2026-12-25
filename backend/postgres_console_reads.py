@@ -17,6 +17,8 @@ import re
 from uuid import UUID
 
 from . import pilot_accounts as accounts
+from .app import Problem
+from .finance_reconcile import TZ, period
 from .postgres_reservations import PostgresReservations, ReservationError, identifier, bounded
 
 LIST_MAX = 100
@@ -33,6 +35,32 @@ ATTENTION = {
     "VEHICLE_EXPIRED": "A vehicle's verification has expired.",
     "VEHICLE_EXPIRING": "A vehicle's verification expires within 7 days.",
 }
+_CAPTURE_JOINS = """
+    LEFT JOIN test_payment_authorization a ON a.reservation_id = h.id
+    LEFT JOIN capture_journal j ON j.reservation_id = h.id
+"""
+_CAPTURED_GROSS = """
+    CASE WHEN h.status = 'COMPLETED_TEST' AND a.status = 'CAPTURED_TEST'
+              AND a.fare_cents = h.fare_cents AND j.amount_cents = h.fare_cents
+              AND a.currency = 'USD' AND j.currency = a.currency
+         THEN j.amount_cents ELSE NULL END
+"""
+_DRIVER_STATEMENT = f"""
+    WITH statement AS (
+        SELECT h.id, h.ride_id, h.fare_cents,
+               COALESCE(c.completed_at, h.closed_at) AS completed_at,
+               c.reservation_id IS NOT NULL AS has_completion,
+               a.status AS payment_status, a.valid_until,
+               j.reservation_id IS NOT NULL AS has_journal, j.captured_at,
+               CASE WHEN c.reservation_id IS NOT NULL THEN {_CAPTURED_GROSS} END AS captured_gross_cents
+        FROM reservation h
+        LEFT JOIN trip_completion c ON c.reservation_id = h.id
+        {_CAPTURE_JOINS}
+        WHERE h.driver_id = %s AND h.status = 'COMPLETED_TEST'
+          AND (COALESCE(c.completed_at, h.closed_at) AT TIME ZONE '{TZ}')::date
+              BETWEEN %s AND %s
+    )
+"""
 
 
 def ride_ref(ride_id):
@@ -83,6 +111,23 @@ def _when(value):
     if not isinstance(value, datetime) or value.tzinfo is None:
         raise ReservationError("INVALID_FILTER")
     return value
+
+
+def _statement_item(row, now):
+    (reservation, ride, fare, completed, has_completion, status, valid_until,
+     has_journal, captured_at, captured) = row
+    if not has_completion or (captured is None and (has_journal or status == "CAPTURED_TEST")):
+        state = "EVIDENCE_UNAVAILABLE"
+    elif captured is not None:
+        state = "CAPTURED_TEST"
+    elif status == "CAPTURE_REQUIRED" and valid_until <= now:
+        state = "AUTHORIZATION_EXPIRED"
+    else:
+        state = status if status in ("CAPTURE_REQUIRED", "CAPTURE_EXCEPTION") else "NOT_CAPTURED"
+    return {"reservation_id": str(reservation), "ride_ref": ride_ref(ride),
+            "completed_at": iso(completed), "fare_cents": fare, "payment_state": state,
+            "captured_gross_cents": captured, "captured_at": iso(captured_at) if captured is not None else None,
+            "net_cents": None, "settled_cents": None}
 
 
 class PostgresConsoleReads:
@@ -181,15 +226,7 @@ class PostgresConsoleReads:
             # with a later completed hold, even for the same driver.
             sql = """SELECT h.id, h.ride_id, h.status, h.fare_cents, h.window_start, h.closed_at"""
             if include_payments:
-                sql += """, a.status,
-                           CASE WHEN h.status = 'COMPLETED_TEST' AND a.status = 'CAPTURED_TEST'
-                                     AND a.fare_cents = h.fare_cents AND j.amount_cents = h.fare_cents
-                                     AND a.currency = 'USD' AND j.currency = a.currency
-                                THEN j.amount_cents ELSE NULL END,
-                           a.currency
-                           FROM reservation h
-                           LEFT JOIN test_payment_authorization a ON a.reservation_id = h.id
-                           LEFT JOIN capture_journal j ON j.reservation_id = h.id"""
+                sql += f", a.status, {_CAPTURED_GROSS}, a.currency FROM reservation h {_CAPTURE_JOINS}"
             else:
                 sql += " FROM reservation h"
             sql += " WHERE h.driver_id = %s AND h.status <> 'HELD_TEST'"
@@ -220,6 +257,42 @@ class PostgresConsoleReads:
                            "invitations": len(invitations), "offers": len(offers), "scheduled": len(schedule),
                            "closed": closed_total},
             }
+
+    def driver_statement(self, token, *, date_from=None, date_to=None, limit=20, before=None):
+        """Read scoped test capture evidence and whole-period Houston-day totals."""
+        limit = bounded(limit, 1, DASHBOARD_MAX)
+        cursor = _cursor(before)
+        if cursor is not None and len(cursor) != 2:
+            raise ReservationError("INVALID_CURSOR")
+        for value in (date_from, date_to):
+            if value is not None and (not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)):
+                raise ReservationError("INVALID_PERIOD")
+        with self._snapshot() as (cur, now):
+            driver = self._driver_session(cur, token)
+            try:
+                start, end = period({"from": date_from, "to": date_to}, now)
+            except (Problem, OverflowError):
+                raise ReservationError("INVALID_PERIOD") from None
+            params = (driver, start, end)
+            cur.execute(_DRIVER_STATEMENT + """
+                SELECT count(*), COALESCE(sum(fare_cents), 0), COALESCE(sum(captured_gross_cents), 0)
+                FROM statement""", params)
+            count, fare, captured = cur.fetchone()
+            page_sql = _DRIVER_STATEMENT + """SELECT id, ride_id, fare_cents, completed_at, has_completion,
+                     payment_status, valid_until, has_journal, captured_at, captured_gross_cents FROM statement"""
+            if cursor is not None:
+                page_sql += " WHERE (completed_at, id) < (%s,%s)"
+                params += cursor
+            cur.execute(page_sql + " ORDER BY completed_at DESC, id DESC LIMIT %s", (*params, limit + 1))
+            rows = cur.fetchall()
+        return {
+            "currency": "USD", "synthetic": True, "as_of": iso(now),
+            "period": {"from": start.isoformat(), "to": end.isoformat(), "timezone": TZ},
+            "totals": {"completed_rides": count, "fare_cents": int(fare), "captured_gross_cents": int(captured),
+                       "net_cents": None, "settled_cents": None},
+            "items": [_statement_item(row, now) for row in rows[:limit]],
+            "next": f"{iso(rows[limit - 1][3])}|{rows[limit - 1][0]}" if len(rows) > limit else None,
+        }
 
     # ---------- admin operations ----------
     @staticmethod
