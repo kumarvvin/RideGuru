@@ -110,6 +110,27 @@ do not loosen the context allowlist or treat local profile success as
 approval for Railway HTTPS or remote service access. No production providers or real personal data are
 enabled. No Railway operation is authorized by this document.
 
+### Driver dashboard contract (#221 increment A)
+
+`POST /pg-preview/driver_dashboard` uses the same HttpOnly cookie, per-session
+CSRF marker and protected local-only transport as other core profile actions.
+Send exactly `{"closed_limit":10,"closed_before":null}` on the first page (limit
+1–50), then use the returned `closed_next` string as `closed_before`. An invalid
+cursor or additional field is refused. It uses the session's driver; no role,
+driver ID or payment assertion is supplied by the caller. Passenger, revoked
+or invalid sessions cannot access the dashboard.
+
+The existing dashboard profile, vehicles, invitations, offers, schedule, closed,
+closed_next and counts are returned in one consistent read-only PostgreSQL
+snapshot. Each closed reservation additionally includes `payment_status` (or
+null), `captured_gross_cents` (or null), and `currency` (or null). Only the same
+completed reservation's captured test authorization and matching immutable
+journal can supply gross cents; released/canceled/unconfirmed records never
+count. No provider references, rider identity, new Redis access or live payment.
+Do not describe loaded-page gross captured test fares as net driver earnings,
+payout, or all-time totals. Vehicle status is read-only; the durable availability
+window is not a Redis online lease. Default console read callers retain their
+original shape and do not join payment tables.
 
 ### Explicit passenger browser acceptance (development only)
 

@@ -20,6 +20,7 @@ import re
 from .h3_candidates import Observation
 from .local_routing import POINTS
 from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresence
+from .postgres_console_reads import DASHBOARD_MAX, PostgresConsoleReads, _cursor
 from . import pilot_accounts
 from .app import Problem
 from .postgres_pilot_accounts import _digest, _principal
@@ -60,6 +61,15 @@ def _choice(choices):
             raise ReservationError("INVALID_FIELDS")
         return value
     return validate
+
+
+def _dashboard_cursor(value):
+    if value is None:
+        return None
+    parsed = _cursor(value)
+    if parsed is None or len(parsed) != 2:
+        raise ReservationError("INVALID_CURSOR")
+    return value
 
 
 def _pin(value):
@@ -104,6 +114,8 @@ _FIELDS = MappingProxyType({
     "driver_ride": (("ride_id", _id),),
     "driver_current_rides": (("limit", _number(1, 32)),),
     "driver_vehicles": (),
+    "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
+                         ("closed_before", _dashboard_cursor)),
 })
 
 
@@ -140,6 +152,7 @@ class PostgresProtectedPreview:
         self._dispatch = PostgresDispatchPresence(connect, schema, presence)
         self._authorization = TestPaymentEvidenceStore(connect, schema)
         self._capture = TestCaptureEvidenceStore(connect, schema)
+        self._console = PostgresConsoleReads(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -154,6 +167,7 @@ class PostgresProtectedPreview:
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
             "driver_ride": self._driver_ride,
             "driver_current_rides": self._driver_current_rides,
+            "driver_dashboard": self._driver_dashboard,
             "publish_catalog": self._publish_catalog,
         })
 
@@ -175,6 +189,9 @@ class PostgresProtectedPreview:
         else:
             result = self._commands[action](token, *args)
         return _json_safe(result)
+
+    def _driver_dashboard(self, token, closed_limit, closed_before):
+        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True)
 
     def _test_reference(self, kind, reservation):
         # Stable across process restarts and retries, separate from actual
@@ -661,6 +678,10 @@ def serve_preview_request(handler, runtime):
             if path in ("/","/app","/pg-preview"):
                 page = Path(__file__).resolve().parents[1]/"web"/"postgres-preview.html"
                 return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+            if path == "/driver":
+                # Claude #210 driver app: same origin, cookie, CSRF and action allowlist.
+                page = Path(__file__).resolve().parents[1]/"web"/"driver-pg.html"
+                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
             raise Problem(403,"Not enabled in PostgreSQL core preview")
         if handler.command != "POST" or not path.startswith("/pg-preview/"):
             raise Problem(403,"Not enabled in PostgreSQL core preview")
@@ -695,7 +716,7 @@ def serve_preview_request(handler, runtime):
     except ReservationError as exc:
         code = exc.code if re.fullmatch(r"[A-Z_]{1,48}",exc.code) else "REQUEST_REJECTED"
         status = {"UNAUTHENTICATED":401,"FORBIDDEN":403,"NOT_FOUND":404,
-                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503}.get(code,400 if code.startswith("INVALID_") else 409)
+                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503}.get(code,400 if code.startswith("INVALID_") else 409)
         return handler.respond(status,{"error":code})
     except (ValueError, TypeError, OverflowError, RecursionError, KeyError):
         return handler.respond(400,{"error":"Invalid request"})
