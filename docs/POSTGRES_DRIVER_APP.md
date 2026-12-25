@@ -34,7 +34,6 @@ The page labels each of these "Not available yet" and never simulates a result:
 - **Vehicle details** (make, model, plate) and adding or renewing a vehicle. Verification status and expiry are shown read-only from `driver_dashboard`.
 - **Net earnings, payouts and expenses.** The history card sums `captured_gross_cents` of the listed trips only. That is test gross, not net pay, and not an all-time total.
 - **Retrying an unconfirmed payment after re-login.** Completed trips appear in the dashboard history with their payment state, but the same-key retry is possible only while the page still holds the original completion. A reload also resets the CSRF marker; sign in again.
-- **My business** (customers, invite codes, preferred bookings, proposals). These are in PostgreSQL (#189, #207), but the protected HTTP contract doesn't expose them.
 
 ## What PostgreSQL holds after one trip
 
@@ -82,3 +81,24 @@ Payment is simulated (`AUTHORIZED_TEST`, `CAPTURED_TEST`); no card is charged.
 - The page keeps nothing in `localStorage`, `sessionStorage` or readable cookies. The static test also bans `innerHTML`, `eval` and similar, so server text is only ever set as text.
 
 There is no AI agent or model in the driver app. #223's agent tool gateway is a separate, Codex-owned proposal awaiting scope review.
+
+## My business (#221 increment B)
+
+Business management uses only #225's driver actions: `business`, `configure`, `issue_code`, `customers`, `set_note`, `remove_customer`, `propose`, `withdraw`, `proposals`, `upcoming`.
+- **Settings:** name, booking horizon, notice, buffer, daily limit, marketplace mode, working days and hours (Houston). Saves use the server version, so a stale form is refused.
+- **Invite codes:** single use, shown once and never stored by the page. A same-key replay says the code was already issued rather than inventing one. A successful code frees its key, so the next click creates a new code.
+- **Customers:** listed with a private note and Remove (which asks for confirmation). Both writes send the customer's current version.
+- **Proposals:**
+  - The pickup is entered in Houston time, whatever the device's zone.
+  - A double tap or an identical resubmission replays the same command, so it can't create a duplicate.
+  - Proposed rides can be withdrawn.
+  - When the customer accepts, the page says "ride requested". It never claims a booking or payment.
+- **Upcoming:** the customer bookings that name this driver.
+
+Tests on the real runtime:
+- `test_business_actions_authorization_and_duplicates` checks:
+  - passenger/driver role refusals, and another driver's customers being invisible and immutable
+  - stale versions → 409; consent required; single-use code
+  - same-key replays of configure, issue_code (no code on replay), propose and answer
+  - only the intended passenger can answer; one ride per accepted proposal
+- The browser tests `test_desktop_business_screens` and `test_mobile_business_screens` run the screens on the real `staging.py`, with the browser in another time zone. They check that a double tap and a resubmission leave one proposal. In SQL: CONFIRMED and WITHDRAWN proposals, 10:00 Houston pickup, the saved note, the customer REMOVED, and one invite code.

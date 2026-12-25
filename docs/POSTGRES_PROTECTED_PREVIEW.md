@@ -131,3 +131,59 @@ Do not describe loaded-page gross captured test fares as net driver earnings,
 payout, or all-time totals. Vehicle status is read-only; the durable availability
 window is not a Redis online lease. Default console read callers retain their
 original shape and do not join payment tables.
+
+### Driver and passenger business actions (#221 increment B)
+
+All are POST /pg-preview/<action>, with the same protected local-only cookie,
+CSRF, Origin, bounds and no-store response. Send **exactly** the fields below,
+including an explicit null for a first-page customer cursor. Every mutation
+uses a UUID idempotency key. The target driver or rider reference is a resource
+identifier, never the acting identity; the canonical repository derives and
+checks actor, role, ownership and concurrency from the session. No client
+role, capability, token, payment or location evidence field is accepted.
+Canonical business rules and ride creation remain shared with dispatch.
+
+| Driver-only action | Exact request fields |
+|---|---|
+| business | empty object |
+| configure | key, expected_version (0 for initial setup), body |
+| issue_code | key, hours (1–168) |
+| customers | limit (1–50), after (null or rider UUID from next_after) |
+| remove_customer | key, rider, expected_version |
+| set_note | key, rider, expected_version, note (0–200 characters) |
+| propose | key, rider, start, end, seats, fare_cents |
+| withdraw | key, proposal, version |
+| upcoming | limit (1–50) |
+| proposals | empty object |
+
+| Passenger-only action | Exact request fields |
+|---|---|
+| join | key, code, consent (literal true required) |
+| leave | key, driver |
+| prefer | key, ride, version, driver, policy (ONLY or FIRST) |
+| answer | key, proposal, version, accept (JSON boolean) |
+| my_drivers | empty object |
+| passenger_proposals | empty object |
+
+Settings body is exactly name, booking_days (1–7), notice_minutes (30–1440),
+buffer_minutes (0–60), max_rides_per_day (1–20), marketplace (OWN_ONLY or
+FILL_GAPS), workdays (distinct integers 0–6, at least one), day_start and
+day_end (HH:MM; start before end, Houston business-time rules). Use actual
+server versions, integer seats 1–6, integer fare cents 1–1000000, aware ISO
+timestamps; canonical window, notice, conflict and compliance gates still apply.
+
+Responses are the existing repository's scoped models. The issue_code response
+contains the one-time code only on first successful invocation. A same-key
+replay reports replayed without a code; do not invent, persist or log one.
+Join requires explicit consent. Configure, remove, note, withdraw, prefer and
+answer reject stale versions. Propose is not a booking; only the intended
+passenger's confirmed answer creates one canonical REQUESTED ride, with ONLY
+preference, idempotently. Show proposal status and existing ride ID, never
+claim a hold, assignment, or captured payment that is not present. A confirmed
+request still needs its catalog pickup and the normal offer/hold workflow.
+Proposals for each role use fixed server-selected role and expose no private
+helper fields to browsers, even on idempotent replay. Unknown business error
+details are reduced to a generic rejection. Existing domain codes convey
+version, code consent/expiry/reuse, ownership, scheduling and retry conflicts;
+rate-limited joins return 429. No new Redis calls, provider, migration, SQL
+command, admin route, AI action, or production enablement.
