@@ -153,7 +153,7 @@ async function api(action,body={}){const headers={"Content-Type":"application/js
  try{r=await fetch("/pg-preview/"+action,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify(body),cache:"no-store"});}
  catch{throw new Error("Couldn't reach the server."+unknown);}
  let data;try{data=await r.json();}catch{throw new Error("The server sent an invalid response."+unknown);}
- if(!r.ok){if(r.status===401&&action!=="login")reset();throw new Error((data.error||("Request failed ("+r.status+")"))+(r.status>=500?unknown:""));}return data;}
+ if(!r.ok){if(r.status===401&&action!=="login"){reset();throw new Error("Your session ended (signed out, or signed in somewhere else). Sign in again.");}throw new Error((data.error||("Request failed ("+r.status+")"))+(r.status>=500?unknown:""));}return data;}
 // One idempotency key per distinct command, so a retry after a network error never double-books.
 function change(action,fields){const sig=action+":"+JSON.stringify(fields);if(!keys.has(sig))keys.set(sig,crypto.randomUUID());return api(action,{...fields,key:keys.get(sig)});}
 function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy)return;busy=true;try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;}});}

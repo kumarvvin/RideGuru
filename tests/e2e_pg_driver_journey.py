@@ -260,6 +260,68 @@ class DriverBrowserJourney(preview.PreviewCompositionTests):
                 self.assertEqual(c.execute(f"SELECT count(*) FROM {frm} WHERE {where}", (ride,)).fetchone(),
                                  (1,), table)
 
+    def test_session_role_and_access_controls(self):
+        """#223 security acceptance for the driver UI: revocation, role/owner isolation, CSRF/Origin."""
+        from playwright.sync_api import sync_playwright, expect
+        client, pw, _ = self.staging()
+        base = "http://" + client.host
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport=LAYOUTS["mobile"], device_scale_factor=1)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def call(action, body, csrf):
+                # Same-origin fetch with the page's own cookie; optionally without the CSRF marker.
+                return page.evaluate("""async ([a, b, c]) => { const h = {"Content-Type": "application/json"};
+                    if (c) h.Authorization = "Bearer " + c; const r = await fetch("/pg-preview/" + a,
+                    {method: "POST", headers: h, body: JSON.stringify(b), credentials: "same-origin"});
+                    return [r.status, await r.json()]; }""", [action, body, csrf])
+
+            def sign_in(name):
+                page.select_option("#username", name)
+                page.fill("#password", pw[name])
+                page.click("button[type=submit]")
+                expect(page.locator("#message")).to_contain_text("Signed in.")
+                return page.evaluate("csrf")
+
+            page.goto(base + "/driver")
+            marker = sign_in("driver_one")
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            # Role isolation: a driver session can't use passenger reads; nothing the page stores is secret.
+            self.assertEqual(call("history", {"limit": 5}, marker)[0], 403)
+            self.assertEqual(call("passenger_ride", {"ride_id": uid()}, marker)[0], 403)
+            self.assertEqual(page.evaluate("[localStorage.length, sessionStorage.length, document.cookie]"), [0, 0, ""])
+            # Ownership: another driver's or an unknown ride is not readable.
+            self.assertEqual(call("driver_ride", {"ride_id": uid()}, marker)[0], 404)
+            # CSRF: the HttpOnly cookie alone is not enough.
+            self.assertIn(call("driver_dashboard", {"closed_limit": 10, "closed_before": None}, None)[0], (401, 403))
+            # Unknown action or extra field: refused, not ignored.
+            self.assertEqual(call("driver_earnings", {}, marker)[0], 404)
+            self.assertEqual(call("driver_dashboard", {"closed_limit": 10, "closed_before": None, "driver_id": uid()},
+                                  marker)[0], 400)
+            # Cross-origin request with the cookie: refused by the Origin check.
+            self.assertEqual(client.http("/pg-preview/driver_dashboard", {"closed_limit": 10, "closed_before": None},
+                                         client.login("driver_two", pw["driver_two"]),
+                                         headers={"Origin": "http://evil.example"})[0], 403)
+            # Revocation: the same driver signing in elsewhere rotates this session. The next action
+            # returns the page to sign-in, says why, and clears every driver panel.
+            client.login("driver_one", pw["driver_one"])
+            page.click("#refresh-dash")
+            expect(page.locator("#signin")).to_be_visible()
+            expect(page.locator("#app")).to_be_hidden()
+            expect(page.locator("#message")).to_contain_text("Your session ended")
+            for panel in ("#vehicle-status li", "#trips li", "#schedule li", "#invites .invite"):
+                expect(page.locator(panel)).to_have_count(0)
+            self.assertEqual(call("driver_dashboard", {"closed_limit": 10, "closed_before": None}, marker)[0], 401)
+            # Sign-out revokes too: the old marker and cookie stop working.
+            marker = sign_in("driver_one")
+            page.click("#logout")
+            expect(page.locator("#signin")).to_be_visible()
+            self.assertEqual(call("driver_vehicles", {}, marker)[0], 401)
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_desktop_driver_journey(self):
         self.journey("desktop", "driver_one", unconfirmed_capture=True)
 

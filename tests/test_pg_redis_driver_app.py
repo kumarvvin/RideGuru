@@ -87,7 +87,8 @@ class DriverAppTests(preview.PreviewCompositionTests):
         self.assertLessEqual(used, set(_FIELDS), used - set(_FIELDS))
         # No invented operations, no SQLite routes, no browser storage of sessions.
         self.assertNotIn("decline", used)
-        for banned in ("localStorage", "sessionStorage", "/requests/", "/api/", "document.cookie"):
+        for banned in ("localStorage", "sessionStorage", "/requests/", "/api/", "document.cookie",
+                       "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):  # #223: text-only output
             self.assertNotIn(banned, html)
 
     def test_driver_page_served_only_under_protections(self):

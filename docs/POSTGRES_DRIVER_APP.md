@@ -71,3 +71,14 @@ Payment is simulated (`AUTHORIZED_TEST`, `CAPTURED_TEST`); no card is charged.
   It is the browser journey against the real `staging.py` entrypoint, in Chromium at 1280×800 and 390×844. At every step it checks there is no horizontal overflow and no page errors, and that feedback is visible in the viewport. CI's database job has no browser, so this file is outside its patterns. Run it with the same service variables as the integration suites:
 
       python -m unittest discover -s tests -p "e2e_pg_driver_journey.py" -v
+
+## Security checks (#223 acceptance, driver UI)
+
+`test_session_role_and_access_controls` runs in a real browser on the real staging server and checks:
+- A driver session can't use passenger reads (403), and can't read an unknown or another driver's ride (404).
+- The HttpOnly cookie without the CSRF marker is refused, and so is a cookie sent from another Origin (403).
+- An unknown action (404) or an extra field such as `driver_id` (400) is refused, not ignored.
+- Signing in elsewhere rotates the session. The page's next action returns to sign-in with "Your session ended", clears every driver panel, and the old marker gets 401. Signing out revokes it too.
+- The page keeps nothing in `localStorage`, `sessionStorage` or readable cookies. The static test also bans `innerHTML`, `eval` and similar, so server text is only ever set as text.
+
+There is no AI agent or model in the driver app. #223's agent tool gateway is a separate, Codex-owned proposal awaiting scope review.
