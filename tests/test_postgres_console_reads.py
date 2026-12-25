@@ -4,6 +4,7 @@ Mandatory when RIDEGURU_REQUIRE_PG_TESTS=1, like test_postgres_reservations."""
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import secrets
 import time
 import unittest
 from uuid import uuid4
@@ -14,6 +15,8 @@ from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_reservations import PostgresReservations, ReservationError
 from backend.postgres_staff_access import PostgresStaffAccess
 from backend.postgres_support_compliance import PostgresSupportCompliance
+from backend.postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
+from backend.postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
 
 DSN = os.environ.get("RIDEGURU_TEST_PG_DSN")
 REQUIRED = os.environ.get("RIDEGURU_REQUIRE_PG_TESTS") == "1"
@@ -179,6 +182,79 @@ class ConsoleReadTests(unittest.TestCase):
             self.assertIsNone(row["currency"])
         self.code("INVALID_NUMBER", lambda: self.reads.driver_dashboard(self.dt, closed_limit=51))
         self.code("INVALID_CURSOR", lambda: self.reads.driver_dashboard(self.dt, closed_before=uid()))
+        self.assertEqual(self.reads.driver_statement(self.dt)["items"], [])
+
+    def test_driver_statement_reconciles_exact_completed_reservations(self):
+        lifecycle = PostgresTripCompletion(self.connect, self.schema, pickup_key=secrets.token_bytes(32))
+        auth_store = TestPaymentEvidenceStore(self.connect, self.schema)
+        capture_store = TestCaptureEvidenceStore(self.connect, self.schema)
+
+        def complete(fare, *, release_first=False):
+            self.start = datetime.now(timezone.utc) + timedelta(seconds=2)
+            self.end = self.start + timedelta(minutes=10)
+            ride = self.requested()
+            self.invite(ride, self.driver)
+            offer = self.db.offer(self.driver, uid(), ride, 1, fare)["offer_id"]
+            held = lifecycle.reserve(self.rt, uid(), ride, 1, offer)
+            old_reservation = None
+            if release_first:
+                old_reservation = held["reservation_id"]
+                version = self.db.release(self.driver, uid(), ride, held["version"])["version"]
+                self.invite(ride, self.driver, version=version)
+                offer = self.db.offer(self.driver, uid(), ride, version, fare)["offer_id"]
+                held = lifecycle.reserve(self.rt, uid(), ride, version, offer)
+            assigned = lifecycle.assign(self.dt, uid(), ride, held["version"], self.vehicle)
+            arrived = lifecycle.arrive(self.dt, uid(), ride, assigned["version"])
+            authorization = TestAuthorizationEvidence(held["reservation_id"], uid(), fare, "USD", self.end)
+            auth_store.record(ride, authorization)
+            pin = lifecycle.issue_pickup_pin(self.rt, uid(), ride, arrived["version"])["pin"]
+            time.sleep(max(0, (self.start - datetime.now(timezone.utc)).total_seconds()) + .05)
+            started = lifecycle.start_ride(self.dt, uid(), ride, arrived["version"], pin)
+            lifecycle.complete_ride(self.dt, uid(), ride, started["version"])
+            return ride, authorization, old_reservation
+
+        ride, paid, old = complete(7500, release_first=True)
+        with self.db.transaction() as cur:
+            captured_at = cur.execute("SELECT clock_timestamp()").fetchone()[0]
+        evidence = TestCaptureEvidence(paid.reservation_id, paid.provider_reference, uid(),
+                                       paid.fare_cents, "USD", captured_at)
+        self.assertEqual(capture_store.record(ride, evidence), capture_store.record(ride, evidence))
+        _, due, _ = complete(6100)
+        first = self.reads.driver_statement(self.dt, limit=1)
+        second = self.reads.driver_statement(self.dt, limit=1, before=first["next"])
+        self.assertIsNone(second["next"])
+        self.assertEqual(first["totals"], second["totals"])
+        with self.db.transaction() as cur:
+            debit = cur.execute("SELECT sum(cents) FROM capture_journal_entry WHERE side='DEBIT'").fetchone()[0]
+        self.assertEqual(first["totals"], {"completed_rides": 2, "fare_cents": 13600,
+                                           "captured_gross_cents": debit, "net_cents": None, "settled_cents": None})
+        unpaid, captured = first["items"][0], second["items"][0]
+        self.assertEqual((unpaid["reservation_id"], unpaid["payment_state"], unpaid["captured_gross_cents"]),
+                         (due.reservation_id, "CAPTURE_REQUIRED", None))
+        self.assertEqual((captured["reservation_id"], captured["payment_state"], captured["captured_gross_cents"]),
+                         (paid.reservation_id, "CAPTURED_TEST", 7500))
+        self.assertNotIn(old, json.dumps([first, second]))
+        self.assertNotIn(paid.provider_reference, json.dumps([first, second]))
+        self.assertIsNone(captured["net_cents"])
+        self.assertIsNone(captured["settled_cents"])
+        with self.db.transaction() as cur:
+            cur.execute("""UPDATE test_payment_authorization SET status='CAPTURE_EXCEPTION'
+                           WHERE reservation_id=%s AND status='CAPTURE_REQUIRED' RETURNING reservation_id""",
+                        (due.reservation_id,))
+            self.assertEqual(str(cur.fetchone()[0]), due.reservation_id)
+        exception = self.reads.driver_statement(self.dt, limit=1)
+        self.assertEqual(exception["items"][0]["payment_state"], "CAPTURE_EXCEPTION")
+        self.assertIsNone(exception["items"][0]["captured_gross_cents"])
+        self.assertEqual(exception["totals"], first["totals"])
+        other = self.reads.driver_statement(self.tokens["driver_two"][1], before=first["next"])
+        self.assertEqual((other["items"], other["totals"]["captured_gross_cents"]), ([], 0))
+        future = self.reads.driver_statement(self.dt, date_from="2099-01-01", date_to="2099-01-01")
+        self.assertEqual(future["totals"]["completed_rides"], 0)
+        self.code("FORBIDDEN", lambda: self.reads.driver_statement(self.rt))
+        self.code("INVALID_PERIOD", lambda: self.reads.driver_statement(self.dt, date_from="2026-02-30"))
+        self.code("INVALID_CURSOR", lambda: self.reads.driver_statement(self.dt, before=uid()))
+        self.accounts.logout(self.dt)
+        self.code("UNAUTHENTICATED", lambda: self.reads.driver_statement(self.dt))
 
     def test_dashboard_access_and_no_secrets(self):
         self.code("FORBIDDEN", lambda: self.reads.driver_dashboard(self.rt))
