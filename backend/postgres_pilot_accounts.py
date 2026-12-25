@@ -14,7 +14,7 @@ from .postgres_reservations import PostgresReservations, ReservationError, ident
 ROLE = {
     "request": "passenger", "reserve": "passenger", "cancel": "passenger",
     "history": "passenger", "offer": "driver", "release": "driver",
-    "decline_invitation": "driver",
+    "decline_invitation": "driver", "set_dropoff": "passenger", "set_readiness": "passenger",
 }
 
 
@@ -159,6 +159,12 @@ class PostgresPilotAccounts:
 
     def decline_invitation(self, token, key, ride, version):
         return self._execute(token, "decline_invitation", key, ride, version)
+
+    def set_dropoff(self, token, key, ride, version, dropoff):
+        return self._execute(token,"set_dropoff",key,ride,version,dropoff)
+
+    def set_readiness(self, token, key, ride, version, state):
+        return self._execute(token,"set_readiness",key,ride,version,state)
 
     def reserve(self, token, key, ride, version, offer):
         return self._execute(token, "reserve", key, ride, version, offer)

@@ -8,7 +8,8 @@ import socket
 import subprocess
 import sys
 from http.client import HTTPConnection
-from threading import Thread
+from threading import Thread, Barrier
+from concurrent.futures import ThreadPoolExecutor
 import secrets
 import unittest
 import time
@@ -116,7 +117,8 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual([(x["ride_id"],x["status"],x["fare_cents"],x["currency"]) for x in rows["rides"]],
                          [(one,"RESERVED_TEST",7610,"USD")])
         self.assertEqual(set(rows["rides"][0]),{"ride_id","status","version","start","end","seats",
-                                                "pickup","fare_cents","currency","synthetic"})
+                                                "pickup","fare_cents","currency","synthetic","dropoff","readiness",
+                                                "readiness_updated_at","navigation_target","contact_alias"})
         self.assertEqual(detail(one,driver_new)["fare_cents"],7610)
         run("release",{"ride_id":one,"version":2,"key":uid()},token=driver_new)
         self.err("NOT_FOUND",lambda:detail(one,driver_new))
@@ -127,6 +129,97 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.assertEqual(current(driver_new)["rides"],[])
         self.assertIsNone(detail(two,driver_new)["fare_cents"])
         self.assertEqual(self.cache.calls,calls)
+
+    def test_fixture_itinerary_readiness_reassignment_and_race(self):
+        import psycopg
+        preview=PostgresProtectedPreview(self.connect,self.schema,self.geo,pickup_key=secrets.token_bytes(32))
+        run=preview.execute
+        rider,other,driver,driver2=[self.tokens[x] for x in (self.rider,self.other,self.driver,self.driver2)]
+        ride=self.request()
+        view=lambda token:run("driver_ride",{"ride_id":ride},token=token)
+        owned=lambda:run("passenger_ride",{"ride_id":ride},token=rider)
+        def cmd(action,token,version,**fields):
+            return run(action,{"ride_id":ride,"version":version,"key":uid(),**fields},token=token)
+        self.assertIsNone(owned()["dropoff"])
+        self.assertTrue(owned()["dropoff_editable"])
+        fields={"ride_id":ride,"version":1,"key":uid(),"dropoff":"Katy"}
+        self.err("FORBIDDEN",lambda:run("set_dropoff",fields,token=driver))
+        self.err("NOT_FOUND",lambda:run("set_dropoff",fields,token=other))
+        self.err("STALE_RIDE",lambda:cmd("set_dropoff",rider,2,dropoff="Katy"))
+        saved=run("set_dropoff",fields,token=rider)
+        self.assertEqual(run("set_dropoff",fields,token=rider),saved)
+        self.err("IDEMPOTENCY_MISMATCH",lambda:run("set_dropoff",{**fields,"dropoff":"HOU"},token=rider))
+        self.err("DISPATCH_STALE",lambda:cmd("set_dropoff",rider,1,dropoff="HOU"))
+        self.err("STALE_RIDE",lambda:cmd("set_readiness",rider,1,state="COMING_OUT"))
+        self.publish(self.driver); self.publish(self.driver2)
+        self.assertEqual(self.discover(ride,limit=2)["created"],2)
+        self.assertFalse(owned()["dropoff_editable"])
+        for token in (driver,driver2):
+            self.assertEqual(run("driver_invitations",{},token=token)["invitations"][0]["dropoff"],"Katy")
+            self.assertEqual(view(token)["dropoff"],"Katy")
+            self.assertIsNone(view(token)["contact_alias"])
+            self.assertIsNone(view(token)["navigation_target"])
+        with self.assertRaises(psycopg.Error),self.db.transaction() as c:
+            c.execute("UPDATE fixture_ride_itinerary SET dropoff_catalog='HOU' WHERE ride_id=%s",(ride,))
+        legacy=self.request()
+        self.assertEqual(self.discover(legacy,limit=2)["created"],2)
+        self.err("DISPATCH_STALE",lambda:run("set_dropoff",{"ride_id":legacy,"version":1,"key":uid(),"dropoff":"HOU"},token=rider))
+        self.assertIsNone(run("driver_ride",{"ride_id":legacy},token=driver)["dropoff"])
+        offer=cmd("offer",driver,1,fare_cents=7500)
+        held=cmd("reserve",rider,1,offer_id=offer["offer_id"])
+        self.assertIsNone(view(driver)["contact_alias"])
+        self.err("STALE_RIDE",lambda:cmd("set_readiness",rider,2,state="AT_CAR"))
+        cmd("assign",driver,2,vehicle_id=self.vehicle)
+        self.assertEqual(view(driver)["navigation_target"],{"kind":"PICKUP","catalog":"IAH"})
+        self.assertEqual(view(driver)["readiness"],"UNKNOWN")
+        self.assertTrue(view(driver)["contact_alias"])
+        self.err("NOT_FOUND",lambda:view(driver2))
+        self.err("FORBIDDEN",lambda:cmd("set_readiness",driver,3,state="AT_CAR"))
+        self.err("NOT_FOUND",lambda:cmd("set_readiness",other,3,state="AT_CAR"))
+        before=self.cache.calls
+        ready={"ride_id":ride,"version":3,"key":uid(),"state":"COMING_OUT"}
+        first=run("set_readiness",ready,token=rider)
+        self.assertEqual(run("set_readiness",ready,token=rider),first)
+        self.assertEqual(view(driver)["readiness"],"COMING_OUT")
+        self.assertEqual(run("assignment",{"ride_id":ride},token=driver)["readiness"],"COMING_OUT")
+        self.assertEqual(run("driver_current_rides",{"limit":32},token=driver)["rides"][0]["readiness"],"COMING_OUT")
+        self.assertNotIn("contact_alias",owned())
+        cmd("arrive",driver,3)
+        self.assertEqual(owned()["readiness"],"UNKNOWN")
+        self.assertIsNone(view(driver)["navigation_target"])
+        self.err("STALE_RIDE",lambda:cmd("set_readiness",rider,3,state="AT_CAR"))
+        # Release races a valid readiness command. Either it is witnessed
+        # before release or rejected as stale; the former driver loses context.
+        barrier=Barrier(2)
+        def race(action,token,**fields):
+            barrier.wait()
+            try: return cmd(action,token,4,**fields)
+            except ReservationError as e: return e.code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a=pool.submit(race,"set_readiness",rider,state="AT_CAR")
+            b=pool.submit(race,"release_assignment",driver)
+            released=b.result(timeout=20); outcome=a.result(timeout=20)
+        self.assertEqual(released["status"],"REQUESTED")
+        self.assertTrue(isinstance(outcome,dict) or outcome=="STALE_RIDE")
+        self.err("NOT_FOUND",lambda:view(driver))
+        self.assertIsNone(owned()["readiness"])
+        self.assertEqual(self.cache.calls,before)
+        with self.assertRaises(psycopg.Error),self.db.transaction() as c:
+            c.execute("UPDATE fixture_passenger_readiness SET state='COMING_OUT' WHERE reservation_id=%s",(held["reservation_id"],))
+        self.publish(self.driver2)
+        self.assertEqual(self.discover(ride,version=5,limit=2)["created"],1)
+        new=cmd("offer",driver2,5,fare_cents=7600)
+        cmd("reserve",rider,5,offer_id=new["offer_id"])
+        cmd("assign",driver2,6,vehicle_id=self.vehicle2)
+        self.assertEqual(view(driver2)["readiness"],"UNKNOWN")
+        self.assertEqual(view(driver2)["dropoff"],"Katy")
+        self.err("NOT_FOUND",lambda:view(driver))
+        cmd("cancel_assignment",rider,7)
+        self.assertIsNone(owned()["readiness"])
+        self.err("NOT_FOUND",lambda:view(driver2))
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM audit_event WHERE ride_id=%s AND kind='DROPOFF_SET'",(ride,)).fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM audit_event WHERE ride_id=%s AND kind='READINESS_SET'",(ride,)).fetchone()[0],2 if isinstance(outcome,dict) else 1)
 
     def test_full_journey_retry_and_balanced_synthetic_journal(self):
         pickup_key = secrets.token_bytes(32)
@@ -435,6 +528,10 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         ride=made["ride_id"]
         ctx={"ride_id":ride,"version":1}
         run("set_pickup",{**ctx,"pickup":"IAH","mode":"NEARBY"},rider)
+        destination={**ctx,"key":uid(),"dropoff":"Katy"}
+        self.assertEqual(http("/pg-preview/set_dropoff",destination,driver)[0],403)
+        self.assertEqual(run("set_dropoff",destination,rider)["dropoff"],"Katy")
+        self.assertEqual(run("set_dropoff",destination,rider)["dropoff"],"Katy")
         lease=run("enable",{"consent_seconds":120,"online_seconds":60},driver)
         self.assertEqual(run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},driver)["cache_status"],"UPDATED")
         self.assertEqual(run("discover",{**ctx,"limit":1},rider)["created"],1)
@@ -451,12 +548,31 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             self.assertEqual(run("driver_ride",{"ride_id":ride},driver)["status"],"RESERVED_TEST")
             vehicle=run("driver_vehicles",{},driver)["vehicles"][0]["vehicle_id"]
             run("assign",{"ride_id":ride,"version":2,"key":uid(),"vehicle_id":vehicle},driver)
+            detail=run("driver_ride",{"ride_id":ride},driver)
+            self.assertEqual(detail["navigation_target"],{"kind":"PICKUP","catalog":"IAH"})
+            self.assertEqual(detail["readiness"],"UNKNOWN")
+            self.assertTrue(detail["contact_alias"])
+            readiness={"ride_id":ride,"version":3,"key":uid(),"state":"COMING_OUT"}
+            self.assertEqual(http("/pg-preview/set_readiness",readiness,driver)[0],403)
+            self.assertEqual(run("set_readiness",readiness,rider)["state"],"COMING_OUT")
+            self.assertEqual(run("assignment",{"ride_id":ride},driver)["readiness"],"COMING_OUT")
             run("arrive",{"ride_id":ride,"version":3,"key":uid()},driver)
+            self.assertEqual(run("driver_ride",{"ride_id":ride},driver)["readiness"],"UNKNOWN")
+            self.assertEqual(run("set_readiness",{"ride_id":ride,"version":4,"key":uid(),"state":"AT_CAR"},rider)["state"],"AT_CAR")
             pin=run("issue_pickup_pin",{"ride_id":ride,"version":4,"key":uid()},rider)["pin"]
             time.sleep(max(0,(start-datetime.now(timezone.utc)).total_seconds())+.08)
             run("start_ride",{"ride_id":ride,"version":4,"key":uid(),"pin":pin},driver)
+            detail=run("driver_ride",{"ride_id":ride},driver)
+            self.assertEqual(detail["navigation_target"],{"kind":"DROPOFF","catalog":"Katy"})
+            self.assertIsNone(detail["contact_alias"])
+            self.assertIsNone(detail["readiness"])
+            self.assertEqual(http("/pg-preview/set_readiness",{"ride_id":ride,"version":5,"key":uid(),"state":"AT_CAR"},rider)[0],409)
             result=run("complete_ride",{"ride_id":ride,"version":5,"key":uid()},driver)
             self.assertEqual(result["payment_status"],"CAPTURED_TEST")
+            detail=run("driver_ride",{"ride_id":ride},driver)
+            for field in ("dropoff","navigation_target","readiness","contact_alias"):
+                self.assertIsNone(detail[field])
+            self.assertEqual(run("passenger_ride",{"ride_id":ride},rider)["dropoff"],"Katy")
             self.assertEqual(run("completion_status",{"ride_id":ride},rider),result)
             row = run("driver_dashboard",board_fields,driver)["closed"][0]
             self.assertEqual((row["reservation_id"],row["payment_status"],row["captured_gross_cents"]),
@@ -833,10 +949,13 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                             expect(rider.locator("#driver")).to_be_hidden()
                             expect(driver.locator("#passenger")).to_be_hidden()
                             rider.locator("#pickup").select_option("IAH")
+                            rider.locator("#dropoff").select_option("Katy")
                             rider.locator("#delay").fill("5")
                             rider.locator("#request").click()
                             expect(rider.locator("#message")).to_contain_text("Request created")
                             expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                            expect(rider.locator("#ride-dropoff")).to_have_text("Katy")
+                            expect(rider.locator("#readiness-panel")).to_be_hidden()
                             expect(rider.locator("#history-state")).to_contain_text("1 recent ride loaded")
                             ride = rider.locator("#ride-id").input_value()
                             self.assertTrue(ride)
@@ -917,11 +1036,12 @@ class PassengerBrowserAcceptance(PreviewCompositionTests):
                             run = runtime.preview.execute
                             passenger_token = run("login",{"username":"rider_one","password":passwords["rider_one"]})["token"]
                             driver_token = run("login",{"username":"driver_one","password":passwords["driver_one"]})["token"]
-                            start = datetime.now(timezone.utc)+timedelta(seconds=8)
+                            start = datetime.now(timezone.utc)+timedelta(seconds=25)
                             completed = run("request",{"key":uid(),"start":start.isoformat(),
                                 "end":(start+timedelta(hours=1)).isoformat(),"seats":2},token=passenger_token)["ride_id"]
                             ctx = {"ride_id":completed,"version":1}
                             run("set_pickup",{**ctx,"pickup":"IAH","mode":"NEARBY"},token=passenger_token)
+                            run("set_dropoff",{**ctx,"key":uid(),"dropoff":"HOU"},token=passenger_token)
                             lease = run("enable",{"consent_seconds":120,"online_seconds":60},token=driver_token)
                             run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},token=driver_token)
                             self.assertEqual(run("discover",{**ctx,"limit":1},token=passenger_token)["created"],1)
