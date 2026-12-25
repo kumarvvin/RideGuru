@@ -289,6 +289,13 @@ class PostgresConsoleReads:
                 return set(re.findall(r"'([A-Z_]+)'", definition))
         return set()
 
+    # A driver is dispatchable now only with a verified profile and at least one ready, verified vehicle
+    # that the canonical dispatch predicate (migration 009 driver_dispatch_blocked) doesn't block: a
+    # driver-wide compliance hold blocks every vehicle, a vehicle hold blocks only that vehicle.
+    DISPATCHABLE = """EXISTS (SELECT 1 FROM synthetic_vehicle dv WHERE dv.driver_id = d.id AND dv.ready
+                              AND dv.verified_until > %s AND NOT driver_dispatch_blocked(d.id, dv.id))"""
+    ELIGIBLE_NOW = "(d.eligible AND d.verified_until > %s AND " + DISPATCHABLE + ")"
+
     def ops_overview(self, caps):
         with self._ops_snapshot(caps, "rides.read") as (cur, now):
             phases = {p: 0 for p in sorted(self._ride_phases(cur))}
@@ -299,13 +306,16 @@ class PostgresConsoleReads:
             invitations = cur.fetchone()[0]
             cur.execute("SELECT count(*) FROM reservation WHERE status = 'HELD_TEST'")
             holds = cur.fetchone()[0]
-            cur.execute("SELECT count(*), count(*) FILTER (WHERE eligible AND verified_until > %s) FROM driver", (now,))
+            cur.execute("SELECT count(*), count(*) FILTER (WHERE " + self.ELIGIBLE_NOW + ") FROM driver d", (now, now))
             drivers, eligible = cur.fetchone()
+            cur.execute("SELECT count(*), count(DISTINCT driver_id) FROM active_compliance_hold")
+            compliance_holds, drivers_on_hold = cur.fetchone()
             cur.execute("SELECT count(*) FROM rider")
             riders = cur.fetchone()[0]
             attention = self._attention(cur, now, DASHBOARD_MAX)
             return {"as_of": iso(now), "synthetic": True, "rides_by_phase": phases, "rides": sum(phases.values()),
-                    "open_invitations": invitations, "active_holds": holds, "drivers": drivers,
+                    "open_invitations": invitations, "active_holds": holds, "held_reservations": holds,
+                    "compliance_holds": compliance_holds, "drivers_on_hold": drivers_on_hold, "drivers": drivers,
                     "drivers_eligible_now": eligible, "riders": riders,
                     "attention": {k: sum(1 for a in attention if a["kind"] == k) for k in ATTENTION}}
 
@@ -457,13 +467,19 @@ class PostgresConsoleReads:
                     (SELECT count(*) FROM synthetic_vehicle v WHERE v.driver_id = d.id AND v.verified_until <= %s),
                     (SELECT count(*) FROM reservation h WHERE h.driver_id = d.id AND h.status = 'HELD_TEST'),
                     (SELECT CASE WHEN p.disabled THEN 'DISABLED' ELSE 'ACTIVE' END FROM pilot_principal p
-                       WHERE p.driver_id = d.id)
-                FROM driver d{clause} ORDER BY d.id LIMIT %s""", (now, now + EXPIRING, *params, limit + 1))
+                       WHERE p.driver_id = d.id),
+                    {self.ELIGIBLE_NOW},
+                    (SELECT count(*) FROM active_compliance_hold ch WHERE ch.driver_id = d.id),
+                    (SELECT count(*) FROM synthetic_vehicle v WHERE v.driver_id = d.id AND v.ready AND v.verified_until > %s
+                       AND NOT driver_dispatch_blocked(d.id, v.id))
+                FROM driver d{clause} ORDER BY d.id LIMIT %s""", (now, now + EXPIRING, now, now, now, *params, limit + 1))
             rows = cur.fetchall()
             items = []
             for d in rows[:limit]:
-                flags = (["VERIFICATION_EXPIRED"] if d[1] and d[2] <= now else []) + (["VEHICLE_EXPIRING"] if d[8] else [])
-                items.append({"driver_id": str(d[0]), "eligible": d[1], "eligible_now": bool(d[1]) and d[2] > now,
+                flags = ((["VERIFICATION_EXPIRED"] if d[1] and d[2] <= now else []) + (["VEHICLE_EXPIRING"] if d[8] else [])
+                         + (["COMPLIANCE_HOLD"] if d[12] else []))
+                items.append({"driver_id": str(d[0]), "eligible": d[1], "eligible_now": bool(d[11]),
+                              "compliance_holds": d[12], "vehicles_dispatchable": d[13], "held_reservations": d[9],
                               "verified_until": iso(d[2]), "available_from": iso(d[3]), "available_until": iso(d[4]),
                               "seat_capacity": d[5], "vehicles": d[6], "vehicles_ready": d[7],
                               "active_holds": d[9], "account": d[10] or "NONE", "flags": flags})

@@ -194,7 +194,7 @@ const allowed=need=>need.split("|").some(c=>caps.has(c));
 // ---------- views ----------
 async function overview(){const o=await api("ops_overview"),a=await api("ops_attention",{limit:PAGE});
  $("ov-asof").textContent="As of "+when(o.as_of)+" (Houston).";
- tiles($("ov-tiles"),[["Rides",o.rides],["Open invitations",o.open_invitations],["Drivers eligible now",o.drivers_eligible_now+" of "+o.drivers],["Riders",o.riders],["Held reservations",o.active_holds]]);
+ tiles($("ov-tiles"),[["Rides",o.rides],["Open invitations",o.open_invitations],["Drivers eligible now",o.drivers_eligible_now+" of "+o.drivers],["Riders",o.riders],["Compliance holds",o.compliance_holds+" on "+o.drivers_on_hold+" driver"+(o.drivers_on_hold===1?"":"s")],["Held reservations",o.held_reservations]]);
  $("ov-phases").replaceChildren(...Object.keys(PHASE).filter(k=>k in o.rides_by_phase).map(k=>[k,o.rides_by_phase[k]]).map(([k,v])=>row(PHASE[k]||k,null,String(v))));
  if(!a.items.length){$("ov-attention").replaceChildren(...Object.entries(o.attention).map(([k,v])=>row(a.kinds[k]||k,null,String(v))));}
  else $("ov-attention").replaceChildren(...a.items.map(i=>row(a.kinds[i.kind]||i.kind,[i.ride_ref,i.driver_id&&("driver "+short(i.driver_id)),(i.since||i.at)&&when(i.since||i.at),i.vehicle_id&&("vehicle "+short(i.vehicle_id))].filter(Boolean).join(" · "))));}
@@ -215,8 +215,8 @@ async function rideDetail(id){const d=await api("ops_ride",{ride_id:id}),box=$("
  box.scrollIntoView({block:"nearest"});}
 async function drivers(more){const f={};if($("drv-eligible").value)f.eligible=$("drv-eligible").value==="true";
  const r=await api("ops_drivers",{filters:f,limit:PAGE,after:more?driversNext:null});driversNext=r.next;if(!more)$("drivers").replaceChildren();
- for(const d of r.items)$("drivers").append(row("Driver "+short(d.driver_id)+" · "+(d.eligible_now?"eligible now":d.eligible?"eligible, not now":"not eligible"),
-  "verified until "+when(d.verified_until)+" · "+d.vehicles_ready+"/"+d.vehicles+" vehicles ready · "+d.active_holds+" held reservations · account "+d.account.toLowerCase()+(d.flags.length?" · "+d.flags.join(", "):""),d.seat_capacity+" seats"));
+ for(const d of r.items)$("drivers").append(row("Driver "+short(d.driver_id)+" · "+(d.eligible_now?"dispatchable now":d.eligible?"not dispatchable now":"not eligible"),
+  "verified until "+when(d.verified_until)+" · "+d.vehicles_dispatchable+"/"+d.vehicles+" vehicles dispatchable · "+d.compliance_holds+" compliance hold"+(d.compliance_holds===1?"":"s")+" · "+d.held_reservations+" held reservations · account "+d.account.toLowerCase()+(d.flags.length?" · "+d.flags.join(", "):""),d.seat_capacity+" seats"));
  if(!$("drivers").children.length)empty($("drivers"),"No drivers match.");$("drivers-more").hidden=!r.next;}
 async function riders(more){const r=await api("ops_riders",{filters:{},limit:PAGE,after:more?ridersNext:null});ridersNext=r.next;if(!more)$("riders").replaceChildren();
  for(const p of r.items)$("riders").append(row("Rider "+short(p.rider_id),p.open_rides+" open · "+p.canceled_rides+" canceled · account "+p.account.toLowerCase(),p.rides+" rides"));

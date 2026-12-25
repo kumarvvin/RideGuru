@@ -81,6 +81,8 @@ omit unused optional keys. Authorization follows the persisted role matrix.
 means sign in again, a 403 means insufficient access and a 404 can indicate
 that a case is outside the session's view.
 
+`ops_overview` adds `compliance_holds`, `drivers_on_hold` and `held_reservations`, which equals `active_holds`. Both of those count `HELD_TEST` reservations, not compliance holds. `ops_drivers` items add `compliance_holds`, `vehicles_dispatchable` and `held_reservations`. Their `eligible_now`, and the overview's `drivers_eligible_now`, apply the canonical `driver_dispatch_blocked` predicate: a driver is eligible now only with at least one ready, verified, unblocked vehicle.
+
 Staff finance shows recorded gross test capture and unallocated funds. Net
 earnings and settlement remain unavailable. `finance_drivers` reports if
 its item list was capped. Support event payload internals are omitted. Case

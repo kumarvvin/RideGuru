@@ -13,6 +13,7 @@ from backend.postgres_pilot_accounts import PostgresPilotAccounts
 from backend.postgres_pilot_lifecycle import PostgresPilotLifecycle
 from backend.postgres_reservations import PostgresReservations, ReservationError
 from backend.postgres_staff_access import PostgresStaffAccess
+from backend.postgres_support_compliance import PostgresSupportCompliance
 
 DSN = os.environ.get("RIDEGURU_TEST_PG_DSN")
 REQUIRED = os.environ.get("RIDEGURU_REQUIRE_PG_TESTS") == "1"
@@ -374,6 +375,46 @@ class ConsoleReadTests(unittest.TestCase):
         counts = self.reads.ops_overview(OPS)["attention"]
         self.assertEqual(counts, {k: 1 for k in ATTENTION})
         self.assertEqual(self.reads.ops_overview(OPS)["drivers_eligible_now"], 2)
+
+    def test_eligible_now_follows_the_canonical_compliance_hold_predicate(self):
+        # Reported on #240: a driver whose only vehicle had an active hold still read eligible_now.
+        staff = PostgresStaffAccess(self.connect, self.schema)
+        staff.provision_test_member("lead_one", SECRET, "LEAD")
+        lead = staff.login("lead_one", SECRET)["token"]
+        support = PostgresSupportCompliance(self.connect, self.schema)
+        spare = uid()
+        with self.db.transaction() as c:
+            c.execute("""INSERT INTO synthetic_vehicle(id,driver_id,seat_capacity,ready,verified_until)
+                VALUES (%s,%s,4,true,%s)""", (spare, self.driver2, self.end + timedelta(days=30)))
+
+        def view():
+            o = self.reads.ops_overview(OPS)
+            return o, {d["driver_id"]: d for d in self.reads.ops_drivers(OPS, limit=10)["items"]}
+
+        o, d = view()
+        self.assertEqual((o["drivers_eligible_now"], o["compliance_holds"], o["drivers_on_hold"]), (2, 0, 0))
+        self.assertEqual((d[self.driver]["eligible_now"], d[self.driver]["compliance_holds"]), (True, 0))
+        # A hold on the driver's only vehicle: not dispatchable, so not eligible now.
+        held = support.place_hold(lead, uid(), self.driver, "VEHICLE_INSPECTION", vehicle=self.vehicle)
+        # A hold on one of two vehicles: still dispatchable with the other one.
+        support.place_hold(lead, uid(), self.driver2, "VEHICLE_INSPECTION", vehicle=self.vehicle2)
+        o, d = view()
+        self.assertEqual((d[self.driver]["eligible_now"], d[self.driver]["vehicles_dispatchable"],
+                          d[self.driver]["compliance_holds"], d[self.driver]["flags"]), (False, 0, 1, ["COMPLIANCE_HOLD"]))
+        self.assertEqual((d[self.driver2]["eligible_now"], d[self.driver2]["vehicles_dispatchable"]), (True, 1))
+        self.assertEqual((o["drivers_eligible_now"], o["compliance_holds"], o["drivers_on_hold"]), (1, 2, 2))
+        # Compliance holds are not reservation holds.
+        self.assertEqual((o["held_reservations"], o["active_holds"], d[self.driver]["held_reservations"]), (0, 0, 0))
+        # A driver-wide hold blocks every vehicle.
+        support.place_hold(lead, uid(), self.driver2, "SAFETY_REVIEW")
+        o, d = view()
+        self.assertEqual((d[self.driver2]["eligible_now"], d[self.driver2]["vehicles_dispatchable"]), (False, 0))
+        self.assertEqual(o["drivers_eligible_now"], 0)
+        # Lifting the vehicle hold restores eligibility, from the same canonical view.
+        support.lift_hold(lead, uid(), held["hold_id"], "Inspection passed")
+        o, d = view()
+        self.assertEqual((d[self.driver]["eligible_now"], d[self.driver]["compliance_holds"]), (True, 0))
+        self.assertEqual(o["drivers_eligible_now"], 1)
 
     def test_driver_and_rider_lists(self):
         ride, offer = self.offered()

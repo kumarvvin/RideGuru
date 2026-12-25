@@ -21,7 +21,10 @@ Errors: a 401 returns to sign-in ("Your session ended"); a 403 shows "Your role 
 ## Not available
 - Any staff command: assign, message, place or lift holds, reviews, role changes.
 - Net earnings, payouts and settlement. Finance shows recorded gross test captures.
-- "Held reservations" counts reservations in `HELD_TEST`, not compliance holds.
+- **Holds are two different things, shown separately:**
+  - **Compliance holds** come from `active_compliance_hold`: `compliance_holds` and `drivers_on_hold` in the overview, `compliance_holds` per driver.
+  - **Held reservations** are seats in `HELD_TEST` (`held_reservations`; the older `active_holds` field means the same).
+- **Dispatchable now** (`eligible_now`): the driver is eligible and verified, with at least one ready, verified vehicle that the canonical `driver_dispatch_blocked` predicate doesn't block. A driver-wide hold blocks every vehicle; a vehicle hold blocks only that vehicle.
 
 ## Tests
 `tests/e2e_pg_admin_console.py`: real staging server, staff fixtures, and a real completed ride, support case, hold and ledger rows.

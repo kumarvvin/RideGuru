@@ -161,6 +161,9 @@ class StaffConsoleBrowser(preview.PreviewCompositionTests):
             self.assertEqual(self.visible_tabs(page), TABS)
             expect(page.locator("#ov-tiles")).to_contain_text("Rides1")
             expect(page.locator("#ov-tiles")).to_contain_text("Held reservations0")   # completed: no held seats
+            # The seeded hold is on driver_one's only vehicle: compliance hold counted, driver not dispatchable.
+            expect(page.locator("#ov-tiles")).to_contain_text("Compliance holds1 on 1 driver")
+            expect(page.locator("#ov-tiles")).to_contain_text("Drivers eligible now1 of 2")
             expect(page.locator("#ov-phases")).to_contain_text("Completed")
             check(page, "desktop-overview")
             page.click("nav.tabs >> text=Rides")
@@ -176,7 +179,9 @@ class StaffConsoleBrowser(preview.PreviewCompositionTests):
             expect(page.locator("#rides")).to_contain_text("No rides match.")
             page.click("nav.tabs >> text=Drivers & riders")
             expect(page.locator("#drivers li")).to_have_count(2)
-            expect(page.locator("#drivers")).to_contain_text("0 held reservations")
+            expect(page.locator("#drivers")).to_contain_text("not dispatchable now")
+            expect(page.locator("#drivers")).to_contain_text("0/1 vehicles dispatchable · 1 compliance hold · 0 held reservations")
+            expect(page.locator("#drivers")).to_contain_text("dispatchable now")
             expect(page.locator("#riders li")).to_have_count(2)
             page.click("nav.tabs >> text=Support")
             expect(page.locator("#cases li")).to_have_count(1)
