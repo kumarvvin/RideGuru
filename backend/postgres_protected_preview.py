@@ -21,6 +21,8 @@ from .h3_candidates import Observation
 from .local_routing import POINTS
 from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresence
 from .postgres_console_reads import DASHBOARD_MAX, PostgresConsoleReads, _cursor
+from .postgres_driver_business import (CODE_HOURS, NOTE_MAX, PAGE_MAX, POLICIES, REASONS,
+                                       PostgresDriverBusiness, settings as business_settings)
 from . import pilot_accounts
 from .app import Problem
 from .postgres_pilot_accounts import _digest, _principal
@@ -83,6 +85,76 @@ _ride = (("ride_id", _id), ("version", _version))
 _mutate = (("key", _id),) + _ride
 _catalog = _choice(POINTS)
 
+
+def _optional_id(value):
+    return None if value is None else _id(value)
+
+
+def _strict_bool(value):
+    if type(value) is not bool:
+        raise ReservationError("INVALID_CHOICE")
+    return value
+
+
+def _settings(value):
+    # Reject non-scalar/unhashable workdays and overlarge nested structures
+    # before canonical settings() checks exact fields, limits, hours and days.
+    if (type(value) is not dict or type(value.get("workdays")) is not list
+            or len(value["workdays"]) > 7 or any(type(d) is not int for d in value["workdays"])):
+        raise ReservationError("INVALID_SETTINGS")
+    return business_settings(value)
+
+
+def _note(value):
+    if type(value) is not str or len(value) > NOTE_MAX:
+        raise ReservationError("INVALID_NOTE")
+    return value
+
+
+def _policy(value):
+    if type(value) is not str or value not in POLICIES:
+        raise ReservationError("INVALID_POLICY")
+    return value
+
+
+_business_version = _number(1, 2**62)
+_business_key = (("key", _id),)
+_BUSINESS_FIELDS = MappingProxyType({
+    "business": (),
+    "configure": _business_key + (("expected_version", _number(0, 2**62)), ("body", _settings)),
+    "issue_code": _business_key + (("hours", _number(*CODE_HOURS)),),
+    "customers": (("limit", _number(1, PAGE_MAX)), ("after", _optional_id)),
+    "remove_customer": _business_key + (("rider", _id), ("expected_version", _business_version)),
+    "set_note": _business_key + (("rider", _id), ("expected_version", _business_version), ("note", _note)),
+    "propose": _business_key + (("rider", _id), ("start", _when), ("end", _when),
+                                ("seats", _number(1, 6)), ("fare_cents", _number(1, 1000000))),
+    "withdraw": _business_key + (("proposal", _id), ("version", _business_version)),
+    "upcoming": (("limit", _number(1, PAGE_MAX)),),
+    "proposals": (),
+    "join": _business_key + (("code", lambda v: _text(v, 3, 20)), ("consent", _strict_bool)),
+    "leave": _business_key + (("driver", _id),),
+    "prefer": _business_key + (("ride", _id), ("version", _business_version), ("driver", _id), ("policy", _policy)),
+    "answer": _business_key + (("proposal", _id), ("version", _business_version), ("accept", _strict_bool)),
+    "my_drivers": (),
+    "passenger_proposals": (),
+})
+
+# Business SQL diagnostics are not a public message channel. Only the known
+# domain errors and strict boundary/session errors can be returned by these
+# actions; the existing HTTP response never includes exception details.
+_BUSINESS_ERRORS = frozenset({
+    "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "INVALID_FIELDS", "INVALID_ID",
+    "INVALID_NUMBER", "INVALID_TIME", "INVALID_CHOICE", "INVALID_SETTINGS",
+    "INVALID_NOTE", "INVALID_POLICY", "INVALID_WINDOW", "STALE_VERSION",
+    "STALE_RIDE", "BUSINESS_REQUIRED", "CONSENT_REQUIRED", "CUSTOMER_LIMIT",
+    "NOT_YOUR_CUSTOMER", "NOT_YOUR_DRIVER", "NOT_OPEN", "NO_SUCH_CODE",
+    "CODE_EXPIRED", "CODE_USED", "TOO_MANY_TRIES", "NOTICE_REQUIRED",
+    "TOO_FAR_AHEAD", "ALREADY_OFFERED", "IDEMPOTENCY_MISMATCH", "CONFLICT",
+    "RETRY_SAME_KEY", "DRIVER_INELIGIBLE", "COMPLIANCE_HOLD",
+    "PREFERRED_DRIVER", "OWN_CUSTOMERS_ONLY", "UNAVAILABLE", *REASONS,
+})
+
+
 # All public fields are explicitly enumerated. Neither a caller-supplied actor
 # nor a provider/payment evidence flag nor arbitrary coordinates can enter.
 _FIELDS = MappingProxyType({
@@ -91,11 +163,15 @@ _FIELDS = MappingProxyType({
     "logout": (),
     "request": (("key", _id), ("start", _when), ("end", _when), ("seats", _number(1, 6))),
     "set_pickup": _ride + (("pickup", _catalog), ("mode", _choice(("NEARBY", "SCHEDULED")))),
+    "set_dropoff": _mutate + (("dropoff", _catalog),),
+    "set_readiness": _mutate + (("state", _choice(("COMING_OUT", "AT_CAR"))),),
     "enable": (("consent_seconds", _number(1, 300)), ("online_seconds", _number(1, 60))),
     "publish_catalog": (("location", _catalog), ("epoch", _number(1, MAX_VERSION))),
     "revoke": (),
     "discover": _ride + (("limit", _number(1, MAX_INVITATIONS)),),
     "offer": _mutate + (("fare_cents", _number(1, 1000000)),),
+    "decline_invitation": _mutate,
+    "driver_online_status": (),
     "reserve": _mutate + (("offer_id", _id),),
     "cancel": _mutate,
     "release": _mutate,
@@ -116,6 +192,7 @@ _FIELDS = MappingProxyType({
     "driver_vehicles": (),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
+    **_BUSINESS_FIELDS,
 })
 
 
@@ -153,13 +230,17 @@ class PostgresProtectedPreview:
         self._authorization = TestPaymentEvidenceStore(connect, schema)
         self._capture = TestCaptureEvidenceStore(connect, schema)
         self._console = PostgresConsoleReads(connect, schema)
+        self._business = PostgresDriverBusiness(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
+            "decline_invitation": self._rides.decline_invitation,
+            "driver_online_status": self._dispatch.online_status,
             "reserve": self._reserve, "cancel": self._rides.cancel,
             "release": self._rides.release, "assign": self._rides.assign,
             "arrive": self._rides.arrive, "release_assignment": self._rides.release_assignment,
-            "cancel_assignment": self._rides.cancel_assignment, "assignment": self._rides.assignment,
+            "cancel_assignment": self._rides.cancel_assignment, "assignment": self._assignment,
+            "set_dropoff": self._rides.set_dropoff, "set_readiness": self._rides.set_readiness,
             "issue_pickup_pin": self._rides.issue_pickup_pin, "start_ride": self._rides.start_ride,
             "complete_ride": self._complete, "completion_status": self._rides.completion_status,
             "history": self._rides.history, "set_pickup": self._dispatch.set_pickup,
@@ -168,6 +249,14 @@ class PostgresProtectedPreview:
             "driver_ride": self._driver_ride,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
+            "business": self._business.business, "configure": self._business.configure,
+            "issue_code": self._business.issue_code, "customers": self._business.customers,
+            "remove_customer": self._business.remove_customer, "set_note": self._business.set_note,
+            "propose": self._business_propose, "withdraw": self._business.withdraw,
+            "upcoming": self._business.upcoming, "proposals": self._driver_proposals,
+            "join": self._business.join, "leave": self._business.leave, "prefer": self._business.prefer,
+            "answer": self._business.answer, "my_drivers": self._business.my_drivers,
+            "passenger_proposals": self._passenger_proposals,
             "publish_catalog": self._publish_catalog,
         })
 
@@ -190,8 +279,20 @@ class PostgresProtectedPreview:
             result = self._commands[action](token, *args)
         return _json_safe(result)
 
+    def _business_propose(self, token, key, rider, start, end, seats, fare_cents):
+        # The canonical command's internal receipt includes private helper
+        # fields; expose only its public view, including on replay.
+        result = self._business.propose(token, key, rider, start, end, seats, fare_cents)
+        return self._business._public(result)
+
+    def _driver_proposals(self, token):
+        return self._business.proposals(token, "driver")
+
+    def _passenger_proposals(self, token):
+        return self._business.proposals(token, "passenger")
+
     def _driver_dashboard(self, token, closed_limit, closed_before):
-        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True)
+        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True, include_declines=True)
 
     def _test_reference(self, kind, reservation):
         # Stable across process restarts and retries, separate from actual
@@ -271,14 +372,67 @@ class PostgresProtectedPreview:
         return {"cache_status": self._dispatch.publish(token, observation, epoch=epoch),
                 "synthetic": True}
 
+    @staticmethod
+    def _fixture_context(status, pickup, dropoff, assigned, state, updated, *, driver):
+        # The server (not the page) gates navigation phase and assigned
+        # passenger context. Neither a catalog label nor readiness is location,
+        # pickup verification, or authorization to start.
+        prestart = bool(assigned and status in ("ASSIGNED_TEST","ARRIVED_TEST"))
+        nav = None
+        if driver and assigned:
+            if status=="ASSIGNED_TEST" and pickup:
+                nav={"kind":"PICKUP","catalog":pickup}
+            elif status=="IN_PROGRESS_TEST" and dropoff:
+                nav={"kind":"DROPOFF","catalog":dropoff}
+        result={"dropoff":dropoff,"readiness":(state or "UNKNOWN") if prestart else None,
+                "readiness_updated_at":updated if prestart else None}
+        if driver:
+            result.update(navigation_target=nav,
+                          contact_alias="Test passenger (no contact relay)" if prestart else None)
+        return result
+
+    def _assignment(self, token, ride):
+        # Keep canonical assignment authorization and response. Recheck exact
+        # version, current hold and caller before adding protected context; a
+        # release/arrival/start between these transactions returns stale.
+        result=self._rides.assignment(token,ride)
+        with self._db.transaction() as cur:
+            _,role,actor=_principal(cur,_digest(token))
+            cur.execute("""SELECT r.status,r.version,c.pickup_catalog,t.dropoff_catalog,
+                                  f.state,f.updated_at
+                           FROM ride r JOIN reservation h ON h.ride_id=r.id
+                           JOIN synthetic_assignment_snapshot a ON a.reservation_id=h.id
+                           LEFT JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                           LEFT JOIN fixture_ride_itinerary t ON t.ride_id=r.id
+                           LEFT JOIN fixture_passenger_readiness f ON f.reservation_id=a.reservation_id
+                              AND f.ride_version=r.version
+                              AND r.status IN ('ASSIGNED_TEST','ARRIVED_TEST')
+                           WHERE r.id=%s AND h.id=%s AND h.status='HELD_TEST'
+                             AND ((%s='passenger' AND r.rider_id=%s) OR (%s='driver' AND h.driver_id=%s))
+                           FOR SHARE OF r""",(ride,result["reservation_id"],role,actor,role,actor))
+            row=cur.fetchone()
+            if row is None or row[1]!=result["version"] or row[0]!=result["status"]:
+                raise ReservationError("STALE_RIDE")
+        result.update(self._fixture_context(row[0],row[2],row[3],True,row[4],row[5],driver=role=="driver"))
+        return result
+
     def _passenger_ride(self, token, ride):
         with self._db.transaction() as cur:
             _, role, actor = _principal(cur, _digest(token))
             if role != "passenger":
                 raise ReservationError("FORBIDDEN")
             cur.execute("""SELECT r.status,r.version,r.window_start,r.window_end,r.seats,
-                            c.pickup_catalog,c.mode FROM ride r
+                            c.pickup_catalog,c.mode,t.dropoff_catalog,
+                            r.status='REQUESTED' AND t.ride_id IS NULL AND NOT EXISTS
+                              (SELECT 1 FROM invitation i WHERE i.ride_id=r.id),
+                            a.reservation_id IS NOT NULL,f.state,f.updated_at
+                       FROM ride r
                        LEFT JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                       LEFT JOIN fixture_ride_itinerary t ON t.ride_id=r.id
+                       LEFT JOIN reservation h ON h.ride_id=r.id AND h.status='HELD_TEST'
+                       LEFT JOIN synthetic_assignment_snapshot a ON a.reservation_id=h.id
+                       LEFT JOIN fixture_passenger_readiness f ON f.reservation_id=a.reservation_id
+                         AND f.ride_version=r.version AND r.status IN ('ASSIGNED_TEST','ARRIVED_TEST')
                        WHERE r.id=%s AND r.rider_id=%s FOR SHARE OF r""", (ride, actor))
             row = cur.fetchone()
             if row is None:
@@ -290,7 +444,8 @@ class PostgresProtectedPreview:
                       for o, fare, currency, exp in cur.fetchall()] if row[0]=="REQUESTED" else []
         return {"ride_id": ride, "status": row[0], "version": row[1], "start": row[2],
                 "end": row[3], "seats": row[4], "pickup": row[5], "mode": row[6],
-                "offers": offers, "synthetic": True}
+                "offers": offers, "synthetic": True,"dropoff_editable":row[8],
+                **self._fixture_context(row[0],row[5],row[7],row[9],row[10],row[11],driver=False)}
 
     def _driver_invitations(self, token):
         with self._db.transaction() as cur:
@@ -298,50 +453,59 @@ class PostgresProtectedPreview:
             if role != "driver":
                 raise ReservationError("FORBIDDEN")
             cur.execute("""SELECT r.id,r.version,r.window_start,r.window_end,r.seats,
-                                  i.expires_at,c.pickup_catalog
+                                  i.expires_at,c.pickup_catalog,t.dropoff_catalog
                            FROM invitation i JOIN ride r ON r.id=i.ride_id
                            JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                           LEFT JOIN fixture_ride_itinerary t ON t.ride_id=r.id
                            WHERE i.driver_id=%s AND i.ride_version=r.version
                              AND r.status='REQUESTED' AND i.expires_at>clock_timestamp()
+                             AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                               AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)
                            ORDER BY i.expires_at,r.id LIMIT 32""", (actor,))
             result = [{"ride_id": str(r), "version": v, "start": start, "end": end,
-                       "seats": seats, "expires_at": exp, "pickup": pickup}
-                      for r,v,start,end,seats,exp,pickup in cur.fetchall()]
+                       "seats": seats, "expires_at": exp, "pickup": pickup,"dropoff":dropoff}
+                      for r,v,start,end,seats,exp,pickup,dropoff in cur.fetchall()]
         return {"invitations": result, "synthetic": True}
 
-    @staticmethod
-    def _driver_ride_view(row):
-        rid, status, version, start, end, seats, pickup, fare = row
+    @classmethod
+    def _driver_ride_view(cls,row):
+        rid,status,version,start,end,seats,pickup,fare,dropoff,assigned,readiness,updated=row
         return {"ride_id":str(rid),"status":status,"version":version,"start":start,
                 "end":end,"seats":seats,"pickup":pickup,"fare_cents":fare,
-                "currency":"USD" if fare is not None else None,"synthetic":True}
+                "currency":"USD" if fare is not None else None,"synthetic":True,
+                **cls._fixture_context(status,pickup,dropoff,assigned,readiness,updated,driver=True)}
 
     def _driver_current_rides(self, token, limit):
-        """Recover the actor's active offers and holds after sign-in, not history.
-
-        One bounded DB read, no Redis or route refresh. Held rides sort before
-        pending offers so a full page cannot silently displace an active trip.
-        """
+        """Bounded current offers and held rides only; no Redis or route calls."""
         with self._db.transaction() as cur:
             _, role, actor = _principal(cur, _digest(token))
             if role != "driver":
                 raise ReservationError("FORBIDDEN")
-            cur.execute("""SELECT id,status,version,window_start,window_end,seats,pickup_catalog,fare_cents
-                           FROM (
+            cur.execute("""SELECT id,status,version,window_start,window_end,seats,pickup_catalog,fare_cents,
+                                  dropoff_catalog,assigned,state,updated_at FROM (
                              SELECT r.id,r.status,r.version,r.window_start,r.window_end,r.seats,
-                                    c.pickup_catalog,h.fare_cents,0 AS priority
+                                    c.pickup_catalog,h.fare_cents,t.dropoff_catalog,
+                                    a.reservation_id IS NOT NULL AS assigned,f.state,f.updated_at,0 AS priority
                              FROM reservation h JOIN ride r ON r.id=h.ride_id
                              JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                             LEFT JOIN fixture_ride_itinerary t ON t.ride_id=r.id
+                             LEFT JOIN synthetic_assignment_snapshot a ON a.reservation_id=h.id
+                             LEFT JOIN fixture_passenger_readiness f ON f.reservation_id=a.reservation_id
+                               AND f.ride_version=r.version AND r.status IN ('ASSIGNED_TEST','ARRIVED_TEST')
                              WHERE h.driver_id=%s AND h.status='HELD_TEST'
                              UNION ALL
                              SELECT r.id,r.status,r.version,r.window_start,r.window_end,r.seats,
-                                    c.pickup_catalog,o.fare_cents,1 AS priority
+                                    c.pickup_catalog,o.fare_cents,t.dropoff_catalog,
+                                    false,NULL::text,NULL::timestamptz,1 AS priority
                              FROM invitation i JOIN ride r ON r.id=i.ride_id
                              JOIN offer o ON o.ride_id=i.ride_id AND o.ride_version=i.ride_version
                                  AND o.driver_id=i.driver_id
                              JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                             LEFT JOIN fixture_ride_itinerary t ON t.ride_id=r.id
                              WHERE i.driver_id=%s AND r.status='REQUESTED' AND i.ride_version=r.version
                                AND i.expires_at>clock_timestamp() AND o.expires_at>clock_timestamp()
+                               AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                                 AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)
                            ) active ORDER BY priority,window_start,id LIMIT %s""",(actor,actor,limit+1))
             rows=cur.fetchall()
         return {"rides":[self._driver_ride_view(row) for row in rows[:limit]],
@@ -349,24 +513,32 @@ class PostgresProtectedPreview:
 
     def _driver_ride(self, token, ride):
         # Only the current actively invited or held driver (or the driver who
-        # completed this ride) can inspect it, including their own fare only.
+        # completed this ride) can inspect it. No new context on a completed ride.
         with self._db.transaction() as cur:
             _, role, actor = _principal(cur,_digest(token))
             if role != "driver":
                 raise ReservationError("FORBIDDEN")
             cur.execute("""SELECT r.id,r.status,r.version,r.window_start,r.window_end,r.seats,
-                        c.pickup_catalog,COALESCE(h.fare_cents,o.fare_cents)
+                        c.pickup_catalog,COALESCE(h.fare_cents,o.fare_cents),
+                        CASE WHEN r.status='COMPLETED_TEST' THEN NULL ELSE t.dropoff_catalog END,
+                        a.reservation_id IS NOT NULL,f.state,f.updated_at
                         FROM ride r JOIN synthetic_dispatch_context c ON c.ride_id=r.id
+                        LEFT JOIN fixture_ride_itinerary t ON t.ride_id=r.id
                         LEFT JOIN reservation h ON h.ride_id=r.id AND h.driver_id=%s
                           AND (h.status='HELD_TEST' OR
                                (h.status='COMPLETED_TEST' AND r.status='COMPLETED_TEST'))
+                        LEFT JOIN synthetic_assignment_snapshot a ON a.reservation_id=h.id AND h.status='HELD_TEST'
+                        LEFT JOIN fixture_passenger_readiness f ON f.reservation_id=a.reservation_id
+                          AND f.ride_version=r.version AND r.status IN ('ASSIGNED_TEST','ARRIVED_TEST')
                         LEFT JOIN offer o ON o.ride_id=r.id AND o.driver_id=%s
                           AND r.status='REQUESTED' AND o.ride_version=r.version
                           AND o.expires_at>clock_timestamp()
                         WHERE r.id=%s AND (
                           (r.status='REQUESTED' AND EXISTS (SELECT 1 FROM invitation i
                             WHERE i.ride_id=r.id AND i.ride_version=r.version AND i.driver_id=%s
-                              AND i.expires_at>clock_timestamp()))
+                              AND i.expires_at>clock_timestamp()
+                              AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                                AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)))
                           OR h.id IS NOT NULL)
                         FOR SHARE OF r""",(actor,actor,ride,actor))
             row = cur.fetchone()
@@ -663,6 +835,7 @@ def serve_preview_request(handler, runtime):
     local Host/Origin/header validation, budgets, HttpOnly cookie, CSRF marker
     and response headers. No authorization-bearing token in a response body.
     """
+    action = None
     try:
         if handler.server.config.mode not in ("local","container-local"):
             raise Problem(403,"PostgreSQL core preview is local only")
@@ -715,8 +888,11 @@ def serve_preview_request(handler, runtime):
         return handler.respond(exc.status,{"error":exc.message})
     except ReservationError as exc:
         code = exc.code if re.fullmatch(r"[A-Z_]{1,48}",exc.code) else "REQUEST_REJECTED"
+        if action in _BUSINESS_FIELDS and code not in _BUSINESS_ERRORS:
+            code = "REQUEST_REJECTED"
         status = {"UNAUTHENTICATED":401,"FORBIDDEN":403,"NOT_FOUND":404,
-                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503}.get(code,400 if code.startswith("INVALID_") else 409)
+                  "UNKNOWN_ACTION":404,"DISPATCH_UNAVAILABLE":503,"UNAVAILABLE":503,
+                  "TOO_MANY_TRIES":429}.get(code,400 if code.startswith("INVALID_") else 409)
         return handler.respond(status,{"error":code})
     except (ValueError, TypeError, OverflowError, RecursionError, KeyError):
         return handler.respond(400,{"error":"Invalid request"})

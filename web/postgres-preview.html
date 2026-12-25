@@ -18,7 +18,7 @@ button{background:var(--accent);color:white;border:1px solid transparent;cursor:
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.actions button{width:auto;flex:1 1 145px}
 .status{min-height:52px;border-radius:10px;background:#eaf3ed;padding:14px 16px;margin-top:14px;overflow-wrap:anywhere}.status.error{background:#fff0ef;color:#8d271a}.status:empty{display:none}
 .summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-start}.state{font-size:22px;font-weight:700}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:10px}.fact{border-top:1px solid var(--line);padding-top:10px}.fact span{display:block;color:var(--muted);font-size:13px}.fact strong{overflow-wrap:anywhere}
-.ride-next{margin:8px 0 12px;color:var(--muted);font-size:15px}.ride-history{display:grid;gap:8px}.ride-history .actions{margin:0}.ride-history .secondary{flex:0 1 auto}.ride-offer{padding:10px 12px;background:#e8f1e9;border-radius:8px;margin:8px 0;color:var(--ink);overflow-wrap:anywhere}.status{position:sticky;bottom:8px;z-index:2;box-shadow:0 3px 14px #162b2614}.pin{font-size:32px;font-weight:800;letter-spacing:6px;text-align:center;margin:12px 0}
+.business-row{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.business-row p{margin:4px 0}.consent-row{display:flex;align-items:center;gap:10px;font-weight:400;margin:10px 0}.consent-row input{width:20px;min-height:20px;flex:none}.ride-next{margin:8px 0 12px;color:var(--muted);font-size:15px}.ride-history{display:grid;gap:8px}.ride-history .actions{margin:0}.ride-history .secondary{flex:0 1 auto}.ride-offer{padding:10px 12px;background:#e8f1e9;border-radius:8px;margin:8px 0;color:var(--ink);overflow-wrap:anywhere}.status{position:sticky;bottom:8px;z-index:2;box-shadow:0 3px 14px #162b2614}.pin{font-size:32px;font-weight:800;letter-spacing:6px;text-align:center;margin:12px 0}
 [hidden]{display:none!important}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #79ae97;outline-offset:2px}
 </style>
 </head>
@@ -41,13 +41,24 @@ button{background:var(--accent);color:white;border:1px solid transparent;cursor:
 <section id="passenger" hidden>
 <div class="panel">
 <h2>Request an airport transfer</h2>
-<div class="grid"><div><label for="pickup">Fixture pickup area</label><select id="pickup" class="catalog"></select></div><div><label for="delay">Pickup in minutes</label><input type="number" id="delay" min="1" max="360" value="2"></div><div><label for="seats">Seats</label><input type="number" id="seats" min="1" max="6" value="2"></div><div><label for="mode">Dispatch</label><select id="mode"><option value="NEARBY">Nearby</option><option value="SCHEDULED">Scheduled</option></select></div></div>
-<p class="muted">One-hour test window. Create the request, enable the driver in the other browser, then find a driver.</p>
+<div class="grid"><div><label for="pickup">Fixture pickup area</label><select id="pickup" class="catalog"></select></div><div><label for="dropoff">Fixture drop-off area</label><select id="dropoff" class="catalog"><option value="">Select destination</option></select></div><div><label for="delay">Pickup in minutes</label><input type="number" id="delay" min="1" max="360" value="2"></div><div><label for="seats">Seats</label><input type="number" id="seats" min="1" max="6" value="2"></div><div><label for="mode">Dispatch</label><select id="mode"><option value="NEARBY">Nearby</option><option value="SCHEDULED">Scheduled</option></select></div></div>
+<p class="muted">One-hour test window. Choose a fixture destination for drop-off navigation; no exact address or live route is used. Old requests may have no destination.</p>
 <div class="actions"><button id="request">Create request</button></div>
 </div>
 <div class="panel ride-history">
 <div class="summary"><div><h2>My rides</h2><p id="history-state" class="muted" role="status">Sign in to load your rides.</p></div><div class="actions"><button id="history" class="secondary">Refresh my rides</button></div></div>
 <label for="rides">Continue or review a booking</label><select id="rides"><option value="">Select a ride</option></select>
+</div>
+<div class="panel" id="business-panel">
+<div class="summary"><div><h2>My driver businesses</h2><p class="muted">Connect with your preferred test driver using their invitation code.</p></div><button id="business-refresh" class="secondary" style="width:auto">Refresh businesses</button></div>
+<label for="business-code">One-time invitation code</label><input id="business-code" maxlength="20" autocomplete="off" spellcheck="false">
+<label class="consent-row"><input type="checkbox" id="business-consent">I consent to joining this driver's customer list and receiving ride proposals.</label>
+<div class="actions"><button id="business-join">Join driver business</button></div>
+<p id="business-state" class="muted" role="status"></p>
+<div id="business-list"></div>
+<h2>Ride proposals</h2>
+<p class="muted">Confirming a proposal creates a request, not a driver assignment or payment. Review the proposed time, seats and fare first.</p>
+<div id="business-proposals"></div>
 </div>
 </section>
 <section id="driver" hidden>
@@ -65,8 +76,32 @@ button{background:var(--accent);color:white;border:1px solid transparent;cursor:
 <div class="actions"><button id="refresh" class="secondary">Refresh ride status</button></div>
 <div id="detail" hidden>
 <div class="state" id="ride-status"></div><p id="ride-next" class="ride-next" hidden></p>
-<div class="facts"><div class="fact"><span>Pickup</span><strong id="ride-pickup"></strong></div><div class="fact"><span>Scheduled start</span><strong id="ride-start"></strong></div><div class="fact"><span>Version</span><strong id="ride-version"></strong></div><div class="fact"><span>Payment / journal</span><strong id="payment-status">—</strong></div></div>
+<div class="facts"><div class="fact"><span>Pickup</span><strong id="ride-pickup"></strong></div><div class="fact"><span>Drop-off</span><strong id="ride-dropoff">Unavailable</strong></div><div class="fact"><span>Scheduled start</span><strong id="ride-start"></strong></div><div class="fact"><span>Version</span><strong id="ride-version"></strong></div><div class="fact"><span>Payment / journal</span><strong id="payment-status">—</strong></div></div>
 <div id="passenger-actions" hidden>
+<section id="missing-pickup" class="notice" hidden>
+<h2>Set pickup for this request</h2><p class="muted">A confirmed proposal still needs a fixture pickup before dispatch.</p>
+<label for="proposal-pickup">Fixture pickup area</label><select id="proposal-pickup" class="catalog"></select>
+<label for="proposal-mode">Dispatch</label><select id="proposal-mode"><option value="SCHEDULED">Scheduled</option><option value="NEARBY">Nearby</option></select>
+<div class="actions"><button id="proposal-save-pickup" class="secondary">Save pickup</button></div>
+</section>
+<section id="missing-dropoff" class="notice" hidden>
+<h2>Set drop-off for this request</h2><p class="muted">Choose once before driver invitations. Only fixture areas are supported.</p>
+<label for="proposal-dropoff">Fixture destination</label><select id="proposal-dropoff" class="catalog"><option value="">Select destination</option></select>
+<div class="actions"><button id="proposal-save-dropoff" class="secondary">Save drop-off</button></div>
+</section>
+<section id="readiness-panel" class="notice" hidden>
+<h2>Passenger readiness</h2><p class="muted">Share your test readiness with the current assigned driver. This does not confirm arrival, replace the PIN, or start a ride.</p>
+<p id="readiness-state" role="status">Unknown</p>
+<div class="actions"><button id="coming-out" class="secondary">Coming out</button><button id="at-car" class="secondary">At car</button></div>
+</section>
+<section id="preference-panel" class="notice" hidden>
+<h2>Request a preferred driver</h2>
+<p class="muted">Set once before dispatch. Only selects this business; First gives it the first opportunity. The server checks availability, notice and eligibility.</p>
+<label for="preferred-driver">Connected driver business</label><select id="preferred-driver"><option value="">Select a business</option></select>
+<label for="preferred-policy">Preference</label><select id="preferred-policy"><option value="ONLY">Only this driver</option><option value="FIRST">This driver first</option></select>
+<div class="actions"><button class="secondary" id="save-preference">Set preference</button></div>
+<p class="muted" id="preference-state" role="status"></p>
+</section>
 <label for="offers">Current driver offers</label><select id="offers"><option value="">No offer selected</option></select><p id="offer-summary" class="ride-offer" role="status">Select a fare offer to review.</p>
 <div class="actions"><button id="discover">Find drivers</button><button id="reserve">Reserve selected offer</button><button id="issue-pin">Issue pickup PIN</button><button id="passenger-cancel" class="secondary">Cancel before start</button></div>
 <div id="pin-output" class="pin" hidden></div>
@@ -102,8 +137,8 @@ function options(el,items,placeholder){const old=el.value;el.replaceChildren(new
 for(const select of document.querySelectorAll(".catalog"))for(const point of points)select.add(new Option(point,point));
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
 function clearReceipt(){$("receipt-panel").hidden=true;$("receipt-facts").hidden=true;for(const id of ["receipt-note","receipt-completed","receipt-amount","receipt-payment"])$(id).textContent="";}
-function clearRide(){clearReceipt();ride=null;$("detail").hidden=true;$("retry-payment").hidden=true;$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";$("payment-status").textContent="—";options($("offers"),[],"Select an offer");$("offer-summary").textContent="Select a fare offer to review.";}
-function reset(){clearRide();$("history-state").textContent="Sign in to load your rides.";csrf=null;role=null;ride=null;keys.clear();requestDraft=null;pendingPayment=null;$("retry-payment").hidden=true;$("session").hidden=true;$("signin").hidden=false;$("detail").hidden=true;$("pin-output").hidden=true;$("pin").value="";$("password").value="";$("ride-id").value="";$("lease").textContent="Online discovery lasts up to 60 seconds. Refresh before discovery if expired.";for(const id of ["offers","rides","invites","vehicles"])options($(id),[],"Select");$("payment-status").textContent="—";}
+function clearRide(){clearReceipt();$("readiness-panel").hidden=true;$("readiness-state").textContent="Unknown";$("ride-dropoff").textContent="Unavailable";$("proposal-dropoff").value="";ride=null;$("detail").hidden=true;$("retry-payment").hidden=true;$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";$("payment-status").textContent="—";options($("offers"),[],"Select an offer");$("offer-summary").textContent="Select a fare offer to review.";}
+function reset(){clearRide();$("dropoff").value="";clearBusiness();$("history-state").textContent="Sign in to load your rides.";csrf=null;role=null;ride=null;keys.clear();requestDraft=null;pendingPayment=null;$("retry-payment").hidden=true;$("session").hidden=true;$("signin").hidden=false;$("detail").hidden=true;$("pin-output").hidden=true;$("pin").value="";$("password").value="";$("ride-id").value="";$("lease").textContent="Online discovery lasts up to 60 seconds. Refresh before discovery if expired.";for(const id of ["offers","rides","invites","vehicles"])options($(id),[],"Select");$("payment-status").textContent="—";}
 async function api(action,body={}){const headers={"Content-Type":"application/json"};if(csrf)headers.Authorization="Bearer "+csrf;let r;try{r=await fetch("/pg-preview/"+action,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify(body),cache:"no-store"});}catch{throw new Error("Server response unavailable. Refresh to confirm the outcome before taking another action.");}let data;try{data=await r.json();}catch{throw new Error("Invalid server response. Refresh to confirm the outcome.");}if(!r.ok){if(r.status===401&&action!=="login")reset();throw new Error(data.error||("Request failed ("+r.status+")"));}return data;}
 function change(action,fields){const signature=action+":"+JSON.stringify(fields);if(!keys.has(signature))keys.set(signature,crypto.randomUUID());return api(action,{...fields,key:keys.get(signature)});}
 function context(){if(!ride||ride.ride_id!==$("ride-id").value)throw new Error("Refresh the selected ride first");return {ride_id:ride.ride_id,version:ride.version};}
@@ -111,12 +146,16 @@ function requireValue(id){if(!$(id).value)throw new Error("Select "+id.replaceAl
 const passengerNext={REQUESTED:"Find available drivers, refresh the ride to see offers, then choose a fare.",RESERVED_TEST:"Your test booking is held. Wait for the driver to confirm the vehicle.",ASSIGNED_TEST:"Driver assigned. Wait for arrival before issuing the PIN.",ARRIVED_TEST:"Driver arrived. Issue the pickup PIN and share it only with your assigned test driver.",IN_PROGRESS_TEST:"Ride underway. No new discovery or route refresh is needed.",COMPLETED_TEST:"Ride complete. Read your simulated payment receipt.",CANCELED:"Ride canceled. You can create a new request."};
 function describeOffer(){const offer=ride?.offers?.find(o=>o.offer_id===$("offers").value);$("offer-summary").textContent=offer?"Selected fare: $"+(offer.fare_cents/100).toFixed(2)+" "+offer.currency+" · valid until "+new Date(offer.expires_at).toLocaleTimeString()+". Test payment only.":(ride?.status==="REQUESTED"?"Select an available driver offer. Refresh for new offers.":"No active offers for this ride.");$("reserve").disabled=!ride||ride.status!=="REQUESTED"||!offer;}
 $("offers").addEventListener("change",describeOffer);
-function render(row){const previous=ride;ride=row;$("ride-id").value=row.ride_id;$("detail").hidden=false;$("ride-status").textContent=row.status;$("ride-pickup").textContent=row.pickup||"Not set";$("ride-start").textContent=row.start?new Date(row.start).toLocaleString():"—";$("ride-version").textContent=row.version;
+function render(row){const previous=ride;ride=row;$("ride-id").value=row.ride_id;$("detail").hidden=false;$("ride-status").textContent=row.status;$("ride-pickup").textContent=row.pickup||"Not set";$("ride-dropoff").textContent=row.dropoff||"Unavailable";$("ride-start").textContent=row.start?new Date(row.start).toLocaleString():"—";$("ride-version").textContent=row.version;
 if(previous?.ride_id!==row.ride_id||previous?.version!==row.version||previous?.status!==row.status){clearReceipt();$("payment-status").textContent="—";$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";} $("retry-payment").hidden=!pendingPayment||pendingPayment.fields.ride_id!==row.ride_id;
 $("passenger-actions").hidden=role!=="passenger";$("driver-actions").hidden=role!=="driver";
 options($("offers"),(row.offers||[]).map(o=>[o.offer_id,"$"+(o.fare_cents/100).toFixed(2)+" · expires "+new Date(o.expires_at).toLocaleTimeString()]),"Select an offer");
 const state=row.status;for(const [id,enabled] of Object.entries({discover:state==="REQUESTED",reserve:state==="REQUESTED",offer:state==="REQUESTED",assign:state==="RESERVED_TEST",arrive:state==="ASSIGNED_TEST","issue-pin":state==="ARRIVED_TEST",start:state==="ARRIVED_TEST",complete:state==="IN_PROGRESS_TEST",release:["RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(state),"passenger-cancel":["REQUESTED","RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(state),receipt:state==="COMPLETED_TEST"}))$(id).disabled=!enabled;
-$("ride-next").hidden=role!=="passenger";$("ride-next").textContent=passengerNext[state]||"Refresh to see the current server state.";if(role==="passenger")describeOffer();}
+$("missing-dropoff").hidden=role!=="passenger"||row.dropoff_editable!==true;
+if(previous?.ride_id!==row.ride_id)$("proposal-dropoff").value="";
+$("readiness-panel").hidden=role!=="passenger"||!(["ASSIGNED_TEST","ARRIVED_TEST"].includes(state)&&row.readiness!==null&&row.readiness!==undefined);
+$("readiness-state").textContent=({COMING_OUT:"Coming out",AT_CAR:"At car",UNKNOWN:"Unknown"})[row.readiness]||"Unknown";
+$("ride-next").hidden=role!=="passenger";$("ride-next").textContent=passengerNext[state]||"Refresh to see the current server state.";if(role==="passenger"){describeOffer();renderPreference();}}
 async function refresh(id=$("ride-id").value){if(!id){clearRide();throw new Error("Select or enter a ride ID");}if(ride?.ride_id!==id)clearRide();try{const row=await api(role==="passenger"?"passenger_ride":"driver_ride",{ride_id:id});render(row);return row;}catch(err){clearRide();throw err;}}
 $("ride-id").addEventListener("input",()=>{if(ride&&ride.ride_id!==$("ride-id").value)clearRide();});
 function updatePayment(result){if(result.payment_status)$("payment-status").textContent=result.payment_status;}
@@ -125,9 +164,118 @@ bind("retry-payment",async()=>{if(!pendingPayment)throw new Error("No pending pa
 function setBusy(value){busy=value;for(const id of ["rides","invites","offers","ride-id"])$(id).disabled=value;$("session").setAttribute("aria-busy",String(value));}
 function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await fn();}catch(err){message(err.message||"Request failed",true);}finally{setBusy(false);}});}
 async function loadHistory(){try{const rows=await api("history",{limit:30});options($("rides"),rows.map(r=>[r.ride_id,r.status+" · "+new Date(r.created_at).toLocaleString()]),"Select a ride");$("history-state").textContent=rows.length?rows.length+" recent ride"+(rows.length===1?"":"s")+" loaded. Choose one to continue or review.":"No rides yet. Create your first request.";if(rows.length===30)$("history-state").textContent="Showing the 30 most recent rides.";return rows;}catch(err){options($("rides"),[],"History unavailable");$("history-state").textContent="Could not load rides. Refresh to try again.";throw err;}}
-bind("login",async()=>{const username=$("username").value;const data=await api("login",{username,password:$("password").value});$("password").value="";csrf=data.csrf;role=data.role;$("signin").hidden=true;$("session").hidden=false;$("passenger").hidden=role!=="passenger";$("driver").hidden=role!=="driver";$("identity").textContent=username+" · "+role;message("Signed in. No real rides or charges.");if(role==="driver")await loadVehicles();else await loadHistory();});
+bind("login",async()=>{const username=$("username").value;const data=await api("login",{username,password:$("password").value});$("password").value="";csrf=data.csrf;role=data.role;$("signin").hidden=true;$("session").hidden=false;$("passenger").hidden=role!=="passenger";$("driver").hidden=role!=="driver";$("identity").textContent=username+" · "+role;message("Signed in. No real rides or charges.");if(role==="driver")await loadVehicles();else{await loadHistory();try{await loadBusiness();}catch(err){if(!csrf)throw err;message("Ride history loaded; driver businesses unavailable. Refresh businesses to retry.",true);}}});
+let businesses=[], proposals=[], businessLoaded=false, appliedPreferences=new Map();
+function clearBusiness(){
+  businesses=[];proposals=[];businessLoaded=false;appliedPreferences.clear();
+  $("business-code").value="";$("business-consent").checked=false;
+  $("business-state").textContent="";$("business-list").replaceChildren();$("business-proposals").replaceChildren();
+  options($("preferred-driver"),[],"Select a business");$("preference-state").textContent="";
+}
+function businessButton(label,fn){
+  const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=label;
+  button.addEventListener("click",async()=>{if(busy)return;setBusy(true);try{await fn();}catch(err){if(csrf&&role==="passenger")await loadBusiness().catch(()=>{});message(err.message||"Business action failed. Refresh to check the outcome.",true);}finally{setBusy(false);}});
+  return button;
+}
+function line(parent,tag,value){const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;}
+function businessName(driver){return businesses.find(b=>b.driver_id===driver)?.business_name||"Test driver business";}
+function renderPreference(){
+  const requested=role==="passenger"&&ride?.status==="REQUESTED";
+  $("missing-pickup").hidden=!requested||!!ride.pickup;
+  if(requested&&!ride.pickup)$("discover").disabled=true;
+  $("preference-panel").hidden=!requested||!businessLoaded||!businesses.length;
+  const known=ride&&appliedPreferences.get(ride.ride_id);
+  options($("preferred-driver"),businesses.map(b=>[b.driver_id,b.business_name]),"Select a business");
+  $("save-preference").disabled=!requested||!businessLoaded||!businesses.length||!!known;
+  $("preference-state").textContent=known?("Preference recorded: "+known):"Existing preferences aren't included in the ride read. The server may reject a repeat or a request already offered.";
+}
+function renderBusiness(){
+  const list=$("business-list"), board=$("business-proposals");list.replaceChildren();board.replaceChildren();
+  if(!businessLoaded){renderPreference();return;}
+  $("business-state").textContent=businesses.length?businesses.length+" connected driver business"+(businesses.length===1?"":"es")+".":"No connected driver businesses.";
+  for(const b of businesses){
+    const row=document.createElement("div");row.className="business-row";row.dataset.driver=b.driver_id;
+    line(row,"strong",b.business_name);line(row,"p","Book up to "+b.booking_days+" days ahead · "+b.notice_minutes+" min notice for only-driver requests.");
+    row.append(businessButton("Leave "+b.business_name,async()=>{
+      if(!window.confirm("Leave this driver business? Pending proposals will be withdrawn. Existing rides are not canceled."))return;
+      const result=await api("leave",{key:crypto.randomUUID(),driver:b.driver_id});
+      await loadBusiness();message("Business membership: "+result.status);
+    }));list.append(row);
+  }
+  if(!proposals.length)line(board,"p","No ride proposals.");
+  for(const proposal of proposals){
+    const row=document.createElement("article");row.className="business-row";row.dataset.proposal=proposal.proposal_id;
+    line(row,"strong",businessName(proposal.driver_id));line(row,"p","Proposal: "+proposal.status);
+    line(row,"p",new Date(proposal.window_start).toLocaleString()+" – "+new Date(proposal.window_end).toLocaleString());
+    line(row,"p",proposal.seats+" seats · Proposed fare $"+(proposal.fare_cents/100).toFixed(2)+" USD");
+    if(proposal.status==="PROPOSED"){
+      line(row,"p","Respond by "+new Date(proposal.expires_at).toLocaleString());
+      const actions=document.createElement("div");actions.className="actions";
+      for(const [accept,label] of [[true,"Confirm request"],[false,"Decline proposal"]])actions.append(businessButton(label,async()=>{
+        if(!window.confirm(accept?"Confirm this proposed test ride request? No driver assignment or payment is made.":"Decline this proposed ride?"))return;
+        const result=await api("answer",{key:crypto.randomUUID(),proposal:proposal.proposal_id,version:proposal.version,accept});
+        await loadBusiness();await loadHistory();
+        if(result.status==="CONFIRMED"&&result.ride_id){appliedPreferences.set(result.ride_id,"Only this driver (confirmed proposal)");await refresh(result.ride_id);}
+        message("Proposal: "+result.status+(result.status==="CONFIRMED"?" · request created, not assigned or paid.":""),
+          !["CONFIRMED","DECLINED"].includes(result.status));
+      }));row.append(actions);
+    }else if(proposal.status==="CONFIRMED"&&proposal.ride_id){
+      row.append(businessButton("Open ride request",async()=>{appliedPreferences.set(proposal.ride_id,"Only this driver (confirmed proposal)");await refresh(proposal.ride_id);message("Ride loaded.");}));
+    }
+    board.append(row);
+  }
+  renderPreference();
+}
+async function loadBusiness(){
+  businesses=[];proposals=[];businessLoaded=false;$("business-state").textContent="Loading driver businesses…";renderBusiness();
+  try{
+    const [drivers,rows]=await Promise.all([api("my_drivers"),api("passenger_proposals")]);
+    if(role!=="passenger"||!csrf)return;
+    businesses=drivers;proposals=rows;businessLoaded=true;
+    for(const row of proposals)if(row.status==="CONFIRMED"&&row.ride_id)appliedPreferences.set(row.ride_id,"Only this driver (confirmed proposal)");
+    renderBusiness();
+  }catch(err){$("business-state").textContent="Business data unavailable. Refresh to check the current state.";throw err;}
+}
+bind("business-refresh",async()=>{await loadBusiness();message("Driver businesses and proposals refreshed.");});
+bind("business-join",async()=>{
+  const code=$("business-code").value.trim();
+  if(!code||!$("business-consent").checked)throw new Error("Enter a code and confirm your consent.");
+  $("business-code").value="";$("business-consent").checked=false;
+  // Never retain the one-time code in a retry map, URL, storage or logs.
+  try{const result=await api("join",{key:crypto.randomUUID(),code,consent:true});await loadBusiness();message("Business membership: "+result.status);}
+  catch(err){await loadBusiness().catch(()=>{});throw err;}
+});
+bind("save-preference",async()=>{
+  const c=context(),driver=requireValue("preferred-driver"),policy=$("preferred-policy").value;
+  if(ride.status!=="REQUESTED"||!businessLoaded||appliedPreferences.has(c.ride_id)||!businesses.some(b=>b.driver_id===driver))throw new Error("Refresh your ride and driver businesses first.");
+  if(!window.confirm("Set this driver preference? It cannot be changed here."))return;
+  const result=await api("prefer",{key:crypto.randomUUID(),ride:c.ride_id,version:c.version,driver,policy});
+  appliedPreferences.set(c.ride_id,result.policy==="ONLY"?"Only this driver":"This driver first");
+  await refresh(c.ride_id);message("Driver preference recorded: "+result.policy);
+});
+bind("proposal-save-pickup",async()=>{
+  const c=context();if(ride.status!=="REQUESTED"||ride.pickup)throw new Error("Refresh the request first.");
+  await api("set_pickup",{...c,pickup:requireValue("proposal-pickup"),mode:$("proposal-mode").value});
+  await refresh(c.ride_id);message("Pickup saved. Continue with driver discovery.");
+});
+bind("proposal-save-dropoff",async()=>{
+  const c=context();if(!ride.dropoff_editable)throw new Error("Refresh the request first.");
+  await change("set_dropoff",{...c,dropoff:requireValue("proposal-dropoff")});
+  await refresh(c.ride_id);message("Drop-off saved.");
+});
+async function saveReadiness(state){
+  const c=context();if(!["ASSIGNED_TEST","ARRIVED_TEST"].includes(ride.status)||ride.readiness==null)throw new Error("Refresh the current assignment first.");
+  const fields={...c,state},signature="set_readiness:"+JSON.stringify(fields);
+  await change("set_readiness",fields);
+  // A later intentional change back to the same state is a new command,
+  // not a replay of the earlier successful click. Unknown outcomes retain key.
+  keys.delete(signature);
+  await refresh(c.ride_id);message("Readiness updated.");
+}
+bind("coming-out",async()=>saveReadiness("COMING_OUT"));
+bind("at-car",async()=>saveReadiness("AT_CAR"));
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
-bind("request",async()=>{if(!requestDraft){const delay=Number($("delay").value),seats=Number($("seats").value);if(!Number.isInteger(delay)||delay<1||delay>360||!Number.isInteger(seats)||seats<1||seats>6)throw new Error("Choose valid time and seats");const start=new Date(Date.now()+delay*60000);requestDraft={start:start.toISOString(),end:new Date(+start+3600000).toISOString(),seats,pickup:$("pickup").value,mode:$("mode").value};}const {pickup,mode,...fields}=requestDraft;const r=await change("request",fields);await api("set_pickup",{ride_id:r.ride_id,version:r.version,pickup,mode});requestDraft=null;await refresh(r.ride_id);try{await loadHistory();}catch(err){if(!csrf)throw err;}message("Request created. Enable the driver, then find drivers.");});
+bind("request",async()=>{if(!requestDraft){const delay=Number($("delay").value),seats=Number($("seats").value);if(!Number.isInteger(delay)||delay<1||delay>360||!Number.isInteger(seats)||seats<1||seats>6)throw new Error("Choose valid time and seats");const start=new Date(Date.now()+delay*60000);requestDraft={start:start.toISOString(),end:new Date(+start+3600000).toISOString(),seats,pickup:$("pickup").value,mode:$("mode").value,dropoff:$("dropoff").value};}const {pickup,mode,dropoff,...fields}=requestDraft;const r=await change("request",fields);await api("set_pickup",{ride_id:r.ride_id,version:r.version,pickup,mode});if(dropoff)await change("set_dropoff",{ride_id:r.ride_id,version:r.version,dropoff});requestDraft=null;await refresh(r.ride_id);try{await loadHistory();}catch(err){if(!csrf)throw err;}message("Request created. Enable the driver, then find drivers.");});
 bind("history",async()=>{const rows=await loadHistory();message(rows.length+" rides loaded.");});
 function selectRide(id){$(id).addEventListener("change",async()=>{if(busy)return;const selected=$(id).value;if(!selected){$("ride-id").value="";clearRide();return;}$("ride-id").value=selected;setBusy(true);try{await refresh(selected);message("Ride loaded.");}catch(err){message(err.message,true);}finally{setBusy(false);}});}
 selectRide("rides");selectRide("invites");

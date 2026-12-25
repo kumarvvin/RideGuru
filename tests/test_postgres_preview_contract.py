@@ -29,6 +29,30 @@ class PreviewCommandContractTests(unittest.TestCase):
                     {"ride_id": ride, "version": 1}, []):
             self.err("INVALID_FIELDS", "discover", bad)
 
+    def test_decline_and_status_are_exact_role_bound_command_shapes(self):
+        fields={"key":str(uuid4()),"ride_id":str(uuid4()),"version":1}
+        self.assertEqual(parse_preview_command("decline_invitation",fields),
+                         (fields["key"],fields["ride_id"],1))
+        self.assertEqual(parse_preview_command("driver_online_status",{}),())
+        for field in ("actor","driver_id","role","epoch","location","token"):
+            self.err("INVALID_FIELDS","decline_invitation",{**fields,field:"driver"})
+            self.err("INVALID_FIELDS","driver_online_status",{field:"driver"})
+        self.err("INVALID_NUMBER","decline_invitation",{**fields,"version":True})
+
+    def test_fixture_dropoff_and_readiness_exact_fields(self):
+        fields={"key":str(uuid4()),"ride_id":str(uuid4()),"version":1}
+        self.assertEqual(parse_preview_command("set_dropoff",{**fields,"dropoff":"Katy"}),
+                         (fields["key"],fields["ride_id"],1,"Katy"))
+        self.assertEqual(parse_preview_command("set_readiness",{**fields,"state":"AT_CAR"}),
+                         (fields["key"],fields["ride_id"],1,"AT_CAR"))
+        for bad in ("42 Example Street",{"lat":1,"lon":2},None,""):
+            self.err("INVALID_FIELDS","set_dropoff",{**fields,"dropoff":bad})
+        for bad in ("ARRIVED","UNKNOWN","STARTED",True,None):
+            self.err("INVALID_FIELDS","set_readiness",{**fields,"state":bad})
+        for extra in ("actor","driver_id","reservation_id","role","phone","pin"):
+            self.err("INVALID_FIELDS","set_readiness",{**fields,"state":"AT_CAR",extra:"x"})
+            self.err("INVALID_FIELDS","set_dropoff",{**fields,"dropoff":"Katy",extra:"x"})
+
     def test_driver_current_rides_bounded_and_actor_from_session_only(self):
         self.assertEqual(parse_preview_command("driver_current_rides", {"limit":32}), (32,))
         for limit in (0, 33, True, "1"):
@@ -49,6 +73,53 @@ class PreviewCommandContractTests(unittest.TestCase):
         for extra in ("driver_id", "role", "include_payments", "actor", "token"):
             self.err("INVALID_FIELDS",action,{"closed_limit":1,"closed_before":None,extra:"driver"})
         self.err("INVALID_FIELDS",action,{"closed_limit":1})
+
+    def test_business_actions_exact_fields_and_strict_scalar_types(self):
+        key, rider, driver, proposal, ride = (str(uuid4()) for _ in range(5))
+        settings = {"name":"Synthetic rides","booking_days":7,"notice_minutes":30,
+                    "buffer_minutes":0,"max_rides_per_day":10,"marketplace":"FILL_GAPS",
+                    "workdays":[6,1],"day_start":"07:00","day_end":"21:00"}
+        cases = {
+            "business":{},"configure":{"key":key,"expected_version":0,"body":settings},
+            "issue_code":{"key":key,"hours":24},"customers":{"limit":1,"after":None},
+            "remove_customer":{"key":key,"rider":rider,"expected_version":1},
+            "set_note":{"key":key,"rider":rider,"expected_version":1,"note":""},
+            "propose":{"key":key,"rider":rider,"start":"2030-01-01T12:00:00-06:00",
+                       "end":"2030-01-01T13:00:00-06:00","seats":2,"fare_cents":7600},
+            "withdraw":{"key":key,"proposal":proposal,"version":1},
+            "upcoming":{"limit":1},"proposals":{},
+            "join":{"key":key,"code":"RG-ABCDEFGHJK","consent":True},
+            "leave":{"key":key,"driver":driver},
+            "prefer":{"key":key,"ride":ride,"version":1,"driver":driver,"policy":"ONLY"},
+            "answer":{"key":key,"proposal":proposal,"version":1,"accept":False},
+            "my_drivers":{},"passenger_proposals":{},
+        }
+        for action, fields in cases.items():
+            with self.subTest(action=action):
+                self.assertEqual(len(parse_preview_command(action,fields)),len(fields))
+                for extra in ("role","actor","token","driver_id","payment_status"):
+                    self.err("INVALID_FIELDS",action,{**fields,extra:"spoofed"})
+                if fields:
+                    self.err("INVALID_FIELDS",action,{k:v for k,v in fields.items() if k!=next(iter(fields))})
+        self.assertEqual(parse_preview_command("configure",cases["configure"])[2]["workdays"],[1,6])
+        self.assertEqual(parse_preview_command("customers",{"limit":50,"after":rider}),(50,rider))
+        for invalid in ({"workdays":[[]]}, {"workdays":[True]}, {"workdays":[]}, {"workdays":[1,1]},
+                        {"marketplace":"ALL"}, {"booking_days":True}, {"name":"x"},
+                        {"unknown":"field"}):
+            self.err("INVALID_SETTINGS","configure",{**cases["configure"],"body":{**settings,**invalid}})
+        for action, field in (("join","consent"),("answer","accept")):
+            for bad in (1,"true",None,[]):
+                self.err("INVALID_CHOICE",action,{**cases[action],field:bad})
+        for action, field, invalid in (("configure","expected_version",-1),("issue_code","hours",169),
+                                        ("customers","limit",51),("upcoming","limit",True),
+                                        ("withdraw","version",0),("propose","fare_cents",0),
+                                        ("propose","seats",7)):
+            self.err("INVALID_NUMBER",action,{**cases[action],field:invalid})
+        self.err("INVALID_NOTE","set_note",{**cases["set_note"],"note":"x"*201})
+        self.err("INVALID_POLICY","prefer",{**cases["prefer"],"policy":"ANY"})
+        self.err("INVALID_ID","customers",{**cases["customers"],"after":"not-an-id"})
+        self.err("INVALID_TIME","propose",{**cases["propose"],"start":"2030-01-01T12:00:00"})
+        self.err("UNKNOWN_ACTION","_business",{})
 
     def test_aware_time_and_bounded_numbers(self):
         req = {"key": str(uuid4()), "start": "2030-01-01T12:00:00-06:00",

@@ -132,6 +132,63 @@ payout, or all-time totals. Vehicle status is read-only; the durable availabilit
 window is not a Redis online lease. Default console read callers retain their
 original shape and do not join payment tables.
 
+### Driver and passenger business actions (#221 increment B)
+
+All are POST /pg-preview/<action>, with the same protected local-only cookie,
+CSRF, Origin, bounds and no-store response. Send **exactly** the fields below,
+including an explicit null for a first-page customer cursor. Every mutation
+uses a UUID idempotency key. The target driver or rider reference is a resource
+identifier, never the acting identity; the canonical repository derives and
+checks actor, role, ownership and concurrency from the session. No client
+role, capability, token, payment or location evidence field is accepted.
+Canonical business rules and ride creation remain shared with dispatch.
+
+| Driver-only action | Exact request fields |
+|---|---|
+| business | empty object |
+| configure | key, expected_version (0 for initial setup), body |
+| issue_code | key, hours (1–168) |
+| customers | limit (1–50), after (null or rider UUID from next_after) |
+| remove_customer | key, rider, expected_version |
+| set_note | key, rider, expected_version, note (0–200 characters) |
+| propose | key, rider, start, end, seats, fare_cents |
+| withdraw | key, proposal, version |
+| upcoming | limit (1–50) |
+| proposals | empty object |
+
+| Passenger-only action | Exact request fields |
+|---|---|
+| join | key, code, consent (literal true required) |
+| leave | key, driver |
+| prefer | key, ride, version, driver, policy (ONLY or FIRST) |
+| answer | key, proposal, version, accept (JSON boolean) |
+| my_drivers | empty object |
+| passenger_proposals | empty object |
+
+Settings body is exactly name, booking_days (1–7), notice_minutes (30–1440),
+buffer_minutes (0–60), max_rides_per_day (1–20), marketplace (OWN_ONLY or
+FILL_GAPS), workdays (distinct integers 0–6, at least one), day_start and
+day_end (HH:MM; start before end, Houston business-time rules). Use actual
+server versions, integer seats 1–6, integer fare cents 1–1000000, aware ISO
+timestamps; canonical window, notice, conflict and compliance gates still apply.
+
+Responses are the existing repository's scoped models. The issue_code response
+contains the one-time code only on first successful invocation. A same-key
+replay reports replayed without a code; do not invent, persist or log one.
+Join requires explicit consent. Configure, remove, note, withdraw, prefer and
+answer reject stale versions. Propose is not a booking; only the intended
+passenger's confirmed answer creates one canonical REQUESTED ride, with ONLY
+preference, idempotently. Show proposal status and existing ride ID, never
+claim a hold, assignment, or captured payment that is not present. A confirmed
+request still needs its catalog pickup and the normal offer/hold workflow.
+Proposals for each role use fixed server-selected role and expose no private
+helper fields to browsers, even on idempotent replay. Unknown business error
+details are reduced to a generic rejection. Existing domain codes convey
+version, code consent/expiry/reuse, ownership, scheduling and retry conflicts;
+rate-limited joins return 429. No new Redis calls, provider, migration, SQL
+command, admin route, AI action, or production enablement.
+
+
 ### Explicit passenger browser acceptance (development only)
 
 The existing combined-service HTTP test suite remains unchanged in discovery.
@@ -197,3 +254,109 @@ second completed ride using existing canonical commands on real PG/Redis,
 reads its receipt after re-login, asserts balanced journal rows and checks
 that changing back to the canceled ride clears the receipt. It does not
 stub a response or write artificial rows into database tables.
+
+### Passenger business UI (#221 B, protected profile)
+
+The passenger test app loads connected businesses and role-scoped proposals on
+sign-in and on explicit refresh. A one-time code requires checked consent, is
+cleared after submission and is never retained in the browser retry map,
+local/session storage, or URL. Leave, preference and proposal decisions require
+explicit confirmation. Only a confirmed proposal with its server ride ID
+opens a REQUESTED ride; the passenger chooses a fixture pickup and dispatch
+mode before discovering drivers. The proposed fare is not an accepted offer,
+assignment or payment. Preference is set once using the loaded ride version
+and connected driver's server ID; the existing ride read does not expose
+stored preference details, so after re-login the UI does not claim a stored
+preference except where a confirmed proposal supplies it. Existing business
+rules remain authoritative. Response uncertainty is shown as an error; refresh
+the server data before another action.
+
+The existing explicit `PassengerBrowserAcceptance.browser_passenger_recovery`
+selector also checks code consent/reuse, cross-passenger isolation, confirmation
+and decline, proposal pickup, preference, re-login, leave, and durable state at
+desktop and 390px. The driver fixture is configured through real canonical
+commands, with no mocked passenger API. Confirmed and preference-only requests
+must have no reservation or payment capture.
+
+
+## Driver parity: decline and online status (#229 A)
+
+Two exact-session POST commands (existing Host/Origin/cookie/CSRF rules):
+- `decline_invitation {key,ride_id,version}`: returns
+  `{ride_id,version,status:"DECLINED",declined_at,synthetic:true}`.
+  Current REQUESTED invitation only, before a bid, not a withdrawal or a
+  cancellation. Replaying the same command key returns its original receipt.
+  Migration 012 preserves invitation/provenance and audit history; DB locks
+  and constraints protect the offer-vs-decline race. Other eligible drivers
+  and fresh ride versions remain independent. The driver invitation, detail,
+  current-rides and dashboard reads exclude the declined triple.
+- `driver_online_status {}`: returns `{state,epoch,online_until,consent_until,
+  publication,published_until,as_of,synthetic}` with nullable timestamps/epoch.
+  `OFFLINE` means no valid lease; `UNAVAILABLE` means eligibility/availability
+  or vehicle/compliance gates fail; `BUSY` means held/in-progress.
+  `ACTIVE_LEASE` is durable authority only; show an online/publication
+  confirmation **only** for `publication:"CONFIRMED"` up to
+  `published_until`. Otherwise `UNKNOWN` is truthful: missing, stale, wrong
+  epoch or unavailable cache. Inactive states have `NOT_APPLICABLE` and no
+  confirmed publication. Explicit refresh only, no polling, no coordinates,
+  cache writes, discovery scans or cache access for inactive/held trips.
+  A current authenticated driver is rechecked after the bounded Redis read.
+No real location/contact or payout functionality is implied. The dependent
+browser screens are a separate Claude integration and must be tested against
+the actual PostgreSQL/Redis service and reviewed together before release.
+
+## Fixture destination and assigned-passenger readiness (#229 B)
+
+The protected passenger workbench can choose a fixture drop-off when creating a
+request or save one on an existing REQUESTED ride before any invitation.
+Older rides may have no destination; the UI says **Unavailable** rather than
+inventing a route. No exact addresses, external map/provider, GPS, location
+sharing or route estimates are introduced. Pickup/discovery and payment rules
+remain unchanged. Migration 013 adds an immutable catalog itinerary keyed to
+the canonical ride, plus one latest readiness record per immutable assignment.
+
+Two exact protected POST actions use the existing cookie/CSRF/session checks:
+
+- `set_dropoff {key,ride_id,version,dropoff}` returns
+  `{ride_id,version,dropoff,synthetic:true}`. Passenger owns the current
+  REQUESTED ride; drop-off may be saved once before any invitation. The same
+  command key replays the prior receipt, not a current-state assertion.
+- `set_readiness {key,ride_id,version,state}` returns
+  `{ride_id,version,state,updated_at,synthetic:true}`. The only states are
+  COMING_OUT and AT_CAR. Only the owning passenger on a held, assigned or
+  arrived ride with a current immutable assignment can submit. Readiness is
+  scoped to the exact reservation and ride version. Arrival changes the
+  version, so readiness becomes UNKNOWN until confirmed again. Release,
+  cancellation, start and completion revoke the visible context. An
+  idempotent replay is historical; refresh the ride for current status.
+  No readiness action marks the driver arrived, confirms a PIN, starts the
+  ride, or changes payment or discovery authority. Only the rider explicitly
+  submits a readiness state; no inference or automatic tracking.
+
+Read shapes are additive in the protected profile:
+
+- Passenger ride: `dropoff` (catalog or null), `dropoff_editable` (boolean),
+  `readiness` (UNKNOWN/COMING_OUT/AT_CAR or null outside current assignment),
+  `readiness_updated_at` (nullable).
+- Driver invitation: coarse `dropoff` (nullable), no readiness/contact.
+- Driver detail/current/assignment: `dropoff`, `readiness`,
+  `readiness_updated_at`, `contact_alias`, `navigation_target`.
+  An authorized held assignment in ASSIGNED_TEST may receive
+  `{kind:"PICKUP",catalog:"IAH"}`, and only IN_PROGRESS_TEST may receive
+  `{kind:"DROPOFF",catalog:"Katy"}` for a recorded destination.
+  Otherwise navigation_target is null, including when the drop-off is
+  unavailable. Caller must explicitly open a local fixture handoff; do not
+  use real map links, coordinates, telemetry or polling. Only current
+  ASSIGNED_TEST/ARRIVED_TEST drivers see the synthetic literal contact alias
+  "Test passenger (no contact relay)" plus current-version readiness. No
+  phone, email, callable relay, personal identity or provider integration.
+  Completed driver detail does not expose new destination/readiness/contact.
+  The passenger's own ride history can still show their catalog destination.
+  The protected assignment read rechecks current reservation/version and
+  authenticated role before enriching the canonical result.
+
+The passenger workbench displays destination and readiness from service reads,
+allows explicit changes in the permitted phase, and resets on new version.
+Driver UI/explicit navigation handoff and its actual Chromium acceptance are
+owned by the driver contributor. These are synthetic workflows, not a live
+navigation or communication service.
