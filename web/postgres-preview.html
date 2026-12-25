@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RideGuru · Protected core test</title>
+<style>
+:root{color-scheme:light;--ink:#162b26;--muted:#5e6d66;--accent:#17664e;--line:#dbe4de;--paper:#fff;--bg:#f3f6f3}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:16px/1.5 system-ui,sans-serif;color:var(--ink)}
+header{background:#163f34;color:#fff;padding:18px max(20px,calc((100% - 1060px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}
+header strong{font-size:23px;letter-spacing:-.6px}header small{color:#d6eee4}main{max-width:1060px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1px;margin:0 0 6px}h2{font-size:20px;margin:0 0 14px}p{margin:0 0 14px}.muted{color:var(--muted)}
+.notice{background:#e8f1e9;border:1px solid #d1e2d5;padding:14px 16px;border-radius:10px;margin:18px 0}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+label{display:block;font-size:14px;font-weight:600;margin:8px 0 5px}input,select,button{font:inherit;width:100%;min-height:44px;border-radius:8px;padding:9px 12px}input,select{border:1px solid #aebdb5;background:#fff;color:var(--ink)}
+button{background:var(--accent);color:white;border:1px solid transparent;cursor:pointer;font-weight:650}button.secondary{background:#fff;border-color:#b0c6bc;color:var(--accent)}button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.actions button{width:auto;flex:1 1 145px}
+.status{min-height:52px;border-radius:10px;background:#eaf3ed;padding:14px 16px;margin-top:14px;overflow-wrap:anywhere}.status.error{background:#fff0ef;color:#8d271a}.status:empty{display:none}
+.summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-start}.state{font-size:22px;font-weight:700}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:10px}.fact{border-top:1px solid var(--line);padding-top:10px}.fact span{display:block;color:var(--muted);font-size:13px}.fact strong{overflow-wrap:anywhere}
+.ride-next{margin:8px 0 12px;color:var(--muted);font-size:15px}.ride-history{display:grid;gap:8px}.ride-history .actions{margin:0}.ride-history .secondary{flex:0 1 auto}.ride-offer{padding:10px 12px;background:#e8f1e9;border-radius:8px;margin:8px 0;color:var(--ink);overflow-wrap:anywhere}.status{position:sticky;bottom:8px;z-index:2;box-shadow:0 3px 14px #162b2614}.pin{font-size:32px;font-weight:800;letter-spacing:6px;text-align:center;margin:12px 0}
+[hidden]{display:none!important}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #79ae97;outline-offset:2px}
+</style>
+</head>
+<body>
+<header><strong>RideGuru</strong><small>Protected PostgreSQL core test</small></header>
+<main>
+<h1 id="heading">Test the ride journey</h1>
+<p class="muted">Use a passenger session and a driver session in separate browser profiles or a private window. Only test accounts and catalog locations are supported.</p>
+<div class="notice">Synthetic rides and simulated payments only. No real navigation, GPS, card charges, or admin actions. PostgreSQL holds ride state; Redis is used only for discovery.</div>
+<section class="panel" id="signin">
+<h2>Sign in to a test account</h2>
+<form id="login" autocomplete="off">
+<div class="grid"><div><label for="username">Test account</label><select id="username"><option>rider_one</option><option>rider_two</option><option>driver_one</option><option>driver_two</option></select></div>
+<div><label for="password">Test password</label><input type="password" id="password" required maxlength="128" autocomplete="off"></div></div>
+<div class="actions"><button type="submit">Sign in</button></div>
+</form>
+</section>
+<section id="session" hidden>
+<div class="panel summary"><div><p class="muted">Signed in as</p><strong id="identity"></strong></div><button id="logout" class="secondary" style="width:auto">Sign out</button></div>
+<section id="passenger" hidden>
+<div class="panel">
+<h2>Request an airport transfer</h2>
+<div class="grid"><div><label for="pickup">Fixture pickup area</label><select id="pickup" class="catalog"></select></div><div><label for="delay">Pickup in minutes</label><input type="number" id="delay" min="1" max="360" value="2"></div><div><label for="seats">Seats</label><input type="number" id="seats" min="1" max="6" value="2"></div><div><label for="mode">Dispatch</label><select id="mode"><option value="NEARBY">Nearby</option><option value="SCHEDULED">Scheduled</option></select></div></div>
+<p class="muted">One-hour test window. Create the request, enable the driver in the other browser, then find a driver.</p>
+<div class="actions"><button id="request">Create request</button></div>
+</div>
+<div class="panel ride-history">
+<div class="summary"><div><h2>My rides</h2><p id="history-state" class="muted" role="status">Sign in to load your rides.</p></div><div class="actions"><button id="history" class="secondary">Refresh my rides</button></div></div>
+<label for="rides">Continue or review a booking</label><select id="rides"><option value="">Select a ride</option></select>
+</div>
+</section>
+<section id="driver" hidden>
+<div class="panel">
+<h2>Driver availability</h2>
+<div class="grid"><div><label for="location">Fixture location</label><select id="location" class="catalog"></select></div><div><label for="vehicles">Ready vehicle</label><select id="vehicles"><option value="">Select a vehicle</option></select></div></div>
+<div class="actions"><button id="publish">Enable consent and publish</button><button id="revoke" class="secondary">Revoke consent</button><button id="invitations" class="secondary">Refresh invitations</button><button id="vehicle-list" class="secondary">Refresh vehicles</button></div>
+<p class="muted" id="lease">Online discovery lasts up to 60 seconds. Refresh before discovery if expired.</p>
+<label for="invites">Invitations</label><select id="invites"><option value="">Select an invitation</option></select>
+</div>
+</section>
+<section class="panel">
+<h2>Ride details</h2>
+<label for="ride-id">Ride ID (select above or paste a test ride ID)</label><input id="ride-id" autocomplete="off" spellcheck="false" maxlength="36">
+<div class="actions"><button id="refresh" class="secondary">Refresh ride status</button></div>
+<div id="detail" hidden>
+<div class="state" id="ride-status"></div><p id="ride-next" class="ride-next" hidden></p>
+<div class="facts"><div class="fact"><span>Pickup</span><strong id="ride-pickup"></strong></div><div class="fact"><span>Scheduled start</span><strong id="ride-start"></strong></div><div class="fact"><span>Version</span><strong id="ride-version"></strong></div><div class="fact"><span>Payment / journal</span><strong id="payment-status">—</strong></div></div>
+<div id="passenger-actions" hidden>
+<label for="offers">Current driver offers</label><select id="offers"><option value="">No offer selected</option></select><p id="offer-summary" class="ride-offer" role="status">Select a fare offer to review.</p>
+<div class="actions"><button id="discover">Find drivers</button><button id="reserve">Reserve selected offer</button><button id="issue-pin">Issue pickup PIN</button><button id="passenger-cancel" class="secondary">Cancel before start</button></div>
+<div id="pin-output" class="pin" hidden></div>
+</div>
+<div id="driver-actions" hidden>
+<label for="fare">Offer fare (USD cents)</label><input id="fare" type="number" min="1" max="1000000" value="7500">
+<div class="actions"><button id="offer">Send offer</button><button id="assign">Assign selected vehicle</button><button id="arrive">Mark arrived</button></div>
+<label for="pin">Passenger's six-digit pickup PIN</label><input id="pin" inputmode="numeric" maxlength="6" autocomplete="off">
+<div class="actions"><button id="start">Start ride</button><button id="complete">Complete ride</button><button id="release" class="secondary">Release before start</button></div>
+</div>
+<div class="actions"><button id="receipt" class="secondary">Read completion / payment status</button><button id="retry-payment" class="secondary" hidden>Retry last test payment step</button></div>
+<section id="receipt-panel" class="notice" aria-labelledby="receipt-heading" hidden>
+<h2 id="receipt-heading">Simulated ride receipt</h2>
+<p id="receipt-note" role="status"></p>
+<div id="receipt-facts" class="facts" hidden>
+<div class="fact"><span>Completed</span><strong id="receipt-completed"></strong></div>
+<div class="fact"><span>Agreed fare</span><strong id="receipt-amount"></strong></div>
+<div class="fact"><span>Payment record</span><strong id="receipt-payment"></strong></div>
+</div>
+<p class="muted">Test record only. No real payment or invoice.</p>
+</section>
+</div>
+</section>
+</section>
+<div id="message" class="status" role="status" aria-live="polite"></div>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const points=["IAH","HOU","Katy","West Houston","Cypress","Sugar Land","Downtown","Galveston","Clear Lake","League City","Texas City"];
+let csrf=null,role=null,ride=null,busy=false,keys=new Map(),requestDraft=null,pendingPayment=null;
+function options(el,items,placeholder){const old=el.value;el.replaceChildren(new Option(placeholder,""));for(const [value,label] of items)el.add(new Option(label,value));if([...el.options].some(o=>o.value===old))el.value=old;}
+for(const select of document.querySelectorAll(".catalog"))for(const point of points)select.add(new Option(point,point));
+function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error);}
+function clearReceipt(){$("receipt-panel").hidden=true;$("receipt-facts").hidden=true;for(const id of ["receipt-note","receipt-completed","receipt-amount","receipt-payment"])$(id).textContent="";}
+function clearRide(){clearReceipt();ride=null;$("detail").hidden=true;$("retry-payment").hidden=true;$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";$("payment-status").textContent="—";options($("offers"),[],"Select an offer");$("offer-summary").textContent="Select a fare offer to review.";}
+function reset(){clearRide();$("history-state").textContent="Sign in to load your rides.";csrf=null;role=null;ride=null;keys.clear();requestDraft=null;pendingPayment=null;$("retry-payment").hidden=true;$("session").hidden=true;$("signin").hidden=false;$("detail").hidden=true;$("pin-output").hidden=true;$("pin").value="";$("password").value="";$("ride-id").value="";$("lease").textContent="Online discovery lasts up to 60 seconds. Refresh before discovery if expired.";for(const id of ["offers","rides","invites","vehicles"])options($(id),[],"Select");$("payment-status").textContent="—";}
+async function api(action,body={}){const headers={"Content-Type":"application/json"};if(csrf)headers.Authorization="Bearer "+csrf;let r;try{r=await fetch("/pg-preview/"+action,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify(body),cache:"no-store"});}catch{throw new Error("Server response unavailable. Refresh to confirm the outcome before taking another action.");}let data;try{data=await r.json();}catch{throw new Error("Invalid server response. Refresh to confirm the outcome.");}if(!r.ok){if(r.status===401&&action!=="login")reset();throw new Error(data.error||("Request failed ("+r.status+")"));}return data;}
+function change(action,fields){const signature=action+":"+JSON.stringify(fields);if(!keys.has(signature))keys.set(signature,crypto.randomUUID());return api(action,{...fields,key:keys.get(signature)});}
+function context(){if(!ride||ride.ride_id!==$("ride-id").value)throw new Error("Refresh the selected ride first");return {ride_id:ride.ride_id,version:ride.version};}
+function requireValue(id){if(!$(id).value)throw new Error("Select "+id.replaceAll("-"," ")+" first");return $(id).value;}
+const passengerNext={REQUESTED:"Find available drivers, refresh the ride to see offers, then choose a fare.",RESERVED_TEST:"Your test booking is held. Wait for the driver to confirm the vehicle.",ASSIGNED_TEST:"Driver assigned. Wait for arrival before issuing the PIN.",ARRIVED_TEST:"Driver arrived. Issue the pickup PIN and share it only with your assigned test driver.",IN_PROGRESS_TEST:"Ride underway. No new discovery or route refresh is needed.",COMPLETED_TEST:"Ride complete. Read your simulated payment receipt.",CANCELED:"Ride canceled. You can create a new request."};
+function describeOffer(){const offer=ride?.offers?.find(o=>o.offer_id===$("offers").value);$("offer-summary").textContent=offer?"Selected fare: $"+(offer.fare_cents/100).toFixed(2)+" "+offer.currency+" · valid until "+new Date(offer.expires_at).toLocaleTimeString()+". Test payment only.":(ride?.status==="REQUESTED"?"Select an available driver offer. Refresh for new offers.":"No active offers for this ride.");$("reserve").disabled=!ride||ride.status!=="REQUESTED"||!offer;}
+$("offers").addEventListener("change",describeOffer);
+function render(row){const previous=ride;ride=row;$("ride-id").value=row.ride_id;$("detail").hidden=false;$("ride-status").textContent=row.status;$("ride-pickup").textContent=row.pickup||"Not set";$("ride-start").textContent=row.start?new Date(row.start).toLocaleString():"—";$("ride-version").textContent=row.version;
+if(previous?.ride_id!==row.ride_id||previous?.version!==row.version||previous?.status!==row.status){clearReceipt();$("payment-status").textContent="—";$("pin-output").hidden=true;$("pin-output").textContent="";$("pin").value="";} $("retry-payment").hidden=!pendingPayment||pendingPayment.fields.ride_id!==row.ride_id;
+$("passenger-actions").hidden=role!=="passenger";$("driver-actions").hidden=role!=="driver";
+options($("offers"),(row.offers||[]).map(o=>[o.offer_id,"$"+(o.fare_cents/100).toFixed(2)+" · expires "+new Date(o.expires_at).toLocaleTimeString()]),"Select an offer");
+const state=row.status;for(const [id,enabled] of Object.entries({discover:state==="REQUESTED",reserve:state==="REQUESTED",offer:state==="REQUESTED",assign:state==="RESERVED_TEST",arrive:state==="ASSIGNED_TEST","issue-pin":state==="ARRIVED_TEST",start:state==="ARRIVED_TEST",complete:state==="IN_PROGRESS_TEST",release:["RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(state),"passenger-cancel":["REQUESTED","RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(state),receipt:state==="COMPLETED_TEST"}))$(id).disabled=!enabled;
+$("ride-next").hidden=role!=="passenger";$("ride-next").textContent=passengerNext[state]||"Refresh to see the current server state.";if(role==="passenger")describeOffer();}
+async function refresh(id=$("ride-id").value){if(!id){clearRide();throw new Error("Select or enter a ride ID");}if(ride?.ride_id!==id)clearRide();try{const row=await api(role==="passenger"?"passenger_ride":"driver_ride",{ride_id:id});render(row);return row;}catch(err){clearRide();throw err;}}
+$("ride-id").addEventListener("input",()=>{if(ride&&ride.ride_id!==$("ride-id").value)clearRide();});
+function updatePayment(result){if(result.payment_status)$("payment-status").textContent=result.payment_status;}
+async function paymentAction(action,fields){pendingPayment={action,fields};$("retry-payment").hidden=false;try{const r=await change(action,fields);await refresh(fields.ride_id);updatePayment(r);if(r.payment_status!=="UNCONFIRMED_TEST"){pendingPayment=null;$("retry-payment").hidden=true;}message(r.status+" · "+r.payment_status,r.payment_status==="UNCONFIRMED_TEST");}catch(err){$("payment-status").textContent="Outcome not confirmed";throw err;}}
+bind("retry-payment",async()=>{if(!pendingPayment)throw new Error("No pending payment step");await paymentAction(pendingPayment.action,pendingPayment.fields);});
+function setBusy(value){busy=value;for(const id of ["rides","invites","offers","ride-id"])$(id).disabled=value;$("session").setAttribute("aria-busy",String(value));}
+function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await fn();}catch(err){message(err.message||"Request failed",true);}finally{setBusy(false);}});}
+async function loadHistory(){try{const rows=await api("history",{limit:30});options($("rides"),rows.map(r=>[r.ride_id,r.status+" · "+new Date(r.created_at).toLocaleString()]),"Select a ride");$("history-state").textContent=rows.length?rows.length+" recent ride"+(rows.length===1?"":"s")+" loaded. Choose one to continue or review.":"No rides yet. Create your first request.";if(rows.length===30)$("history-state").textContent="Showing the 30 most recent rides.";return rows;}catch(err){options($("rides"),[],"History unavailable");$("history-state").textContent="Could not load rides. Refresh to try again.";throw err;}}
+bind("login",async()=>{const username=$("username").value;const data=await api("login",{username,password:$("password").value});$("password").value="";csrf=data.csrf;role=data.role;$("signin").hidden=true;$("session").hidden=false;$("passenger").hidden=role!=="passenger";$("driver").hidden=role!=="driver";$("identity").textContent=username+" · "+role;message("Signed in. No real rides or charges.");if(role==="driver")await loadVehicles();else await loadHistory();});
+bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
+bind("request",async()=>{if(!requestDraft){const delay=Number($("delay").value),seats=Number($("seats").value);if(!Number.isInteger(delay)||delay<1||delay>360||!Number.isInteger(seats)||seats<1||seats>6)throw new Error("Choose valid time and seats");const start=new Date(Date.now()+delay*60000);requestDraft={start:start.toISOString(),end:new Date(+start+3600000).toISOString(),seats,pickup:$("pickup").value,mode:$("mode").value};}const {pickup,mode,...fields}=requestDraft;const r=await change("request",fields);await api("set_pickup",{ride_id:r.ride_id,version:r.version,pickup,mode});requestDraft=null;await refresh(r.ride_id);try{await loadHistory();}catch(err){if(!csrf)throw err;}message("Request created. Enable the driver, then find drivers.");});
+bind("history",async()=>{const rows=await loadHistory();message(rows.length+" rides loaded.");});
+function selectRide(id){$(id).addEventListener("change",async()=>{if(busy)return;const selected=$(id).value;if(!selected){$("ride-id").value="";clearRide();return;}$("ride-id").value=selected;setBusy(true);try{await refresh(selected);message("Ride loaded.");}catch(err){message(err.message,true);}finally{setBusy(false);}});}
+selectRide("rides");selectRide("invites");
+bind("refresh",async()=>{await refresh();message("Ride refreshed.");});
+bind("publish",async()=>{const lease=await api("enable",{consent_seconds:120,online_seconds:60});const published=await api("publish_catalog",{location:$("location").value,epoch:lease.epoch});$("lease").textContent="Online until "+new Date(lease.online_until).toLocaleTimeString()+" · "+published.cache_status;message("Location publication: "+published.cache_status,published.cache_status!=="UPDATED");});
+bind("revoke",async()=>{const r=await api("revoke");$("lease").textContent="Consent revoked.";message("Discovery revoked: "+r.cache_status);});
+bind("invitations",async()=>{const r=await api("driver_invitations");options($("invites"),r.invitations.map(i=>[i.ride_id,i.pickup+" · "+new Date(i.start).toLocaleTimeString()+" · expires "+new Date(i.expires_at).toLocaleTimeString()]),"Select an invitation");message(r.invitations.length+" active invitations.");});
+async function loadVehicles(){const r=await api("driver_vehicles");options($("vehicles"),r.vehicles.map(v=>[v.vehicle_id,v.seats+" seats · "+v.vehicle_id.slice(0,8)]),"Select a vehicle");if(r.vehicles.length===1)$("vehicles").value=r.vehicles[0].vehicle_id;}
+bind("vehicle-list",async()=>{await loadVehicles();message("Ready vehicles loaded.");});
+bind("discover",async()=>{const r=await api("discover",{...context(),limit:2});await refresh();message("Discovery: "+r.source+" · "+r.created+" invitations.");});
+bind("offer",async()=>{const r=await change("offer",{...context(),fare_cents:Number($("fare").value)});message("Offer recorded: $"+(r.fare_cents/100).toFixed(2)+". Passenger must refresh.");});
+bind("reserve",async()=>{await paymentAction("reserve",{...context(),offer_id:requireValue("offers")});});
+bind("assign",async()=>{const r=await change("assign",{...context(),vehicle_id:requireValue("vehicles")});await refresh();message(r.status);});
+bind("arrive",async()=>{const r=await change("arrive",context());await refresh();message(r.status);});
+bind("issue-pin",async()=>{const r=await change("issue_pickup_pin",context());$("pin-output").textContent=r.pin;$("pin-output").hidden=false;message("PIN issued. Share only with the assigned test driver.");});
+bind("start",async()=>{const value=$("pin").value;if(!/^\d{6}$/.test(value))throw new Error("Enter the six-digit PIN");const r=await change("start_ride",{...context(),pin:value});$("pin").value="";await refresh();message(r.status);});
+bind("complete",async()=>{await paymentAction("complete_ride",context());});
+function renderReceipt(result){
+const c=context(), completed=new Date(result.completed_at);
+if(result.ride_id!==c.ride_id||result.version!==c.version||result.status!=="COMPLETED_TEST"||result.synthetic!==true||!Number.isSafeInteger(result.fare_cents)||result.fare_cents<1||result.currency!=="USD"||!Number.isFinite(+completed)||typeof result.payment_status!=="string")throw new Error("Receipt could not be verified for this ride. Refresh its status.");
+$("receipt-panel").hidden=false;$("receipt-facts").hidden=false;$("receipt-completed").textContent=completed.toLocaleString();$("receipt-amount").textContent="$"+(result.fare_cents/100).toFixed(2)+" "+result.currency;$("receipt-payment").textContent=result.payment_status;$("receipt-note").textContent=result.payment_status==="CAPTURED_TEST"?"Simulated payment recorded in the test ledger.":"Ride completed; simulated payment capture is not confirmed.";updatePayment(result);
+}
+bind("receipt",async()=>{clearReceipt();try{const r=await api("completion_status",{ride_id:context().ride_id});renderReceipt(r);message(r.status+" · "+r.payment_status+" · $"+(r.fare_cents/100).toFixed(2)+" USD");}catch(err){clearReceipt();if(ride){$("receipt-panel").hidden=false;$("receipt-note").textContent="Receipt unavailable. Refresh the ride and try again.";$("payment-status").textContent="Not confirmed";}throw err;}});
+bind("passenger-cancel",async()=>{const action=["ASSIGNED_TEST","ARRIVED_TEST"].includes(ride.status)?"cancel_assignment":"cancel";const r=await change(action,context());await refresh();try{await loadHistory();}catch(err){if(!csrf)throw err;}message(r.status);});
+bind("release",async()=>{const action=ride.status==="RESERVED_TEST"?"release":"release_assignment";const r=await change(action,context());ride=null;$("detail").hidden=true;message(r.status+" · released");});
+</script>
+</body>
+</html>

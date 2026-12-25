@@ -126,7 +126,7 @@ class PostgresConsoleReads:
             raise ReservationError("FORBIDDEN")
         return str(row[1])
 
-    def driver_dashboard(self, token, closed_limit=10, closed_before=None):
+    def driver_dashboard(self, token, closed_limit=10, closed_before=None, *, include_payments=False):
         closed_limit = bounded(closed_limit, 1, DASHBOARD_MAX)
         before = _cursor(closed_before)
         if before is not None and len(before) != 2:
@@ -172,8 +172,24 @@ class PostgresConsoleReads:
                          "fare_cents": r[2], "currency": "USD", "window_start": iso(r[3]), "window_end": iso(r[4]),
                          "phase": r[5], "ride_version": r[6], "seats": r[7],
                          "vehicle_id": str(r[8]) if r[8] else None, "vehicle_seats": r[9]} for r in cur.fetchall()]
-            sql = """SELECT h.id, h.ride_id, h.status, h.fare_cents, h.window_start, h.closed_at
-                     FROM reservation h WHERE h.driver_id = %s AND h.status <> 'HELD_TEST'"""
+            # Default callers retain the original migration-001–003 contract.
+            # The fully migrated protected profile opts into journal enrichment.
+            # Join by reservation, not ride: a released hold can share a ride
+            # with a later completed hold, even for the same driver.
+            sql = """SELECT h.id, h.ride_id, h.status, h.fare_cents, h.window_start, h.closed_at"""
+            if include_payments:
+                sql += """, a.status,
+                           CASE WHEN h.status = 'COMPLETED_TEST' AND a.status = 'CAPTURED_TEST'
+                                     AND a.fare_cents = h.fare_cents AND j.amount_cents = h.fare_cents
+                                     AND a.currency = 'USD' AND j.currency = a.currency
+                                THEN j.amount_cents ELSE NULL END,
+                           a.currency
+                           FROM reservation h
+                           LEFT JOIN test_payment_authorization a ON a.reservation_id = h.id
+                           LEFT JOIN capture_journal j ON j.reservation_id = h.id"""
+            else:
+                sql += " FROM reservation h"
+            sql += " WHERE h.driver_id = %s AND h.status <> 'HELD_TEST'"
             params = [driver]
             if before:
                 sql += " AND (h.closed_at, h.id) < (%s, %s)"
@@ -183,6 +199,9 @@ class PostgresConsoleReads:
             closed = [{"reservation_id": str(r[0]), "ride_id": str(r[1]), "ride_ref": ride_ref(r[1]),
                        "status": r[2], "fare_cents": r[3], "window_start": iso(r[4]), "closed_at": iso(r[5])}
                       for r in rows[:closed_limit]]
+            if include_payments:
+                for item, row in zip(closed, rows):
+                    item.update(payment_status=row[6], captured_gross_cents=row[7], currency=row[8])
             cur.execute("SELECT count(*) FROM reservation WHERE driver_id = %s AND status <> 'HELD_TEST'", (driver,))
             closed_total = cur.fetchone()[0]
             return {

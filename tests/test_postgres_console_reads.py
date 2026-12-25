@@ -166,6 +166,15 @@ class ConsoleReadTests(unittest.TestCase):
         self.assertEqual(len(ids), 4)
         self.assertEqual(len(set(ids)), 4)
         self.assertIsNone(second["closed_next"])
+        # Existing default read shape stays unchanged. These legacy holds lack
+        # authorization evidence; new full-schema callers must not infer earnings.
+        self.assertNotIn("payment_status",first["closed"][0])
+        enriched = self.reads.driver_dashboard(self.dt, closed_limit=4, include_payments=True)
+        self.assertEqual({r["reservation_id"] for r in enriched["closed"]},set(ids))
+        for row in enriched["closed"]:
+            self.assertIsNone(row["payment_status"])
+            self.assertIsNone(row["captured_gross_cents"])
+            self.assertIsNone(row["currency"])
         self.code("INVALID_NUMBER", lambda: self.reads.driver_dashboard(self.dt, closed_limit=51))
         self.code("INVALID_CURSOR", lambda: self.reads.driver_dashboard(self.dt, closed_before=uid()))
 
