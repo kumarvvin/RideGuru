@@ -32,7 +32,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .invite{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
 .money{font-size:28px;font-weight:800}
 .status{position:sticky;bottom:12px;z-index:5;border-radius:12px;padding:12px 14px;margin-top:14px;background:#12302a;overflow-wrap:anywhere;box-shadow:0 6px 24px #000a}.status.error{background:#3a1814;color:#ffd6cf}.status:empty{display:none}
-ul.plain{list-style:none;padding:0;margin:8px 0 0}ul.plain li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}ul.plain li span{min-width:0;overflow-wrap:anywhere}ul.plain li strong,ul.plain li button{flex:0 0 auto}
+ul.plain{list-style:none;padding:0;margin:8px 0 0}ul.plain li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}ul.plain li span{min-width:0;overflow-wrap:anywhere}ul.plain li strong,ul.plain li button{flex:0 0 auto;width:auto}ul.plain li span{flex:1 1 auto}
 [hidden]{display:none!important}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #7fe3b5;outline-offset:2px}
 </style>
@@ -128,8 +128,41 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 </section>
 
 <section class="card" data-screen="business" style="margin-top:14px">
-<h2>My business</h2>
-<div class="unsupported"><b>Not in this test runtime yet:</b> customers, invite codes, preferred bookings and ride proposals. They are stored in PostgreSQL, but the protected HTTP contract doesn't expose them. Nothing here pretends otherwise.</div>
+<div class="row" style="align-items:center;margin:0"><h2 style="flex:3 1 200px;margin:0">My business <span id="biz-pill" class="pill">Not set up</span></h2><button id="refresh-biz" class="secondary" style="flex:0 1 160px">Refresh</button></div>
+<p class="small muted" id="biz-summary">Your own customers book you directly. Settings, customers and proposals are stored in PostgreSQL.</p>
+<form id="biz-settings">
+<label for="biz-name">Business name</label><input id="biz-name" maxlength="80" required>
+<div class="row">
+<label style="flex:1 1 140px">Book up to (days)<input id="biz-days" type="number" min="1" max="7" value="7" required></label>
+<label style="flex:1 1 140px">Minimum notice (min)<input id="biz-notice" type="number" min="30" max="1440" value="60" required></label>
+<label style="flex:1 1 140px">Buffer between rides (min)<input id="biz-buffer" type="number" min="0" max="60" value="15" required></label>
+<label style="flex:1 1 140px">Max rides per day<input id="biz-max" type="number" min="1" max="20" value="6" required></label>
+</div>
+<label for="biz-market">Marketplace rides</label><select id="biz-market"><option value="FILL_GAPS">Also take marketplace rides in gaps</option><option value="OWN_ONLY">Only my own customers</option></select>
+<fieldset id="biz-workdays" style="border:0;padding:0;margin:10px 0 0"><legend class="small muted">Working days (Houston time)</legend></fieldset>
+<div class="row"><label style="flex:1 1 140px">Day starts<input id="biz-start" type="time" value="06:00" required></label><label style="flex:1 1 140px">Day ends<input id="biz-end" type="time" value="22:00" required></label></div>
+<div class="row"><button id="biz-save" type="submit">Save business settings</button></div>
+</form>
+<div id="biz-more" hidden>
+<h3>Invite a customer</h3>
+<div class="row"><select id="code-hours" style="flex:1 1 140px"><option value="24">Valid 24 hours</option><option value="72" selected>Valid 3 days</option><option value="168">Valid 7 days</option></select><button id="issue-code" style="flex:1 1 160px">Create invite code</button></div>
+<p class="money" id="invite-code" hidden></p><p class="small muted" id="invite-note"></p>
+<h3>Customers</h3>
+<ul class="plain" id="customers"></ul>
+<div class="row" id="customers-more-row" hidden><button id="customers-more" class="secondary">More customers</button></div>
+<h3>Propose a ride to a customer</h3>
+<form id="propose-form">
+<label for="prop-rider">Customer</label><select id="prop-rider" required></select>
+<div class="row"><label style="flex:2 1 200px">Pickup (Houston time)<input id="prop-start" type="datetime-local" required></label>
+<label style="flex:1 1 120px">Length<select id="prop-length"><option value="30">30 min</option><option value="60" selected>1 hour</option><option value="90">90 min</option><option value="120">2 hours</option></select></label></div>
+<div class="row"><label style="flex:1 1 120px">Seats<input id="prop-seats" type="number" min="1" max="6" value="1" required></label><label style="flex:1 1 120px">Fare (USD)<input id="prop-fare" type="number" min="0.01" step="0.01" required></label></div>
+<div class="row"><button id="propose" type="submit">Send proposal</button></div>
+</form>
+<p class="small muted">A proposal isn't a booking. It becomes a ride request only when the customer accepts; then the normal pickup, offer and booking steps apply.</p>
+<ul class="plain" id="proposals"></ul>
+<h3>Upcoming bookings from your customers</h3>
+<ul class="plain" id="upcoming"></ul>
+</div>
 </section>
 </section>
 <div id="message" class="status" role="status" aria-live="polite"></div>
@@ -143,7 +176,7 @@ const LABEL={REQUESTED:"Offer sent",RESERVED_TEST:"Booked by passenger",ASSIGNED
 const HINT={REQUESTED:"Waiting for the passenger to choose an offer.",RESERVED_TEST:"Confirm the vehicle you're driving.",ASSIGNED_TEST:"Drive to the pickup area, then tell the passenger you've arrived.",ARRIVED_TEST:"Ask the passenger for their pickup PIN. It works from the start of the pickup window.",IN_PROGRESS_TEST:"Complete the trip at drop-off.",COMPLETED_TEST:"Fare recorded."};
 // completeCmd: ride -> the exact completion fields whose payment wasn't confirmed, so a retry
 // resends the same command and key. Page memory only; lost on sign-out, never guessed.
-let csrf=null,busy=false,ride=null,leaseTimer=null,keys=new Map(),mine=new Map(),completeCmd=new Map(),trips=[],tripsNext=null;
+let bizVersion=0,customers=[],customersNext=null,csrf=null,busy=false,ride=null,leaseTimer=null,keys=new Map(),mine=new Map(),completeCmd=new Map(),trips=[],tripsNext=null;
 for(const a of Object.keys(AREAS))$("location").add(new Option(a,a));
 const money=c=>"$"+(c/100).toFixed(2);
 const time=t=>new Date(t).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
@@ -153,11 +186,11 @@ async function api(action,body={}){const headers={"Content-Type":"application/js
  try{r=await fetch("/pg-preview/"+action,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify(body),cache:"no-store"});}
  catch{throw new Error("Couldn't reach the server."+unknown);}
  let data;try{data=await r.json();}catch{throw new Error("The server sent an invalid response."+unknown);}
- if(!r.ok){if(r.status===401&&action!=="login")reset();throw new Error((data.error||("Request failed ("+r.status+")"))+(r.status>=500?unknown:""));}return data;}
+ if(!r.ok){if(r.status===401&&action!=="login"){reset();throw new Error("Your session ended (signed out, or signed in somewhere else). Sign in again.");}throw new Error((data.error||("Request failed ("+r.status+")"))+(r.status>=500?unknown:""));}return data;}
 // One idempotency key per distinct command, so a retry after a network error never double-books.
 function change(action,fields){const sig=action+":"+JSON.stringify(fields);if(!keys.has(sig))keys.set(sig,crypto.randomUUID());return api(action,{...fields,key:keys.get(sig)});}
 function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",async e=>{e.preventDefault();if(busy)return;busy=true;try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;}});}
-function reset(){csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
+function reset(){bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
 // The badge follows the server's lease end: when it passes, the page says Offline without a new read.
 function setOnline(until,status){clearTimeout(leaseTimer);leaseTimer=null;const ms=until?new Date(until)-Date.now():0,on=ms>0;
  $("online-pill").textContent=on?"Online":"Offline";$("online-pill").className="pill"+(on?" on":"");
@@ -169,7 +202,7 @@ bind("login",async()=>{const username=$("username").value;const d=await api("log
  if(d.role!=="driver"){await api("logout");reset();throw new Error("This is the driver app. Use a driver test account.");}
  $("who").textContent=username;$("signin").hidden=true;$("app").hidden=false;await loadVehicles();
  $("online-pill").textContent="Unknown";$("lease").textContent="Online status isn't readable after sign-in. Go online (up to 60 seconds) or offline to set it.";
- const r=await recover();await loadDashboard();message("Signed in."+(r.rides.length?" Restored "+r.rides.length+" current ride"+(r.rides.length===1?"":"s")+" from the server.":"")+" Synthetic test data only.");});
+ const r=await recover();await loadDashboard();await loadBusiness();message("Signed in."+(r.rides.length?" Restored "+r.rides.length+" current ride"+(r.rides.length===1?"":"s")+" from the server.":"")+" Synthetic test data only.");});
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
 bind("go-online",async()=>{const lease=await api("enable",{consent_seconds:120,online_seconds:60});const p=await api("publish_catalog",{location:$("location").value,epoch:lease.epoch});
  setOnline(p.cache_status==="UPDATED"?lease.online_until:null,p.cache_status);message(p.cache_status==="UPDATED"?"You're online at "+$("location").value+".":"Couldn't go online: "+p.cache_status,p.cache_status!=="UPDATED");});
@@ -253,6 +286,62 @@ bind("complete",async()=>{const f=ctx();await completed(f,await change("complete
 bind("retry-complete",async()=>{const f=ride&&completeCmd.get(ride.ride_id);if(!f)throw new Error("This page no longer holds the original completion, so it can't retry it safely.");
  await completed(f,await change("complete_ride",f));});
 bind("release",async()=>{const action=ride.status==="RESERVED_TEST"?"release":"release_assignment";const r=await change(action,ctx());mine.delete(ride.ride_id);ride=null;$("ride").hidden=true;message("Ride released ("+r.status+").");});
+// ---------- My business (#221 increment B; driver-only actions, session-derived actor) ----------
+const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];   // server workdays: 0 = Monday
+$("biz-workdays").append(...DAYS.map((d,i)=>{const l=document.createElement("label");l.style.cssText="display:inline-flex;gap:4px;margin-right:10px";
+ const c=document.createElement("input");c.type="checkbox";c.value=i;c.checked=i<5;l.append(c,d);return l;}));
+const list=x=>Array.isArray(x)?x:(x.proposals||x.items||x.upcoming||[]);
+const short=id=>"customer "+id.slice(0,8);
+const TZ="America/Chicago",hou=t=>new Date(t).toLocaleString([], {timeZone:TZ,weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+// Houston wall time "YYYY-MM-DDTHH:MM" -> instant, whatever the device's zone (DST-safe: offset recomputed twice).
+function houston(v){const m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/.exec(v);if(!m)return new Date(NaN);const want=Date.UTC(m[1],m[2]-1,m[3],m[4],m[5]);let t=want;
+ const f=new Intl.DateTimeFormat("en-US",{timeZone:TZ,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"});
+ for(let i=0;i<2;i++){const q=Object.fromEntries(f.formatToParts(new Date(t)).map(x=>[x.type,x.value]));t+=want-Date.UTC(q.year,q.month-1,q.day,q.hour,q.minute);}return new Date(t);}
+function settings(b){$("biz-name").value=b.name;$("biz-days").value=b.booking_days;$("biz-notice").value=b.notice_minutes;$("biz-buffer").value=b.buffer_minutes;
+ $("biz-max").value=b.max_rides_per_day;$("biz-market").value=b.marketplace;$("biz-start").value=b.day_start;$("biz-end").value=b.day_end;
+ $("biz-workdays").querySelectorAll("input").forEach(c=>c.checked=b.workdays.includes(Number(c.value)));}
+async function loadBusiness(){const b=await api("business");bizVersion=b.enabled?b.version:0;
+ $("biz-pill").textContent=b.enabled?"Active":"Not set up";$("biz-pill").className="pill"+(b.enabled?" on":"");$("biz-more").hidden=!b.enabled;
+ if(!b.enabled){$("biz-summary").textContent="Set up your business to invite your own customers and propose rides to them.";return b;}
+ settings(b);$("biz-summary").textContent=b.name+" · "+b.customers+" active customer"+(b.customers===1?"":"s")+" · "+(b.marketplace==="OWN_ONLY"?"own customers only":"also marketplace rides");
+ await Promise.all([loadCustomers(),loadProposals(),loadUpcoming()]);return b;}
+async function loadCustomers(more=false){const r=await api("customers",{limit:20,after:more?customersNext:null});customers=more?customers.concat(r.customers):r.customers;customersNext=r.next_after;
+ $("customers-more-row").hidden=!customersNext;
+ $("customers").replaceChildren(...(customers.length?customers.map(customerRow):[li("No customers yet. Share an invite code.")]));
+ const active=customers.filter(c=>c.status==="ACTIVE");$("prop-rider").replaceChildren(...active.map(c=>new Option(short(c.rider_id)+(c.note?" · "+c.note:""),c.rider_id)));$("propose").disabled=!active.length;}
+function customerRow(c){const l=document.createElement("li");l.style.flexWrap="wrap";l.dataset.rider=c.rider_id;
+ const a=document.createElement("span");a.textContent=short(c.rider_id)+" · "+c.status.toLowerCase()+" · "+c.rides+" ride"+(c.rides===1?"":"s")+(c.upcoming?" · "+c.upcoming+" upcoming":"");
+ const note=document.createElement("input");note.className="note";note.maxLength=200;note.value=c.note||"";note.placeholder="Private note";note.setAttribute("aria-label","Note for "+short(c.rider_id));note.style.flex="1 1 160px";
+ const save=document.createElement("button");save.className="secondary save-note";save.textContent="Save note";save.style.flex="0 0 auto";
+ const rm=document.createElement("button");rm.className="secondary remove";rm.textContent="Remove";rm.style.flex="0 0 auto";
+ const run=fn=>async()=>{if(busy)return;busy=true;try{await fn();}catch(e){message(e.message,true);}finally{busy=false;}};
+ save.addEventListener("click",run(async()=>{await change("set_note",{rider:c.rider_id,expected_version:c.version,note:note.value});await loadCustomers();message("Note saved.");}));
+ rm.addEventListener("click",run(async()=>{if(!confirm("Remove "+short(c.rider_id)+" from your customers?"))return;await change("remove_customer",{rider:c.rider_id,expected_version:c.version});await loadBusiness();message("Customer removed.");}));
+ l.append(a);if(c.status==="ACTIVE")l.append(note,save,rm);return l;}
+const PSTATUS={PROPOSED:"Waiting for customer",CONFIRMED:"Accepted · ride requested",DECLINED:"Declined",WITHDRAWN:"Withdrawn",EXPIRED:"Expired",UNAVAILABLE:"Unavailable"};
+async function loadProposals(){const ps=list(await api("proposals"));
+ $("proposals").replaceChildren(...(ps.length?ps.map(p=>{const l=li((PSTATUS[p.status]||p.status)+" · "+(p.rider_id?short(p.rider_id)+" · ":"")+hou(p.window_start)+" · "+p.seats+" seat"+(p.seats===1?"":"s")+" · "+money(p.fare_cents)+(p.unavailable_reason?" · "+p.unavailable_reason:""),
+   p.status==="PROPOSED"?"Withdraw":null,p.status==="PROPOSED"?async()=>{if(busy)return;busy=true;try{await change("withdraw",{proposal:p.proposal_id,version:p.version});await loadProposals();message("Proposal withdrawn.");}catch(e){message(e.message,true);}finally{busy=false;}}:null);
+   l.dataset.proposal=p.proposal_id;return l;}):[li("No proposals yet.")]));}
+async function loadUpcoming(){const u=list(await api("upcoming",{limit:20}));
+ $("upcoming").replaceChildren(...(u.length?u.map(r=>li((r.booking_ref||"Booking")+" · "+hou(r.window_start)+" · "+(r.status==="REQUESTED"?"requested, not booked yet":(LABEL[r.status]||r.status))+" · "+(r.policy==="ONLY"?"you only":"you first")+(r.held_by_you?" · booked with you":""))):[li("No upcoming customer bookings.")]));}
+bind("refresh-biz",async()=>{await loadBusiness();message("Business refreshed.");});
+bind("customers-more",async()=>{await loadCustomers(true);});
+$("biz-settings").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;try{
+ const body={name:$("biz-name").value.trim(),booking_days:Number($("biz-days").value),notice_minutes:Number($("biz-notice").value),buffer_minutes:Number($("biz-buffer").value),
+  max_rides_per_day:Number($("biz-max").value),marketplace:$("biz-market").value,workdays:[...$("biz-workdays").querySelectorAll("input:checked")].map(c=>Number(c.value)),
+  day_start:$("biz-start").value,day_end:$("biz-end").value};
+ if(!body.workdays.length)throw new Error("Choose at least one working day.");
+ await change("configure",{expected_version:bizVersion,body});await loadBusiness();message("Business settings saved.");}catch(err){message(err.message,true);}finally{busy=false;}});
+bind("issue-code",async()=>{const f={hours:Number($("code-hours").value)};const r=await change("issue_code",f);
+ if(r.code){keys.delete("issue_code:"+JSON.stringify(f));   // delivered: the next click is a new code, not a replay
+  $("invite-code").textContent=r.code;$("invite-code").hidden=false;$("invite-note").textContent="Single use, expires "+new Date(r.expires_at).toLocaleString()+". Shown once: it isn't stored on this page.";message("Invite code created.");}
+ else{$("invite-code").hidden=true;$("invite-note").textContent="This code was already created and is shown only once. Create a new one if needed.";message("Code already issued.",true);}});
+$("propose-form").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;try{
+ const start=houston($("prop-start").value);if(isNaN(start))throw new Error("Choose a pickup time.");const end=new Date(start.getTime()+Number($("prop-length").value)*60000);
+ const cents=Math.round(Number($("prop-fare").value)*100);if(!Number.isInteger(cents)||cents<1)throw new Error("Enter a fare.");
+ const p=await change("propose",{rider:$("prop-rider").value,start:start.toISOString(),end:end.toISOString(),seats:Number($("prop-seats").value),fare_cents:cents});
+ await loadProposals();message(p.replayed?"Already sent: this proposal exists.":"Proposal sent to the customer.");}catch(err){message(err.message,true);}finally{busy=false;}});
 </script>
 </body>
 </html>

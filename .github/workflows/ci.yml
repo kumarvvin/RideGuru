@@ -158,7 +158,7 @@ jobs:
           report="$(mktemp)"
           trap 'rm -f "$report"' EXIT
           python -m unittest discover -s tests -p "e2e_pg_driver_journey.py" -v 2>&1 | tee "$report"
-          grep -Eq '^Ran 2 tests in ' "$report"
+          grep -Eq '^Ran 5 tests in ' "$report"
           test "$(tail -n 1 "$report")" = OK
         env:
           RIDEGURU_REQUIRE_PG_TESTS: '1'
