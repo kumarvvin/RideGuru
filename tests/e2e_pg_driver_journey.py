@@ -1,0 +1,272 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""#210 browser journey: the driver page on the real staging.py PostgreSQL/Redis profile.
+
+Not collected by CI's test_postgres*/test_pg_redis* patterns, because the database job has
+no browser. Run explicitly with the same service variables as the integration suites:
+
+    python -m unittest discover -s tests -p "e2e_pg_driver_journey.py" -v
+
+Set RIDEGURU_E2E_SHOTS=<dir> to keep screenshots. The passenger side uses HTTP; the driver
+uses Chromium at desktop (1280x800) and narrow phone (390x844) sizes.
+"""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+import unittest
+
+import test_pg_redis_preview_http as preview
+from test_pg_redis_driver_app import DriverClient
+
+uid = preview.uid
+ROOT = Path(__file__).resolve().parents[1]
+LAYOUTS = {"desktop": {"width": 1280, "height": 800}, "mobile": {"width": 390, "height": 844}}
+
+
+class DriverBrowserJourney(preview.PreviewCompositionTests):
+    def staging(self):
+        env = self._startup_env()
+        proc_env = {k: v for k, v in os.environ.items()
+                    if not k.startswith(("STAGING_", "PG")) and k not in ("RIDEGURU_MODE", "PORT")}
+        proc_env.update(env)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        host = "127.0.0.1:" + str(port)
+        proc_env.update(PORT=str(port), STAGING_HOST=host)
+        proc = subprocess.Popen([sys.executable, str(ROOT / "staging.py")], cwd=ROOT, env=proc_env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def stop():
+            proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        self.addCleanup(stop)
+        client = DriverClient(port, host)
+        for _ in range(200):
+            try:
+                if client.http("/health")[0] == 200:
+                    return client, json.loads(env["STAGING_PG_TEST_PASSWORDS"]), env["STAGING_PG_SCHEMA"]
+            except OSError:
+                pass
+            time.sleep(.1)
+        self.fail("staging.py did not become ready")
+
+    def relogin(self, page, driver_name, password):
+        # A reload drops all page memory (CSRF marker, keys, ride list); sign in again.
+        from playwright.sync_api import expect
+        page.reload()
+        page.select_option("#username", driver_name)
+        page.fill("#password", password)
+        page.click("button[type=submit]")
+        expect(page.locator("#app")).to_be_visible()
+        expect(page.locator("#recover-note")).to_contain_text("Read from the server")
+
+    def journey(self, layout, driver_name, unconfirmed_capture=False):
+        from playwright.sync_api import sync_playwright, expect
+        client, pw, schema = self.staging()
+        rider = client.login("rider_one", pw["rider_one"])
+        shots = os.environ.get("RIDEGURU_E2E_SHOTS")
+        base = "http://" + client.host
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport=LAYOUTS[layout], device_scale_factor=1)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.clock.install()   # real time flows; fast_forward only for the lease-expiry check at the end
+            completions = []
+            if unconfirmed_capture:
+                # Fault injection in the test only: report the first completion's capture as
+                # unconfirmed, and its completion record as merely authorized, so the page's
+                # retry path is exercised against the real server.
+                def complete_route(route):
+                    completions.append(json.loads(route.request.post_data)["key"])
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        body["payment_status"] = "UNCONFIRMED_TEST"
+                    route.fulfill(response=response, json=body)
+
+                def status_route(route):
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        body["payment_status"] = "AUTHORIZED_TEST"
+                    route.fulfill(response=response, json=body)
+                def dashboard_route(route):
+                    response = route.fetch()
+                    body = response.json()
+                    if len(completions) == 1:
+                        for row in body["closed"]:
+                            row.update(payment_status="AUTHORIZED_TEST", captured_gross_cents=None)
+                    route.fulfill(response=response, json=body)
+                page.route("**/pg-preview/complete_ride", complete_route)
+                page.route("**/pg-preview/driver_dashboard", dashboard_route)
+                page.route("**/pg-preview/completion_status", status_route)
+
+            def check(name):
+                width = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
+                self.assertLessEqual(width[0], width[1], f"{layout} {name}: horizontal overflow {width}")
+                if shots:
+                    Path(shots).mkdir(parents=True, exist_ok=True)
+                    page.screenshot(path=f"{shots}/{layout}-{name}.png", full_page=True)
+
+            page.goto(base + "/driver")
+            check("01-signin")
+            # A passenger account is refused by the driver app (rider_two: a login rotates that
+            # account's session, and rider_one is the HTTP passenger below).
+            page.evaluate("document.querySelector('#username').add(new Option('rider_two','rider_two'))")
+            page.select_option("#username", "rider_two")
+            page.fill("#password", pw["rider_two"])
+            page.click("button[type=submit]")
+            expect(page.locator("#message")).to_contain_text("This is the driver app")
+            # 1. Driver signs in: verified vehicle and availability.
+            page.select_option("#username", driver_name)
+            page.fill("#password", pw[driver_name])
+            page.click("button[type=submit]")
+            expect(page.locator("#app")).to_be_visible()
+            # Sign-in reveals the app before driver_vehicles returns: wait for the real loaded option.
+            expect(page.locator("#vehicles option")).to_have_count(1)
+            expect(page.locator("#vehicle-some")).to_be_visible()
+            expect(page.locator("#vehicle-none")).to_be_hidden()
+            expect(page.locator("#go-online")).to_be_enabled()
+            expect(page.locator("#message")).to_contain_text("Signed in.")
+            # Dashboard (#221): read-only vehicle and driver verification, empty history.
+            expect(page.locator("#vehicle-status li")).to_have_count(1)
+            expect(page.locator("#vehicle-status")).to_contain_text("Verified to")
+            expect(page.locator("#driver-status")).to_contain_text("eligible for rides")
+            expect(page.locator("#history-summary")).to_have_text("No closed bookings yet.")
+            expect(page.locator("#earned")).to_have_text("$0.00")
+            page.select_option("#location", "IAH")
+            page.click("#go-online")
+            expect(page.locator("#online-pill")).to_have_text("Online")
+            check("02-online")
+            # Passenger (HTTP) requests a ride at IAH and runs discovery.
+            start = datetime.now(timezone.utc) + timedelta(seconds=40)
+            ride = client.run("request", {"key": uid(), "start": start.isoformat(),
+                                          "end": (start + timedelta(hours=1)).isoformat(), "seats": 2},
+                              rider)["ride_id"]
+            client.run("set_pickup", {"ride_id": ride, "version": 1, "pickup": "IAH", "mode": "NEARBY"}, rider)
+            self.assertGreaterEqual(client.run("discover", {"ride_id": ride, "version": 1, "limit": 2},
+                                               rider)["created"], 1)
+            # 2. Invitation: decline is shown as unsupported; send an offer.
+            page.click("#refresh-invites")
+            card = page.locator(f".invite[data-ride='{ride}']")
+            expect(card).to_be_visible()
+            expect(card.locator(".decline")).to_be_disabled()
+            expect(card).to_contain_text("Declining isn't supported by the server yet")
+            check("03-request")
+            card.locator(".fare").fill("76.00")
+            card.locator(".offer").click()
+            expect(page.locator("#ride-state")).to_have_text("Offer sent")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            # Re-login recovers the pending offer and own fare from PostgreSQL, not page memory.
+            self.relogin(page, driver_name, pw[driver_name])
+            expect(page.locator("#ride-state")).to_have_text("Offer sent")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#online-pill")).to_have_text("Unknown")   # never assumed after sign-in
+            offer = client.run("passenger_ride", {"ride_id": ride}, rider)["offers"][0]
+            self.assertEqual(offer["fare_cents"], 7600)
+            client.run("reserve", {"ride_id": ride, "version": 1, "key": uid(), "offer_id": offer["offer_id"]}, rider)
+            # 3. Assigned ride, with navigation to the pickup area.
+            page.click("#refresh-ride")
+            expect(page.locator("#ride-state")).to_have_text("Booked by passenger")
+            google = page.locator("#nav-google")
+            expect(google).to_be_visible()
+            self.assertIn("destination=29.9902,-95.3368", google.get_attribute("href"))
+            self.assertEqual((google.get_attribute("target"), google.get_attribute("rel")),
+                             ("_blank", "noopener noreferrer"))
+            expect(page.locator("[data-screen=ride] .unsupported")).to_contain_text("passenger readiness")
+            check("04-booked")
+            page.click("#assign")
+            expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            # Re-login while holding the ride: it comes back first, with its state and fare.
+            self.relogin(page, driver_name, pw[driver_name])
+            expect(page.locator("#ride-state")).to_have_text("Heading to pickup")
+            expect(page.locator("#ride-fare")).to_have_text("$76.00")
+            expect(page.locator("#act-arrive")).to_be_visible()
+            expect(page.locator("#schedule li")).to_have_count(1)
+            expect(page.locator("#schedule")).to_contain_text("Heading to pickup")
+            expect(page.locator("#schedule")).to_contain_text("$76.00")
+            check("04b-recovered")
+            # 4. Arrive, wrong PIN, right PIN, start and complete.
+            page.click("#arrive")
+            expect(page.locator("#ride-state")).to_have_text("At pickup")
+            time.sleep(max(0, (start - timedelta(seconds=100) - datetime.now(timezone.utc)).total_seconds()))
+            pin = client.run("issue_pickup_pin", {"ride_id": ride, "version": 4, "key": uid()}, rider)["pin"]
+            time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + .2)
+            page.fill("#pin", "000000" if pin != "000000" else "111111")
+            page.click("#start")
+            expect(page.locator("#message")).to_contain_text("didn't match")
+            expect(page.locator("#message")).to_be_in_viewport()   # feedback visible next to the PIN, even on a phone
+            expect(page.locator("#ride-state")).to_have_text("At pickup")
+            check("05-pin")
+            page.fill("#pin", pin)
+            page.click("#start")
+            expect(page.locator("#ride-state")).to_have_text("Trip in progress")
+            page.click("#complete")
+            expect(page.locator("#ride-state")).to_have_text("Trip completed")
+            if unconfirmed_capture:
+                # Unconfirmed: no "You earned", no total, and a retry of the *same* command.
+                expect(page.locator("#receipt-fare")).to_have_text("Fare $76.00")
+                expect(page.locator("#earned")).to_have_text("$0.00")
+                expect(page.locator("#trips")).to_contain_text("payment authorized, not captured")
+                expect(page.locator("#pay-note")).to_contain_text("Retry resends the same completion")
+                expect(page.locator("#act-retry")).to_be_visible()
+                expect(page.locator("#act-complete")).to_be_hidden()
+                check("06a-unconfirmed")
+                page.click("#retry-complete")
+                expect(page.locator("#act-retry")).to_be_hidden()
+                self.assertEqual(len(completions), 2)
+                self.assertEqual(completions[0], completions[1], "retry must reuse the idempotency key")
+            # 5. Earnings from the completion record.
+            expect(page.locator("#earned")).to_have_text("$76.00")
+            expect(page.locator("#trips li")).to_have_count(1)
+            expect(page.locator("#trips")).to_contain_text("Completed")
+            expect(page.locator("#trips")).to_contain_text("payment captured (test)")
+            expect(page.locator("#history-summary")).to_have_text("Showing 1 of 1 closed booking, newest first.")
+            expect(page.locator("#schedule")).to_contain_text("No booked rides")
+            expect(page.locator("#receipt-fare")).to_have_text("You earned $76.00")
+            expect(page.locator("#nav")).to_be_hidden()
+            expect(page.locator("#pay-note")).to_be_hidden()
+            check("06-completed")
+            # The Online badge ends with the lease, without a server read.
+            page.click("#go-online")
+            expect(page.locator("#online-pill")).to_have_text("Online")
+            page.clock.fast_forward(61_000)
+            expect(page.locator("#online-pill")).to_have_text("Offline")
+            expect(page.locator("#lease")).to_contain_text("Your online time ended")
+            page.click("#go-offline")
+            expect(page.locator("#online-pill")).to_have_text("Offline")
+            self.assertEqual(errors, [])
+            browser.close()
+        with self.db.transaction(setup=True) as c:
+            self.assertEqual(c.execute(f'SELECT status FROM "{schema}".ride WHERE id=%s', (ride,)).fetchone(),
+                             ("COMPLETED_TEST",))
+            self.assertEqual(c.execute(f'''SELECT p.attempts FROM "{schema}".pickup_pin p
+                JOIN "{schema}".reservation r ON r.id=p.reservation_id WHERE r.ride_id=%s''', (ride,)).fetchone(), (1,))
+            # One offer, one completion and one capture, despite re-logins and any retry.
+            for table, alias in (("offer", "o"), ("trip_completion", "t"), ("capture_journal", "t")):
+                where = ("o.ride_id=%s" if alias == "o" else
+                         f'r.ride_id=%s AND r.id=t.reservation_id')
+                frm = f'"{schema}".{table} {alias}' + ("" if alias == "o" else f', "{schema}".reservation r')
+                self.assertEqual(c.execute(f"SELECT count(*) FROM {frm} WHERE {where}", (ride,)).fetchone(),
+                                 (1,), table)
+
+    def test_desktop_driver_journey(self):
+        self.journey("desktop", "driver_one", unconfirmed_capture=True)
+
+    def test_mobile_driver_journey(self):
+        self.journey("mobile", "driver_two")
+
+
+def load_tests(loader, tests, pattern):
+    return unittest.TestSuite(DriverBrowserJourney(n) for n in sorted(vars(DriverBrowserJourney))
+                              if n.startswith("test_"))

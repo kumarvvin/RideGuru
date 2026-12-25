@@ -555,6 +555,230 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         self.err("UNAUTHENTICATED",lambda:run("history",{"limit":1},token=login["token"]))
 
 
+class PassengerBrowserAcceptance(PreviewCompositionTests):
+    # Override the parent optional-services skip. The explicit browser
+    # selector must fail without the required dependencies and services.
+    __unittest_skip__ = False
+    __unittest_skip_why__ = ""
+
+    @classmethod
+    def setUpClass(cls):
+        if not all(os.environ.get(name) == "1" for name in
+                   ("RIDEGURU_REQUIRE_PG_TESTS","RIDEGURU_REQUIRE_REDIS_TESTS")):
+            raise RuntimeError("Explicit browser acceptance requires both service flags")
+        super().setUpClass()
+
+    def browser_passenger_recovery(self):
+        """Explicit real-service browser acceptance; never in HTTP-only discovery.
+
+        Invoke this exact method with both required-service flags and a real
+        Chromium executable. No mocked API, intercepted response or test clock.
+        """
+        from playwright.sync_api import sync_playwright, expect
+        from urllib.parse import urlsplit
+
+        browser_bin = os.environ.get("RIDEGURU_TEST_CHROMIUM_BIN")
+        launch = {"headless": True}
+        if browser_bin:
+            launch["executable_path"] = browser_bin
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(**launch)
+            try:
+                for width, height in ((1280, 900), (390, 844)):
+                    with self.subTest(width=width, height=height):
+                        env = self._startup_env()
+                        runtime = open_preview_runtime(env)
+                        self.addCleanup(runtime.close)
+                        server = StagingServer(Config(0,"local","127.0.0.1"),None,".",pg_runtime=runtime)
+                        host = "127.0.0.1:" + str(server.server_port)
+                        server.config = Config(server.server_port,"local",host)
+                        thread = Thread(target=server.serve_forever,daemon=True)
+                        thread.start()
+                        def stop(s=server,t=thread):
+                            s.shutdown()
+                            s.server_close()
+                            t.join(timeout=3)
+                        self.addCleanup(stop)
+                        origin = "http://" + host
+                        passwords = json.loads(env["STAGING_PG_TEST_PASSWORDS"])
+                        contexts, off_origin, page_errors = [], [], []
+                        try:
+                            def isolated_page():
+                                context = browser.new_context(viewport={"width":width,"height":height},
+                                                              service_workers="block")
+                                contexts.append(context)
+                                def local_only(route):
+                                    parsed = urlsplit(route.request.url)
+                                    if parsed.scheme == "http" and parsed.netloc == host:
+                                        route.continue_()
+                                    else:
+                                        off_origin.append(True)
+                                        route.abort()
+                                context.route("**/*",local_only)
+                                page = context.new_page()
+                                page.on("pageerror",lambda _:page_errors.append(True))
+                                page.goto(origin + "/app")
+                                expect(page.locator("#heading")).to_have_text("Test the ride journey")
+                                return page
+
+                            def login(page, name, role):
+                                page.locator("#username").select_option(name)
+                                page.locator("#password").fill(passwords[name])
+                                page.locator("#login button").click()
+                                expect(page.locator("#identity")).to_have_text(name+" · "+role)
+                                expect(page.locator("#session")).to_be_visible()
+                                expect(page.locator("#session")).to_have_attribute("aria-busy","false")
+                                self.assertEqual(page.locator("#password").input_value(),"")
+                                self.assertTrue(page.evaluate(
+                                    "localStorage.length === 0 && sessionStorage.length === 0"))
+
+                            rider, driver, other = (isolated_page() for _ in range(3))
+                            login(rider,"rider_one","passenger")
+                            login(driver,"driver_one","driver")
+                            expect(driver.locator("#vehicles option")).to_have_count(2)
+                            login(other,"rider_two","passenger")
+                            expect(rider.locator("#driver")).to_be_hidden()
+                            expect(driver.locator("#passenger")).to_be_hidden()
+                            rider.locator("#pickup").select_option("IAH")
+                            rider.locator("#delay").fill("5")
+                            rider.locator("#request").click()
+                            expect(rider.locator("#message")).to_contain_text("Request created")
+                            expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                            expect(rider.locator("#history-state")).to_contain_text("1 recent ride loaded")
+                            ride = rider.locator("#ride-id").input_value()
+                            self.assertTrue(ride)
+
+                            # A separate driver's real UI publishes and accepts
+                            # only the authorized invitation; no API stubs.
+                            driver.locator("#location").select_option("IAH")
+                            driver.locator("#publish").click()
+                            expect(driver.locator("#message")).to_have_text("Location publication: UPDATED")
+                            rider.locator("#discover").click()
+                            expect(rider.locator("#message")).to_contain_text("1 invitations")
+                            driver.locator("#invitations").click()
+                            expect(driver.locator("#message")).to_have_text("1 active invitations.")
+                            driver.locator("#invites").select_option(ride)
+                            expect(driver.locator("#message")).to_have_text("Ride loaded.")
+                            driver.locator("#fare").fill("7600")
+                            driver.locator("#offer").click()
+                            expect(driver.locator("#message")).to_contain_text("Offer recorded: $76.00")
+                            rider.locator("#refresh").click()
+                            expect(rider.locator("#message")).to_have_text("Ride refreshed.")
+                            expect(rider.locator("#offers option")).to_have_count(2)
+                            expect(rider.locator("#reserve")).to_be_disabled()
+                            rider.locator("#offers").select_option(index=1)
+                            expect(rider.locator("#offer-summary")).to_contain_text("Selected fare: $76.00 USD")
+                            rider.locator("#reserve").click()
+                            expect(rider.locator("#message")).to_have_text("RESERVED_TEST · AUTHORIZED_TEST")
+                            expect(rider.locator("#payment-status")).to_have_text("AUTHORIZED_TEST")
+                            expect(rider.locator("#discover")).to_be_disabled()
+                            # Replacing a populated ride ID clears the previous
+                            # actions, PIN and fare before any new lookup succeeds.
+                            rider.locator("#ride-id").fill(uid())
+                            expect(rider.locator("#detail")).to_be_hidden()
+                            rider.locator("#refresh").click()
+                            expect(rider.locator("#message")).to_have_text("NOT_FOUND")
+                            expect(rider.locator("#detail")).to_be_hidden()
+                            self.assertEqual(rider.locator("#payment-status").text_content(),"—")
+
+                            # Other authenticated rider cannot access or list
+                            # the ride. Check the actual server denial and UI.
+                            other.locator("#history").click()
+                            expect(other.locator("#message")).to_have_text("0 rides loaded.")
+                            other.locator("#ride-id").fill(ride)
+                            with other.expect_response(lambda r:r.url==origin+"/pg-preview/passenger_ride") as denied:
+                                other.locator("#refresh").click()
+                            self.assertEqual(denied.value.status,404)
+                            expect(other.locator("#message")).to_have_text("NOT_FOUND")
+                            expect(other.locator("#detail")).to_be_hidden()
+
+                            # Post-hold history/re-login/cancel must not use
+                            # the Redis discovery index, even when cache fails.
+                            with patch.object(runtime._client,"eval",side_effect=AssertionError("Redis after hold")) as cache:
+                                rider.locator("#logout").click()
+                                expect(rider.locator("#message")).to_have_text("Signed out.")
+                                expect(rider.locator("#detail")).to_be_hidden()
+                                login(rider,"rider_one","passenger")
+                                expect(rider.locator("#history-state")).to_contain_text("1 recent ride loaded")
+                                rider.locator("#history").click()
+                                expect(rider.locator("#message")).to_have_text("1 rides loaded.")
+                                rider.locator("#rides").select_option(ride)
+                                expect(rider.locator("#message")).to_have_text("Ride loaded.")
+                                expect(rider.locator("#ride-status")).to_have_text("RESERVED_TEST")
+                                expect(rider.locator("#discover")).to_be_disabled()
+                                rider.locator("#passenger-cancel").click()
+                                expect(rider.locator("#message")).to_have_text("CANCELED")
+                                expect(rider.locator("#ride-status")).to_have_text("CANCELED")
+                                expect(rider.locator("#payment-status")).to_have_text("—")
+                                cache.assert_not_called()
+                            with runtime.preview._db.transaction() as c:
+                                self.assertEqual(c.execute("SELECT status,version FROM ride WHERE id=%s",(ride,)).fetchone(),
+                                                 ("CANCELED",3))
+                                self.assertEqual(c.execute("SELECT status FROM reservation WHERE ride_id=%s",(ride,)).fetchall(),
+                                                 [("CANCELED",)])
+                                self.assertEqual(c.execute("SELECT count(*) FROM capture_journal").fetchone()[0],0)
+                                self.assertEqual(c.execute("SELECT count(*) FROM test_payment_authorization").fetchone()[0],1)
+                            # Create a second, completed ride through real canonical
+                            # protected commands, not fake HTTP responses or direct SQL
+                            # writes. This fixture isolates the passenger receipt read.
+                            run = runtime.preview.execute
+                            passenger_token = run("login",{"username":"rider_one","password":passwords["rider_one"]})["token"]
+                            driver_token = run("login",{"username":"driver_one","password":passwords["driver_one"]})["token"]
+                            start = datetime.now(timezone.utc)+timedelta(seconds=8)
+                            completed = run("request",{"key":uid(),"start":start.isoformat(),
+                                "end":(start+timedelta(hours=1)).isoformat(),"seats":2},token=passenger_token)["ride_id"]
+                            ctx = {"ride_id":completed,"version":1}
+                            run("set_pickup",{**ctx,"pickup":"IAH","mode":"NEARBY"},token=passenger_token)
+                            lease = run("enable",{"consent_seconds":120,"online_seconds":60},token=driver_token)
+                            run("publish_catalog",{"location":"IAH","epoch":lease["epoch"]},token=driver_token)
+                            self.assertEqual(run("discover",{**ctx,"limit":1},token=passenger_token)["created"],1)
+                            offer = run("offer",{**ctx,"key":uid(),"fare_cents":8150},token=driver_token)
+                            held = run("reserve",{**ctx,"key":uid(),"offer_id":offer["offer_id"]},token=passenger_token)
+                            self.assertEqual(held["payment_status"],"AUTHORIZED_TEST")
+                            vehicle = run("driver_vehicles",{},token=driver_token)["vehicles"][0]["vehicle_id"]
+                            run("assign",{"ride_id":completed,"version":2,"key":uid(),"vehicle_id":vehicle},token=driver_token)
+                            run("arrive",{"ride_id":completed,"version":3,"key":uid()},token=driver_token)
+                            pin = run("issue_pickup_pin",{"ride_id":completed,"version":4,"key":uid()},token=passenger_token)["pin"]
+                            time.sleep(max(0,(start-datetime.now(timezone.utc)).total_seconds())+.08)
+                            run("start_ride",{"ride_id":completed,"version":4,"key":uid(),"pin":pin},token=driver_token)
+                            result = run("complete_ride",{"ride_id":completed,"version":5,"key":uid()},token=driver_token)
+                            self.assertEqual(result["payment_status"],"CAPTURED_TEST")
+
+                            # Re-login and read the stored, scoped completion from
+                            # the real browser. A different ride clears the receipt.
+                            rider.reload()
+                            login(rider,"rider_one","passenger")
+                            expect(rider.locator("#history-state")).to_contain_text("2 recent rides loaded")
+                            rider.locator("#rides").select_option(completed)
+                            expect(rider.locator("#ride-status")).to_have_text("COMPLETED_TEST")
+                            rider.locator("#receipt").click()
+                            expect(rider.locator("#receipt-panel")).to_be_visible()
+                            expect(rider.locator("#receipt-amount")).to_have_text("$81.50 USD")
+                            expect(rider.locator("#receipt-payment")).to_have_text("CAPTURED_TEST")
+                            expect(rider.locator("#receipt-note")).to_contain_text("Simulated payment recorded")
+                            self.assertTrue(rider.locator("#receipt-completed").text_content())
+                            with runtime.preview._db.transaction() as c:
+                                self.assertEqual(c.execute("SELECT side,cents FROM capture_journal_entry ORDER BY side").fetchall(),
+                                                 [("CREDIT",8150),("DEBIT",8150)])
+                            rider.locator("#rides").select_option(ride)
+                            expect(rider.locator("#ride-status")).to_have_text("CANCELED")
+                            expect(rider.locator("#receipt-panel")).to_be_hidden()
+                            self.assertEqual(rider.locator("#receipt-amount").text_content(),"")
+
+                            # No overflow or JS errors at either viewport.
+                            for page in (rider,driver,other):
+                                self.assertTrue(page.evaluate(
+                                    "document.documentElement.scrollWidth <= innerWidth"))
+                            self.assertFalse(off_origin,"Unexpected external browser request")
+                            self.assertFalse(page_errors,"Browser JavaScript error")
+                        finally:
+                            for context in reversed(contexts):
+                                context.close()
+            finally:
+                browser.close()
+
+
 def load_tests(loader, tests, pattern):
     return unittest.TestSuite(PreviewCompositionTests(n) for n in sorted(vars(PreviewCompositionTests))
                               if n.startswith("test_"))
