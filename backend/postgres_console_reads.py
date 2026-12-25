@@ -126,7 +126,7 @@ class PostgresConsoleReads:
             raise ReservationError("FORBIDDEN")
         return str(row[1])
 
-    def driver_dashboard(self, token, closed_limit=10, closed_before=None, *, include_payments=False):
+    def driver_dashboard(self, token, closed_limit=10, closed_before=None, *, include_payments=False, include_declines=False):
         closed_limit = bounded(closed_limit, 1, DASHBOARD_MAX)
         before = _cursor(closed_before)
         if before is not None and len(before) != 2:
@@ -143,13 +143,16 @@ class PostgresConsoleReads:
             vehicles = [{"vehicle_id": str(v[0]), "seats": v[1], "ready": v[2], "verified_until": iso(v[3]),
                          "verification_expired": v[3] <= now,
                          "expiring_soon": now < v[3] <= now + EXPIRING} for v in cur.fetchall()]
+            decline_filter = (""" AND NOT EXISTS (SELECT 1 FROM invitation_decline x
+                           WHERE x.ride_id=i.ride_id AND x.ride_version=i.ride_version
+                             AND x.driver_id=i.driver_id)""" if include_declines else "")
             cur.execute("""SELECT i.ride_id, i.ride_version, i.expires_at, r.window_start, r.window_end, r.seats
                            FROM invitation i JOIN ride r ON r.id = i.ride_id
                            WHERE i.driver_id = %s AND i.expires_at > %s AND r.status = 'REQUESTED'
                              AND r.version = i.ride_version AND r.window_start > %s
                              AND NOT EXISTS (SELECT 1 FROM offer o WHERE o.ride_id = i.ride_id
                                  AND o.ride_version = i.ride_version AND o.driver_id = i.driver_id)
-                           ORDER BY i.expires_at, i.ride_id LIMIT %s""", (driver, now, now, DASHBOARD_MAX))
+                           """ + decline_filter + """ ORDER BY i.expires_at, i.ride_id LIMIT %s""", (driver, now, now, DASHBOARD_MAX))
             invitations = [{"ride_id": str(r[0]), "ride_ref": ride_ref(r[0]), "ride_version": r[1],
                             "expires_at": iso(r[2]), "window_start": iso(r[3]), "window_end": iso(r[4]),
                             "seats": r[5]} for r in cur.fetchall()]

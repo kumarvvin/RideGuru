@@ -142,6 +142,62 @@ class CombinedDispatchTests(unittest.TestCase):
         with self.db.transaction() as c:
             return c.execute("SELECT count(*) FROM invitation WHERE ride_id=%s",(ride,)).fetchone()[0]
 
+    def test_decline_keeps_provenance_and_does_not_consume_discovery_limit(self):
+        ride=self.request()
+        self.publish()
+        self.assertEqual(self.discover(ride)["created"],1)
+        token=self.tokens[self.driver]
+        calls=self.cache.calls
+        self.api.decline_invitation(token,uid(),ride,1)
+        self.assertEqual(self.cache.calls,calls)
+        self.publish(self.driver2,"IAH")
+        self.assertEqual(self.discover(ride,limit=1)["created"],1)
+        self.assertEqual(self.invite_count(ride),2)
+        self.err("DISPATCH_STALE",lambda:self.offer(ride))
+        self.assertIsInstance(self.offer(ride,self.driver2),str)
+        with self.db.transaction() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM dispatch_invitation_provenance WHERE ride_id=%s",(ride,)).fetchone()[0],2)
+
+    def test_driver_online_status_reads_only_own_current_epoch(self):
+        token=self.tokens[self.driver]
+        calls=self.cache.calls
+        self.err("FORBIDDEN",lambda:self.dispatch.online_status(self.tokens[self.rider]))
+        self.assertEqual(self.dispatch.online_status(token)["state"],"OFFLINE")
+        self.assertEqual(self.cache.calls,calls)
+        lease=self.dispatch.enable(token,consent_seconds=60,online_seconds=30)
+        absent=self.dispatch.online_status(token)
+        self.assertEqual((absent["state"],absent["publication"]),("ACTIVE_LEASE","UNKNOWN"))
+        self.assertEqual(absent["online_until"],lease["online_until"])
+        published,obs=self.publish()
+        state=self.dispatch.online_status(token)
+        self.assertEqual((state["state"],state["publication"]),("ACTIVE_LEASE","CONFIRMED"))
+        self.assertLessEqual(state["published_until"],state["online_until"])
+        self.assertNotIn("lat",state)
+        self.assertNotIn("lon",state)
+        other=self.dispatch.online_status(self.tokens[self.driver2])
+        self.assertEqual(other["state"],"OFFLINE")
+        self.cache.fail=True
+        self.assertEqual(self.dispatch.online_status(token)["publication"],"UNKNOWN")
+        self.cache.fail=False
+        renewed=self.dispatch.enable(token,consent_seconds=60,online_seconds=30)
+        self.assertGreater(renewed["epoch"],published["epoch"])
+        self.assertEqual(self.dispatch.online_status(token)["publication"],"UNKNOWN")
+        self.publish()
+        self.cache.hook=lambda:self.dispatch.revoke(token)
+        self.assertEqual(self.dispatch.online_status(token)["state"],"OFFLINE")
+        self.publish()
+        ride=self.request()
+        self.discover(ride)
+        held=self.api.reserve(self.tokens[self.rider],uid(),ride,1,self.offer(ride))
+        calls=self.cache.calls
+        self.assertEqual(self.dispatch.online_status(token)["state"],"BUSY")
+        self.assertEqual(self.cache.calls,calls)
+        self.api.release(token,uid(),ride,held["version"])
+        with self.db.transaction() as c:
+            c.execute("UPDATE synthetic_vehicle SET ready=false WHERE id=%s",(self.vehicle,))
+        self.assertEqual(self.dispatch.online_status(token)["state"],"UNAVAILABLE")
+        self.assertEqual(self.cache.calls,calls)
+
     def test_context_roles_and_geo_provenance(self):
         ride=self.request()
         self.err("NOT_FOUND",lambda:self.discover(ride,self.other))

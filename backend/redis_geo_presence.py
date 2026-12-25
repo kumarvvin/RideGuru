@@ -101,6 +101,25 @@ return result
 """
 
 
+# Single-member read only. Unlike discovery, this never runs cleanup, returns
+# coordinates, changes TTLs, or scans candidate membership.
+_OWN_PUBLICATION = """
+local id,expected = ARGV[1],tonumber(ARGV[2])
+local time = redis.call('TIME')
+local now = tonumber(time[1])*1000 + math.floor(tonumber(time[2])/1000)
+local raw = redis.call('HGET',KEYS[3],id)
+if not raw then return 0 end
+local v,t,a = string.match(raw,'^(%d+):(%d+):([01])$')
+v,t = tonumber(v),tonumber(t)
+if not v or not t or v~=expected or a~='1' or t>now or now>=t+60000 then return 0 end
+local expiry = tonumber(redis.call('ZSCORE',KEYS[2],id) or '0')
+local watermark = tonumber(redis.call('ZSCORE',KEYS[4],id) or '0')
+if expiry<=now or expiry>t+60000 or watermark<=now
+    or not redis.call('ZSCORE',KEYS[1],id) then return 0 end
+return string.format('%.0f',expiry)
+"""
+
+
 @dataclass(frozen=True)
 class GeoLease:
     driver: str
@@ -192,6 +211,19 @@ class RedisGeoPresence:
             return result if result in ("REMOVED", "STALE", "CAPACITY") else "UNAVAILABLE"
         except Exception:
             return "UNAVAILABLE"
+
+    def own_publication(self, driver, *, version):
+        """Return own current publication expiry in milliseconds, or unknown.
+
+        The caller must already have established and then recheck durable
+        authority for this exact driver/epoch. A cache hit is not authorization.
+        """
+        driver, version = _id(driver), _version(version)
+        try:
+            expiry = int(self._eval(_OWN_PUBLICATION,driver,version))
+            return expiry if 0 < expiry <= MAX_VERSION else None
+        except Exception:
+            return None
 
     def nearby(self, *, lat, lon, radius_m, limit, authorize):
         lat = _number(lat, -LAT_LIMIT, LAT_LIMIT)

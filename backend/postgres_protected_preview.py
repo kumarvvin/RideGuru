@@ -168,6 +168,8 @@ _FIELDS = MappingProxyType({
     "revoke": (),
     "discover": _ride + (("limit", _number(1, MAX_INVITATIONS)),),
     "offer": _mutate + (("fare_cents", _number(1, 1000000)),),
+    "decline_invitation": _mutate,
+    "driver_online_status": (),
     "reserve": _mutate + (("offer_id", _id),),
     "cancel": _mutate,
     "release": _mutate,
@@ -230,6 +232,8 @@ class PostgresProtectedPreview:
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
+            "decline_invitation": self._rides.decline_invitation,
+            "driver_online_status": self._dispatch.online_status,
             "reserve": self._reserve, "cancel": self._rides.cancel,
             "release": self._rides.release, "assign": self._rides.assign,
             "arrive": self._rides.arrive, "release_assignment": self._rides.release_assignment,
@@ -285,7 +289,7 @@ class PostgresProtectedPreview:
         return self._business.proposals(token, "passenger")
 
     def _driver_dashboard(self, token, closed_limit, closed_before):
-        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True)
+        return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True, include_declines=True)
 
     def _test_reference(self, kind, reservation):
         # Stable across process restarts and retries, separate from actual
@@ -397,6 +401,8 @@ class PostgresProtectedPreview:
                            JOIN synthetic_dispatch_context c ON c.ride_id=r.id
                            WHERE i.driver_id=%s AND i.ride_version=r.version
                              AND r.status='REQUESTED' AND i.expires_at>clock_timestamp()
+                             AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                               AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)
                            ORDER BY i.expires_at,r.id LIMIT 32""", (actor,))
             result = [{"ride_id": str(r), "version": v, "start": start, "end": end,
                        "seats": seats, "expires_at": exp, "pickup": pickup}
@@ -436,6 +442,8 @@ class PostgresProtectedPreview:
                              JOIN synthetic_dispatch_context c ON c.ride_id=r.id
                              WHERE i.driver_id=%s AND r.status='REQUESTED' AND i.ride_version=r.version
                                AND i.expires_at>clock_timestamp() AND o.expires_at>clock_timestamp()
+                               AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                                 AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)
                            ) active ORDER BY priority,window_start,id LIMIT %s""",(actor,actor,limit+1))
             rows=cur.fetchall()
         return {"rides":[self._driver_ride_view(row) for row in rows[:limit]],
@@ -460,7 +468,9 @@ class PostgresProtectedPreview:
                         WHERE r.id=%s AND (
                           (r.status='REQUESTED' AND EXISTS (SELECT 1 FROM invitation i
                             WHERE i.ride_id=r.id AND i.ride_version=r.version AND i.driver_id=%s
-                              AND i.expires_at>clock_timestamp()))
+                              AND i.expires_at>clock_timestamp()
+                              AND NOT EXISTS (SELECT 1 FROM invitation_decline x WHERE x.ride_id=i.ride_id
+                                AND x.ride_version=i.ride_version AND x.driver_id=i.driver_id)))
                           OR h.id IS NOT NULL)
                         FOR SHARE OF r""",(actor,actor,ride,actor))
             row = cur.fetchone()

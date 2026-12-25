@@ -29,6 +29,16 @@ class PreviewCommandContractTests(unittest.TestCase):
                     {"ride_id": ride, "version": 1}, []):
             self.err("INVALID_FIELDS", "discover", bad)
 
+    def test_decline_and_status_are_exact_role_bound_command_shapes(self):
+        fields={"key":str(uuid4()),"ride_id":str(uuid4()),"version":1}
+        self.assertEqual(parse_preview_command("decline_invitation",fields),
+                         (fields["key"],fields["ride_id"],1))
+        self.assertEqual(parse_preview_command("driver_online_status",{}),())
+        for field in ("actor","driver_id","role","epoch","location","token"):
+            self.err("INVALID_FIELDS","decline_invitation",{**fields,field:"driver"})
+            self.err("INVALID_FIELDS","driver_online_status",{field:"driver"})
+        self.err("INVALID_NUMBER","decline_invitation",{**fields,"version":True})
+
     def test_driver_current_rides_bounded_and_actor_from_session_only(self):
         self.assertEqual(parse_preview_command("driver_current_rides", {"limit":32}), (32,))
         for limit in (0, 33, True, "1"):
