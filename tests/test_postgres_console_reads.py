@@ -227,7 +227,8 @@ class ConsoleReadTests(unittest.TestCase):
         with self.db.transaction() as cur:
             debit = cur.execute("SELECT sum(cents) FROM capture_journal_entry WHERE side='DEBIT'").fetchone()[0]
         self.assertEqual(first["totals"], {"completed_rides": 2, "fare_cents": 13600,
-                                           "captured_gross_cents": debit, "net_cents": None, "settled_cents": None})
+                                           "captured_gross_cents": debit, "tips_cents": 0, "net_cents": None,
+                                           "settled_cents": None})
         unpaid, captured = first["items"][0], second["items"][0]
         self.assertEqual((unpaid["reservation_id"], unpaid["payment_state"], unpaid["captured_gross_cents"]),
                          (due.reservation_id, "CAPTURE_REQUIRED", None))

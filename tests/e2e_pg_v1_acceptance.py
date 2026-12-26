@@ -34,6 +34,7 @@ class V1Acceptance(PassengerMapBrowser):
         launch = {"executable_path": os.environ["RIDEGURU_TEST_CHROMIUM_BIN"]} \
             if os.environ.get("RIDEGURU_TEST_CHROMIUM_BIN") else {}
         captured = 0
+        tipped = 0
 
         with sync_playwright() as p:
             browser = p.chromium.launch(**launch)
@@ -189,7 +190,38 @@ class V1Acceptance(PassengerMapBrowser):
                     expect(rider.locator("#receipt-payment")).to_have_text("CAPTURED_TEST")
                     expect(rider.locator("#receipt-note")).to_contain_text("Simulated payment recorded")
                     expect(rider.locator("#receipt-distance")).to_have_text("33 mi (planned road route)")
+                    # 6b. Rating and synthetic tip (#246): desktop tips 15%, mobile tips a typed $2.50.
+                    expect(rider.locator("#rate-send")).to_be_disabled()
+                    rider.click("#stars [data-stars='4']")
+                    rider.click("#rate-tags [data-tag='ON_TIME']")
+                    rider.click("#rate-tags [data-tag='SAFE_DRIVING']")
+                    rider.click("#rate-send")
+                    expect(rider.locator("#rated")).to_contain_text("(4 of 5) · On time, Safe driving")
+                    expect(rider.locator("#rate-box")).to_be_hidden()
+                    expect(rider.locator("#tip-box")).to_contain_text("Test tip, no real payment")
+                    expect(rider.locator("#tip-send")).to_be_disabled()
+                    if layout == "desktop":
+                        rider.click("#tip-seg [data-choice='PERCENT_15']")
+                        tip = 1140
+                    else:
+                        rider.click("#tip-seg [data-choice='OTHER']")
+                        rider.fill("#tip-other", "2.5")
+                        tip = 250
+                    expect(rider.locator("#tip-preview")).to_contain_text(f"total ${(7600 + tip) / 100:,.2f}")
+                    rider.click("#tip-send")
+                    expect(rider.locator("#tipped")).to_contain_text(f"Test tip ${tip / 100:,.2f} added")
+                    expect(rider.locator("#tip-box")).to_be_hidden()
+                    expect(rider.locator("#receipt-amount")).to_have_text(f"${(7600 + tip) / 100:,.2f} USD")
+                    expect(rider.locator("#receipt-fare")).to_have_text("$76.00")
+                    tipped += tip
                     check(rider, "05-passenger-receipt")
+                    # The driver sees the tip on their statement, never this ride's rating.
+                    driver.click("#st-show")
+                    expect(driver.locator("#st-totals")).to_contain_text("Tips (test)")
+                    expect(driver.locator("#st-totals")).to_contain_text(f"${tipped / 100:,.2f}")
+                    expect(driver.locator("#st-items")).to_contain_text(f"+ ${tip / 100:,.2f} tip (test)")
+                    expect(driver.locator("#st-rating")).to_contain_text("appears after 3 rated rides")
+                    self.assertNotIn("4 of 5", driver.locator("body").inner_text())
 
                     # 7. Staff see the same ride and the captured fare; the lead's console is read-only.
                     staff.click("nav.tabs >> text=Rides")
@@ -197,8 +229,11 @@ class V1Acceptance(PassengerMapBrowser):
                     expect(row).to_contain_text("Completed")
                     row.locator("button").click()                # closed bookings show their fare in detail
                     expect(staff.locator("#ride-detail")).to_contain_text("$76.00")
+                    expect(staff.locator("#ride-detail")).to_contain_text(f"Rating: 4 of 5 · on time, safe driving · Tip: ${tip / 100:,.2f} (test")
                     staff.click("nav.tabs >> text=Finance")
                     expect(staff.locator("#fin-tiles")).to_contain_text(f"${captured / 100:,.2f}")
+                    expect(staff.locator("#fin-tiles")).to_contain_text(f"Tips (test)${tipped / 100:,.2f}")
+                    expect(staff.locator("#fin-tips")).to_contain_text("Test tip journal balanced, separate from fares")
                     check(staff, "06-staff-finance")
                     self.assertNotEqual(self.refused(staff, "complete_ride",
                                                      {"ride_id": ride, "version": 5, "key": ride}), "allowed")
@@ -223,6 +258,12 @@ class V1Acceptance(PassengerMapBrowser):
                                        " GROUP BY 1, 2, 3").fetchall(), [("LOCAL_OSM_ROUTER", "IAH", "Katy", 2)])
             self.assertEqual(c.execute("SELECT side, sum(cents) FROM capture_journal_entry GROUP BY side ORDER BY side")
                              .fetchall(), [("CREDIT", captured), ("DEBIT", captured)])
+            # Tips post to their own balanced journal and never change fares or the capture journal (#246).
+            self.assertEqual(c.execute("SELECT account, side, sum(cents) FROM tip_journal_entry GROUP BY 1, 2 ORDER BY 2")
+                             .fetchall(), [("DRIVER_TIPS_PAYABLE_TEST", "CREDIT", tipped),
+                                           ("PROCESSOR_RECEIVABLE", "DEBIT", tipped)])
+            self.assertEqual(c.execute("SELECT count(*), sum(stars) FROM trip_rating").fetchone(), (2, 8))
+            self.assertEqual(c.execute("SELECT count(*) FROM reservation WHERE fare_cents <> 7600").fetchone(), (0,))
 
 
 def load_tests(loader, tests, pattern):

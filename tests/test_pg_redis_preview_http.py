@@ -277,7 +277,9 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
         completed = run("complete_ride",complete,token=driver)
         self.assertEqual(completed["payment_status"],"CAPTURED_TEST")
         self.assertEqual(run("complete_ride",complete,token=driver), completed)
-        self.assertEqual(run("completion_status",{"ride_id":ride},token=rider),completed)
+        # The receipt is the completion plus #246's (still empty) tip and rating.
+        self.assertEqual(run("completion_status",{"ride_id":ride},token=rider),
+                         {**completed,"rating":None,"tip":None,"total_cents":completed["fare_cents"]})
         closed = run("driver_dashboard",board_fields,token=driver)["closed"][0]
         self.assertEqual((closed["payment_status"],closed["captured_gross_cents"],closed["currency"]),
                          ("CAPTURED_TEST",7500,"USD"))
@@ -712,7 +714,8 @@ class PreviewCompositionTests(dispatch.CombinedDispatchTests):
             for field in ("dropoff","navigation_target","readiness","contact_alias"):
                 self.assertIsNone(detail[field])
             self.assertEqual(run("passenger_ride",{"ride_id":ride},rider)["dropoff"],"Katy")
-            self.assertEqual(run("completion_status",{"ride_id":ride},rider),result)
+            self.assertEqual(run("completion_status",{"ride_id":ride},rider),
+                             {**result,"rating":None,"tip":None,"total_cents":result["fare_cents"]})
             row = run("driver_dashboard",board_fields,driver)["closed"][0]
             self.assertEqual((row["reservation_id"],row["payment_status"],row["captured_gross_cents"]),
                              (held["reservation_id"],"CAPTURED_TEST",7500))

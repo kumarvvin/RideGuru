@@ -29,7 +29,8 @@ from .postgres_reservations import ReservationError, bounded, identifier
 from .postgres_staff_access import PostgresStaffAccess
 
 SOURCE_TABLES = ("reservation", "offer", "test_payment_authorization", "trip_completion",
-                 "capture_journal", "capture_journal_entry", "finance_exception_review")
+                 "capture_journal", "capture_journal_entry", "finance_exception_review", "trip_tip",
+                 "tip_journal_entry")
 ROW_MAX = 5000          # rows per report; more makes the report say it is incomplete
 PAGE_MAX, OFFSET_MAX = 100, 5000
 NOTE_MAX = 280
@@ -87,6 +88,15 @@ LIMIT %s
 _JOURNAL = """
 SELECT e.account, e.side, COALESCE(sum(e.cents), 0)
 FROM capture_journal_entry e JOIN trip_completion c ON c.reservation_id = e.reservation_id
+WHERE (c.completed_at AT TIME ZONE 'America/Chicago')::date BETWEEN %s AND %s
+GROUP BY e.account, e.side
+"""
+
+
+# #246: synthetic tips, in their own balanced journal, by the completed day of their ride.
+_TIP_JOURNAL = """
+SELECT e.account, e.side, COALESCE(sum(e.cents), 0), count(DISTINCT e.reservation_id)
+FROM tip_journal_entry e JOIN trip_completion c ON c.reservation_id = e.reservation_id
 WHERE (c.completed_at AT TIME ZONE 'America/Chicago')::date BETWEEN %s AND %s
 GROUP BY e.account, e.side
 """
@@ -299,6 +309,8 @@ class PostgresFinanceReconcile:
             start, end = self._period(query, s.now)
             rows, complete = self._rows(s, start, end)
             journal = self._journal(s.cur, start, end)
+            s.cur.execute(_TIP_JOURNAL, (start, end))
+            tip_rows = {(a, sd): (int(c), n) for a, sd, c, n in s.cur.fetchall()}
             exceptions = self._exceptions(s.cur, rows)
         t = totals(rows)
         by_state = {}
@@ -309,6 +321,12 @@ class PostgresFinanceReconcile:
         return {"currency": CURRENCY, "tz": TZ, "from": start.isoformat(), "to": end.isoformat(),
                 "basis": "COMPLETED_DAY", "source": "POSTGRES_JOURNAL", "totals": t, "by_payment_state": by_state,
                 "journal": journal,
+                "tips": {"tip_cents": tip_rows.get(("PROCESSOR_RECEIVABLE", "DEBIT"), (0, 0))[0],
+                         "tipped_rides": tip_rows.get(("PROCESSOR_RECEIVABLE", "DEBIT"), (0, 0))[1],
+                         "driver_tips_payable_credit_cents": tip_rows.get(("DRIVER_TIPS_PAYABLE_TEST", "CREDIT"), (0, 0))[0],
+                         "balanced": tip_rows.get(("PROCESSOR_RECEIVABLE", "DEBIT"), (0, 0))[0]
+                         == tip_rows.get(("DRIVER_TIPS_PAYABLE_TEST", "CREDIT"), (0, 0))[0],
+                         "label": "Test tips, no real payment; separate from fares"},
                 # Only provable when every row of the period is in the report.
                 "agrees_with_journal": complete and t["collected_cents"] == journal["processor_receivable_debit_cents"]
                 and t["unallocated_cents"] == journal["unallocated_ride_funds_credit_cents"],

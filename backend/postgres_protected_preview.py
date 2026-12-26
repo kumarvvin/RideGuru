@@ -34,6 +34,7 @@ from .postgres_staff_access import PostgresStaffAccess, capabilities
 from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
 from .postgres_return_advisory import PostgresReturnAdvisory
 from .postgres_passenger_map import PostgresPassengerMap, load_places, point as _map_point
+from .postgres_ratings_tips import OFFER_MIN_RATINGS, TAGS as _RATING_TAGS, TIP_CHOICES, PostgresRatingsTips, averages
 from .postgres_vehicle_garage import DECISIONS as GARAGE_DECISIONS, KINDS as GARAGE_KINDS, PostgresVehicleGarage
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
 from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
@@ -113,6 +114,12 @@ def _labelled_point(value):
 
 def _optional_point(value):
     return None if value is None else _map_point(value)
+
+
+def _rating_tags(value):
+    if type(value) is not list or len(value) > 3 or any(type(t) is not str or t not in _RATING_TAGS for t in value):
+        raise ReservationError("INVALID_TAGS")
+    return value
 
 
 def _strict_bool(value):
@@ -297,6 +304,10 @@ _FIELDS = MappingProxyType({
                         ("time_cents_per_hour", _number(0, 30000)), ("min_value_cents", _number(0, 100000)),
                         ("hypothetical_fare_cents", _number(0, 100000)), ("at_airport", _strict_bool)),
     # #243 map-first passenger journey: local OSM search, road route, anonymous nearby cars, exact places.
+    # #246 post-trip rating and one synthetic tip, by the passenger who owns the completed ride.
+    "rate_ride": (("key", _id), ("ride_id", _id), ("stars", _number(1, 5)), ("tags", _rating_tags)),
+    "tip_ride": (("key", _id), ("ride_id", _id), ("choice", _choice(TIP_CHOICES)), ("amount_cents", _number(0, 5000))),
+    "driver_rating": (),
     "map_status": (),
     "place_search": (("q", lambda v: _text(v, 1, 80)), ("near", _optional_point)),
     "place_reverse": (("point", _map_point),),
@@ -355,6 +366,7 @@ class PostgresProtectedPreview:
         self._garage = PostgresVehicleGarage(connect, schema)
         self._returns = PostgresReturnAdvisory(connect, schema)
         self._map = PostgresPassengerMap(connect, schema, presence)
+        self._ratings = PostgresRatingsTips(connect, schema)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -366,12 +378,13 @@ class PostgresProtectedPreview:
             "cancel_assignment": self._rides.cancel_assignment, "assignment": self._assignment,
             "set_dropoff": self._rides.set_dropoff, "set_readiness": self._rides.set_readiness,
             "issue_pickup_pin": self._rides.issue_pickup_pin, "start_ride": self._rides.start_ride,
-            "complete_ride": self._complete, "completion_status": self._rides.completion_status,
+            "complete_ride": self._complete, "completion_status": self._completion_status,
             "history": self._rides.history, "set_pickup": self._dispatch.set_pickup,
             "revoke": self._dispatch.revoke, "passenger_ride": self._passenger_ride,
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
             "driver_statement": self._driver_statement, "return_advisory": self._returns.advise,
             "driver_ride": self._driver_ride,
+            "rate_ride": self._ratings.rate, "tip_ride": self._ratings.tip, "driver_rating": self._ratings.driver_rating,
             "map_status": self._map.status, "place_search": self._map.search, "place_reverse": self._map.reverse,
             "nearby_cars": self._map.nearby, "trip_quote": self._map.quote, "set_places": self._map.set_places,
             "ride_route": self._map.ride_route,
@@ -635,16 +648,28 @@ class PostgresProtectedPreview:
             row = cur.fetchone()
             if row is None:
                 raise ReservationError("NOT_FOUND")
-            cur.execute("""SELECT id,fare_cents,currency,expires_at FROM offer
+            cur.execute("""SELECT id,fare_cents,currency,expires_at,driver_id FROM offer
                            WHERE ride_id=%s AND ride_version=%s AND expires_at>clock_timestamp()
                            ORDER BY fare_cents,id LIMIT 32""", (ride, row[1]))
-            offers = [{"offer_id": str(o), "fare_cents": fare, "currency": currency, "expires_at": exp}
-                      for o, fare, currency, exp in cur.fetchall()] if row[0]=="REQUESTED" else []
+            found = cur.fetchall() if row[0]=="REQUESTED" else []
+            # #246: a driver's average only once they have OFFER_MIN_RATINGS ratings; never their id.
+            rated = averages(cur, [o[4] for o in found], OFFER_MIN_RATINGS)
+            offers = [{"offer_id": str(o), "fare_cents": fare, "currency": currency, "expires_at": exp,
+                       "driver_rating": rated.get(str(d))} for o, fare, currency, exp, d in found]
             vehicle = self._assigned_vehicle(cur, ride)
         return {"ride_id": ride, "status": row[0], "version": row[1], "start": row[2], "assigned_vehicle": vehicle,
                 "end": row[3], "seats": row[4], "pickup": row[5], "mode": row[6],
                 "offers": offers, "synthetic": True,"dropoff_editable":row[8],
                 **self._fixture_context(row[0],row[5],row[7],row[9],row[10],row[11],driver=False)}
+
+    def _completion_status(self, token, ride):
+        # The canonical receipt, plus the synthetic tip and the passenger's own rating (#246).
+        result = self._rides.completion_status(token, ride)
+        with self._db.transaction() as cur:
+            _, role, actor = _principal(cur, _digest(token))
+            extras = PostgresRatingsTips.receipt_extras(cur, result["ride_id"], role)
+        tip = extras["tip"]["tip_cents"] if extras["tip"] else 0
+        return {**result, **extras, "total_cents": result["fare_cents"] + tip}
 
     def _driver_invitations(self, token):
         with self._db.transaction() as cur:
