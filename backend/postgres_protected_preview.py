@@ -16,6 +16,8 @@ import os
 from types import MappingProxyType
 from uuid import NAMESPACE_URL, uuid5
 import re
+import threading
+import time
 
 from .h3_candidates import Observation
 from .local_routing import POINTS
@@ -31,6 +33,7 @@ from .postgres_reservations import PostgresReservations, ReservationError, bound
 from .postgres_staff_access import PostgresStaffAccess, capabilities
 from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
 from .postgres_return_advisory import PostgresReturnAdvisory
+from .postgres_passenger_map import PostgresPassengerMap, load_places, point as _map_point
 from .postgres_vehicle_garage import DECISIONS as GARAGE_DECISIONS, KINDS as GARAGE_KINDS, PostgresVehicleGarage
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
 from .postgres_trip_start import TestAuthorizationEvidence, TestPaymentEvidenceStore
@@ -102,6 +105,14 @@ def _statement_day(value):
 
 def _optional_id(value):
     return None if value is None else _id(value)
+
+
+def _labelled_point(value):
+    return _map_point(value, label=True)
+
+
+def _optional_point(value):
+    return None if value is None else _map_point(value)
 
 
 def _strict_bool(value):
@@ -285,6 +296,14 @@ _FIELDS = MappingProxyType({
                         ("max_wait_minutes", _number(0, 180)), ("cost_cents_per_mile", _number(0, 300)),
                         ("time_cents_per_hour", _number(0, 30000)), ("min_value_cents", _number(0, 100000)),
                         ("hypothetical_fare_cents", _number(0, 100000)), ("at_airport", _strict_bool)),
+    # #243 map-first passenger journey: local OSM search, road route, anonymous nearby cars, exact places.
+    "map_status": (),
+    "place_search": (("q", lambda v: _text(v, 1, 80)), ("near", _optional_point)),
+    "place_reverse": (("point", _map_point),),
+    "nearby_cars": (("point", _map_point), ("seats", _number(1, 6))),
+    "trip_quote": (("pickup", _map_point), ("dropoff", _map_point), ("seats", _number(1, 6))),
+    "set_places": _ride + (("pickup", _labelled_point), ("dropoff", _labelled_point)),
+    "ride_route": (("ride_id", _id),),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
@@ -335,6 +354,7 @@ class PostgresProtectedPreview:
         self._finance = PostgresFinanceReconcile(connect, schema)
         self._garage = PostgresVehicleGarage(connect, schema)
         self._returns = PostgresReturnAdvisory(connect, schema)
+        self._map = PostgresPassengerMap(connect, schema, presence)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -352,6 +372,9 @@ class PostgresProtectedPreview:
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
             "driver_statement": self._driver_statement, "return_advisory": self._returns.advise,
             "driver_ride": self._driver_ride,
+            "map_status": self._map.status, "place_search": self._map.search, "place_reverse": self._map.reverse,
+            "nearby_cars": self._map.nearby, "trip_quote": self._map.quote, "set_places": self._map.set_places,
+            "ride_route": self._map.ride_route,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
             "business": self._business.business, "configure": self._business.configure,
@@ -981,6 +1004,99 @@ class PreviewRuntime:
         self._client.close()
 
 
+def _load_map_places(preview):
+    """With a local map dataset configured, make its gazetteer the active one (once per dataset)."""
+    from .houston_map import MapUnavailable, current
+    try:
+        ds = current()
+    except MapUnavailable:
+        return False            # map features answer UNAVAILABLE; booking by service area still works
+    loaded = load_places(preview._db, ds)
+    # Build the road snap grid, graph and tile index off the request path, so the first passenger
+    # does not wait for them. Read-only work on the immutable dataset; a failure only means it
+    # happens on first use instead.
+    map_warm.clear()
+    threading.Thread(target=_warm_map, args=(ds,), name="map-warm", daemon=True).start()
+    return loaded
+
+
+def _tiles_for(ds):
+    from .houston_map.tiles import Tiles
+    with _tiles_lock:
+        tiles = _tiles.get(ds.id)
+        if tiles is None:
+            _tiles.clear()
+            tiles = _tiles[ds.id] = Tiles(ds)
+        return tiles
+
+
+def _warm_map(ds):
+    try:
+        ds.graph()
+        ds.grid()
+        tiles = _tiles_for(ds)
+        if tiles._index is None:
+            with tiles._lock:
+                if tiles._index is None:
+                    tiles._build_index()
+        # City-wide zooms are the slowest tiles to cut and the first a passenger sees.
+        from .houston_map.tiles import lonlat_to_tile
+        w, s_, e, n = ds.bbox
+        for z in range(8, 13):
+            x0, y0 = map(int, lonlat_to_tile(w, n, z))
+            x1, y1 = map(int, lonlat_to_tile(e, s_, z))
+            for x in range(x0, x1 + 1):
+                for y in range(y0, y1 + 1):
+                    tiles.tile(z, x, y)
+                    time.sleep(0.01)             # yield to requests between tiles
+    except Exception:
+        pass
+    finally:
+        map_warm.set()
+
+
+_TILE = re.compile(r"/map/tiles/([0-9]{1,2})/([0-9]{1,6})/([0-9]{1,6})\.mvt")
+_GLYPH = re.compile(r"/map/fonts/(Inter-Regular|Inter-Medium)(?:,[A-Za-z-]{1,40})?/((?:0|256|8192)-(?:255|511|8447))\.pbf")
+_MAP_FILES = {"/vendor/maplibre-gl/maplibre-gl.mjs", "/vendor/maplibre-gl/maplibre-gl-worker.mjs",
+              "/vendor/maplibre-gl/maplibre-gl.css", "/vendor/maplibre-gl/LICENSE.txt", "/map/fonts/LICENSE.txt",
+              "/map/passenger-map.mjs"}
+_tiles = {}
+_tiles_lock = threading.Lock()
+map_warm = threading.Event()     # set once the background warm-up has finished (or failed)
+
+
+def _map_get(handler, path):
+    """Same-origin map files: the vendored renderer, label glyphs and vector tiles from the local dataset."""
+    from urllib.parse import unquote
+    from . import map_assets
+    from .houston_map import MapUnavailable, current
+    web = Path(__file__).resolve().parents[1] / "web"
+    if path in _MAP_FILES:
+        if path == "/map/fonts/LICENSE.txt":
+            return handler.respond(200, (web / "map" / "fonts" / "LICENSE.txt").read_bytes(), "text/plain; charset=utf-8")
+        status, headers, data = map_assets.asset(path)
+        return handler.respond(status, data, headers["Content-Type"],
+                               csp=headers.get("Content-Security-Policy", "default-src 'none'"))
+    glyph = _GLYPH.fullmatch(unquote(path))
+    if glyph:
+        return handler.respond(200, (web / "map" / "fonts" / glyph[1] / f"{glyph[2]}.pbf").read_bytes(),
+                               "application/x-protobuf")
+    tile = _TILE.fullmatch(path)
+    if tile:
+        try:
+            ds = current()
+        except MapUnavailable as exc:
+            raise Problem(503, exc.reason)
+        z, x, y = int(tile[1]), int(tile[2]), int(tile[3])
+        if not (8 <= z <= 16 and x < 2 ** z and y < 2 ** z):
+            raise Problem(404, "No tile")
+        data = _tiles_for(ds).tile(z, x, y)
+        if data is None:                     # inside the tile grid, outside the dataset: nothing drawn there
+            return handler.respond(204, b"", "application/vnd.mapbox-vector-tile")
+        return handler.respond(200, data, "application/vnd.mapbox-vector-tile")
+    return None
+
+
 def open_preview_runtime(env):
     """Validate before connecting; no implicit SQLite or remote profile.
 
@@ -1009,6 +1125,7 @@ def open_preview_runtime(env):
         preview = PostgresProtectedPreview(connect,settings.schema,presence,pickup_key=settings.pickup_key,
                                            staff_enabled=bool(settings.staff_passwords))
         _bootstrap_schema(preview._db,settings,preview,cache_empty=cache_empty)
+        _load_map_places(preview)
         runtime = PreviewRuntime(preview,client,_schema_marker(settings))
         if not runtime.ready():
             raise PreviewStartupError("PREVIEW_DATABASE_UNAVAILABLE")
@@ -1061,7 +1178,9 @@ def serve_preview_request(handler, runtime):
         if handler.server.config.mode not in ("local","container-local"):
             raise Problem(403,"PostgreSQL core preview is local only")
         parts = handler.validate()
-        if parts.query:
+        # The vendored MapLibre runtime names its own worker with its version: the one query allowed.
+        if parts.query and not (handler.command=="GET" and parts.path=="/vendor/maplibre-gl/maplibre-gl-worker.mjs"
+                                and parts.query=="v=6.23.1"):
             raise Problem(400,"Unexpected query")
         body = _http_body(handler)
         path = parts.path
@@ -1070,6 +1189,16 @@ def serve_preview_request(handler, runtime):
                 ready = runtime.ready()
                 return handler.respond(200 if ready else 503,{"status":"ok" if ready else "unavailable","synthetic":True})
             if path in ("/","/app","/pg-preview"):
+                # #243 map-first passenger app.
+                page = Path(__file__).resolve().parents[1]/"web"/"passenger-pg.html"
+                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+            if path.startswith(("/map/", "/vendor/maplibre-gl/")):
+                served = _map_get(handler, path)
+                if served is not None:
+                    return served
+                raise Problem(404, "Not found")
+            if path == "/workbench":
+                # The earlier passenger test workbench, kept for its browser acceptance (#215/#218).
                 page = Path(__file__).resolve().parents[1]/"web"/"postgres-preview.html"
                 return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
             if path == "/driver":

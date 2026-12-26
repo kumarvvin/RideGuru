@@ -1,2 +1,6 @@
 # Optional isolated PostgreSQL integration tests only.
 psycopg[binary]==3.2.13
+# The local Houston street map reader (#243) used by the protected PostgreSQL passenger runtime.
+numpy>=2.0,<3
+# Builds the synthetic street fixture for the #243 map tests (real pipeline, no download).
+osmium==4.4.0

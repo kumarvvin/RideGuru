@@ -174,7 +174,7 @@ class VehicleGarageBrowser(StaffConsoleBrowser):
             self.assertEqual(run("passenger_ride", {"ride_id": ride}, rider)["assigned_vehicle"], label)
             self.assertEqual(run("driver_ride", {"ride_id": ride}, driver_session)["assigned_vehicle"], label)
             self.assertIsNone(run("passenger_ride", {"ride_id": ride}, login("rider_two"), 404).get("assigned_vehicle"))
-            pas, pas_out = open_page("mobile", "/")
+            pas, pas_out = open_page("mobile", "/workbench")      # the passenger workbench (#243 moved "/")
             pas.select_option("#username", "rider_one")
             pas.fill("#password", pw["rider_one"])
             pas.click("button[type=submit]")

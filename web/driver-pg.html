@@ -118,9 +118,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 </div>
 <p class="small muted" id="contact-note" hidden>The test runtime has no phone or message relay, so there's no way to call or text the passenger here.</p>
 <p class="small" id="nav-label" hidden></p>
+<p class="small" id="nav-exact" hidden></p>
 <div class="row" id="nav" hidden>
 <a id="nav-google" class="button secondary" target="_blank" rel="noopener noreferrer">Navigate in Google Maps</a>
 <a id="nav-apple" class="button secondary" target="_blank" rel="noopener noreferrer">Navigate in Apple Maps</a>
+<p class="small muted" id="nav-note" hidden>Optional. Opens outside RideGuru, and Google or Apple receives this stop.</p>
 </div>
 <div class="row" id="act-assign" hidden><button id="assign">Confirm vehicle for this ride</button></div>
 <div class="row" id="act-arrive" hidden><button id="arrive">I've arrived at pickup</button></div>
@@ -252,7 +254,7 @@ function change(action,fields){const sig=action+":"+JSON.stringify(fields);if(!k
 async function run(fn,e){if(busy){message("Still working on the last action. Try again in a moment.");return;}
  busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");}}
 function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",e=>{e.preventDefault();return run(fn,e);});}
-function reset(){delete $("app").dataset.ready;$("rt-options").replaceChildren();$("rt-decision").textContent="";$("rt-notes").textContent="";$("st-totals").replaceChildren();$("st-items").replaceChildren();stItems=[];stNext=null;$("garage").replaceChildren();$("registrations").replaceChildren();$("ride-vehicle-row").hidden=true;$("nav").hidden=true;$("nav-label").hidden=true;$("nav-google").removeAttribute("href");$("nav-apple").removeAttribute("href");bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
+function reset(){delete $("app").dataset.ready;$("rt-options").replaceChildren();$("rt-decision").textContent="";$("rt-notes").textContent="";$("st-totals").replaceChildren();$("st-items").replaceChildren();stItems=[];stNext=null;$("garage").replaceChildren();$("registrations").replaceChildren();$("ride-vehicle-row").hidden=true;$("nav").hidden=true;$("nav-label").hidden=true;$("nav-exact").hidden=true;$("nav-note").hidden=true;$("nav-google").removeAttribute("href");$("nav-apple").removeAttribute("href");bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
 // The badge follows the server's lease end: when it passes, the page says Offline without a new read.
 function setOnline(until,status){clearTimeout(leaseTimer);leaseTimer=null;const ms=until?new Date(until)-Date.now():0,on=ms>0;
  $("online-pill").textContent=on?"Online":"Offline";$("online-pill").className="pill"+(on?" on":"");
@@ -356,6 +358,14 @@ async function openRide(id){ride=null;$("ride").hidden=true;$("nav").hidden=true
  const READY={COMING_OUT:"Coming out",AT_CAR:"At the car",UNKNOWN:"Not confirmed yet"};
  show("fact-readiness",r.readiness!=null);$("ride-readiness").textContent=r.readiness==null?"":(READY[r.readiness]||r.readiness)+(r.readiness_updated_at?" · "+time(r.readiness_updated_at):"");
  if(legacy){$("nav-google").href="https://www.google.com/maps/dir/?api=1&destination="+lat+","+lon+"&travelmode=driving";$("nav-apple").href="https://maps.apple.com/?daddr="+lat+","+lon+"&dirflg=d";}
+ // #243: the exact stop the passenger chose, only once this ride is assigned to you (pickup) or under way (drop-off).
+ // The server decides what is shown; the links stay tap-only and nothing is sent anywhere until you tap one.
+ show("nav-exact",false);show("nav-note",false);
+ if(["ASSIGNED_TEST","ARRIVED_TEST","IN_PROGRESS_TEST"].includes(s)){let x=null;try{x=await api("ride_route",{ride_id:id});}catch{}
+  if(ride===r&&x){const stop=s==="IN_PROGRESS_TEST"?x.dropoff:x.pickup;
+   if(stop){$("nav-exact").textContent=(s==="IN_PROGRESS_TEST"?"Drop-off: ":"Pickup: ")+stop.label;show("nav-exact",true);
+    if(s!=="ARRIVED_TEST"){show("nav",true);show("nav-note",true);
+     $("nav-google").href="https://www.google.com/maps/dir/?api=1&destination="+stop.lat+","+stop.lon+"&travelmode=driving";$("nav-apple").href="https://maps.apple.com/?daddr="+stop.lat+","+stop.lon+"&dirflg=d";}}}}
  show("act-assign",s==="RESERVED_TEST");show("act-arrive",s==="ASSIGNED_TEST");show("act-start",s==="ARRIVED_TEST");show("act-complete",s==="IN_PROGRESS_TEST");
  show("act-release",["RESERVED_TEST","ASSIGNED_TEST","ARRIVED_TEST"].includes(s));show("receipt",s==="COMPLETED_TEST");show("act-retry",false);
  if(s==="COMPLETED_TEST")await receipt(id);return r;}
