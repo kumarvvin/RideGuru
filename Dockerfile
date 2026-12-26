@@ -13,7 +13,11 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PORT=8080
 WORKDIR /app
 RUN groupadd --gid 10001 rideguru && useradd --uid 10001 --gid 10001 --no-create-home rideguru \
     && install -d -o 10001 -g 10001 -m 0700 /data
+# The protected PostgreSQL + Redis profile (#253) needs its database, cache and map-reader packages.
+COPY --chown=0:0 requirements-protected-runtime.txt ./
+RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-protected-runtime.txt
 COPY --chown=0:0 backend/ backend/
+COPY --chown=0:0 scripts/houston_map_package.py scripts/
 COPY --chown=0:0 web/ web/
 COPY --chown=0:0 staging.py LICENSE ./
 COPY --from=web-build --chown=0:0 /build/mobile/dist/ mobile/dist/

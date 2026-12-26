@@ -11,7 +11,7 @@ import secrets
 import signal
 import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,7 +22,7 @@ from backend.app import Problem
 from backend.community_store import SQLiteMarket
 from backend.itineraries import PLACES
 from backend.local_routing import route_preview
-from backend import map_assets, pilot_accounts
+from backend import map_assets, pilot_accounts, staging_gate
 
 ROOT = Path(__file__).resolve().parent
 ACCOUNTS = {"test-rider": "passenger", "test-rider-two": "passenger",
@@ -63,10 +63,17 @@ class Config:
     mode: str
     host: str
     proxy: object = None
+    # railway-edge only (#253): the key derived from the owner-shared access code. Never printed.
+    gate: bytes = field(default=None, repr=False)
+
+    @property
+    def tls(self):
+        """Behind an HTTPS edge: https origin, __Host-/Secure cookies, HSTS."""
+        return self.mode in ("https-proxy", "railway-edge")
 
     @property
     def origin(self):
-        return ("https://" if self.mode == "https-proxy" else "http://") + self.host
+        return ("https://" if self.tls else "http://") + self.host
 
     @property
     def bind(self):
@@ -74,7 +81,7 @@ class Config:
 
     @property
     def cookie(self):
-        return "__Host-" + COOKIE if self.mode == "https-proxy" else COOKIE
+        return "__Host-" + COOKIE if self.tls else COOKIE
 
     @classmethod
     def load(cls, env):
@@ -103,6 +110,18 @@ class Config:
                 if proxy.prefixlen < (24 if proxy.version == 4 else 64) or not (proxy.is_private or shared):
                     raise ValueError()
                 return cls(port, mode, host, proxy)
+            if mode == "railway-edge":
+                # #253: protected PostgreSQL profile on Railway's private network only. No CIDR and no
+                # trust in forwarded headers: the application's own gate is the ingress boundary.
+                if (env.get("STAGING_DATA_PROFILE") != "postgres-core-test"
+                        or env.get("STAGING_PG_NETWORK") != "railway-private"
+                        or "STAGING_PROXY_CIDR" in env or "STAGING_LOCAL_PORT_ONLY" in env
+                        or env.get("STAGING_RELEASE_APPROVED") != "reviewed-protected-preview"):
+                    raise ValueError()
+                if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}", host):
+                    raise ValueError()
+                gate = staging_gate.key(staging_gate.code(env["STAGING_ACCESS_CODE"]))
+                return cls(port, mode, host, None, gate)
         except (KeyError, ValueError):
             pass
         raise ValueError("Invalid or unapproved staging network configuration")
@@ -197,8 +216,12 @@ class StagingServer(ThreadingHTTPServer):
     def __init__(self, config, market, dist, *, pg_runtime=None):
         # Select the protected store once before binding: a PG profile cannot
         # expose SQLite routes or enable the separately reviewed HTTPS proxy.
-        if pg_runtime is not None and (market is not None or config.mode not in ("local", "container-local")):
+        edge = (config.mode == "railway-edge" and pg_runtime is not None
+                and getattr(pg_runtime, "network", None) == "railway-private" and config.gate)
+        if pg_runtime is not None and (market is not None or not (config.mode in ("local", "container-local") or edge)):
             raise ValueError("Invalid protected PostgreSQL profile")
+        if config.mode == "railway-edge" and not edge:
+            raise ValueError("railway-edge serves only the protected PostgreSQL profile")
         self.config, self.market, self.dist = config, market, Path(dist).resolve()
         self.pg_runtime = pg_runtime
         self.secret = secrets.token_bytes(32)
@@ -237,7 +260,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def respond(self, status, data, content_type="application/json", cookie=None, csp=CSP, geolocation=False):
+    def respond(self, status, data, content_type="application/json", cookie=None, csp=CSP, geolocation=False,
+                location=None):
         if not isinstance(data, bytes):
             data = json.dumps(data, allow_nan=False).encode()
         self.send_response(status)
@@ -253,8 +277,10 @@ class Handler(BaseHTTPRequestHandler):
                          + ", camera=(), microphone=(), payment=()")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        if self.server.config.mode == "https-proxy":
+        if self.server.config.tls:
             self.send_header("Strict-Transport-Security", "max-age=86400")
+        if location:
+            self.send_header("Location", location)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -262,16 +288,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def validate(self):
         c = self.server.config
-        for header in ("Host", "Origin", "Cookie", "Authorization", "Content-Length", "X-Forwarded-Proto", "X-Forwarded-For"):
+        edge = c.mode == "railway-edge"
+        # In railway-edge forwarded headers are ignored entirely, so their copies do not matter.
+        for header in ("Host", "Origin", "Cookie", "Authorization", "Content-Length") + (
+                () if edge else ("X-Forwarded-Proto", "X-Forwarded-For")):
             if len(self.headers.get_all(header, [])) > 1:
                 raise Problem(400, "Duplicate header")
-        health_probe = (c.mode == "https-proxy" and self.command == "GET" and self.path == "/health"
-                        and self.headers.get("Host") == "healthcheck.railway.app"
-                        and ipaddress.ip_address(self.client_address[0]) in c.proxy)
+        if edge:
+            # Railway's health check uses its own Host. /health answers any Host with readiness only.
+            health_probe = self.command == "GET" and self.path == "/health"
+        else:
+            health_probe = (c.mode == "https-proxy" and self.command == "GET" and self.path == "/health"
+                            and self.headers.get("Host") == "healthcheck.railway.app"
+                            and ipaddress.ip_address(self.client_address[0]) in c.proxy)
         if self.headers.get("Host") != c.host and not health_probe:
             raise Problem(403, "Host rejected")
         proxy_headers = [k.lower() for k in self.headers if k.lower().startswith("x-forwarded-") or k.lower() == "forwarded"]
-        if c.mode == "https-proxy":
+        if edge:
+            pass    # never trusted, never read: no decision depends on them (#253)
+        elif c.mode == "https-proxy":
             if ipaddress.ip_address(self.client_address[0]) not in c.proxy or (not health_probe and self.headers.get("X-Forwarded-Proto") != "https"):
                 raise Problem(403, "Trusted HTTPS proxy required")
             # Railway's edge also sends X-Forwarded-Host; allow it only as one copy naming this exact host (#200).
@@ -322,13 +357,19 @@ class Handler(BaseHTTPRequestHandler):
         token = entry.value if entry else None
         return token if pilot_accounts.token_digest(token) else None
 
+    def gate_ok(self):
+        """#253: the request carries a valid gate cookie for this exact host."""
+        c = self.server.config
+        entry = SimpleCookie(self.headers.get("Cookie", "")).get(staging_gate.COOKIE)
+        return staging_gate.valid(c.gate, c.host, entry.value if entry else None)
+
     def marker(self, token):
         return hmac.new(self.server.secret, token.encode(), hashlib.sha256).hexdigest()
 
     def cookie(self, token=""):
         c = self.server.config
         return (f"{c.cookie}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={28800 if token else 0}"
-                + ("; Secure" if c.mode == "https-proxy" else ""))
+                + ("; Secure" if c.tls else ""))
 
     def authenticate(self, require_marker=True):
         token = self.token()

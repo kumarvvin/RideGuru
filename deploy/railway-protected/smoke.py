@@ -7,6 +7,9 @@ Optionally signs in as one synthetic passenger when RIDEGURU_SMOKE_RIDER_PASSWOR
 environment (never on the command line) and checks the map data and a vector tile. It changes nothing
 except that test session, which it signs out again. It contacts only --base.
 
+Behind Railway's edge (STAGING_MODE=railway-edge, #253) it first checks that pages and the API refuse
+a caller without the gate, then passes the gate with RIDEGURU_SMOKE_ACCESS_CODE (environment only).
+
 Exit code 0 when every check passes; each check prints one line.
 """
 import argparse
@@ -14,7 +17,7 @@ from http.client import HTTPConnection, HTTPSConnection
 import json
 import os
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 GEO_OFF = ("geolocation=()",)
 # /driver may allow same-origin geolocation for opt-in trip sharing (#249); never any other origin.
@@ -30,19 +33,24 @@ class Smoke:
         self.netloc, self.host = u.netloc, host or u.netloc
         self.origin = f"{u.scheme}://{self.host}"
         self.cookie = self.csrf = None
+        self.gate = None
         self.failed = 0
 
-    def request(self, method, path, body=None):
+    def request(self, method, path, body=None, form=None):
         conn = (HTTPSConnection if self.https else HTTPConnection)(self.netloc, timeout=15)
         headers = {"Host": self.host}
         if body is not None:
             headers.update({"Content-Type": "application/json", "Origin": self.origin})
-        if self.cookie:
-            headers["Cookie"] = self.cookie
+        if form is not None:
+            headers.update({"Content-Type": "application/x-www-form-urlencoded", "Origin": self.origin})
+        cookies = "; ".join(c for c in (self.gate, self.cookie) if c)
+        if cookies:
+            headers["Cookie"] = cookies
         if self.csrf:
             headers["Authorization"] = "Bearer " + self.csrf
         try:
-            conn.request(method, path, None if body is None else json.dumps(body), headers)
+            data = urlencode(form) if form is not None else None if body is None else json.dumps(body)
+            conn.request(method, path, data, headers)
             r = conn.getresponse()
             return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
         finally:
@@ -65,9 +73,33 @@ class Smoke:
         if self.https:
             self.check(name + ": HSTS", "max-age=" in (h.get("strict-transport-security") or ""))
 
+    def pass_gate(self):
+        """#253: refused without the gate, then through it. Returns False when the runtime has no gate."""
+        s, _, b = self.request("GET", "/app")
+        if s != 401:
+            return False
+        self.check("page without the gate shows only the gate", b"Access code" in b and b"pg-preview" not in b)
+        s, _, b = self.request("POST", "/pg-preview/map_status", {})
+        self.check("API without the gate refused", s == 401 and b"GATE_REQUIRED" in b, f"{s} {b[:80]!r}")
+        s, _, _ = self.request("POST", "/gate", form={"code": "not-the-code"})
+        self.check("wrong access code refused", s in (401, 429), str(s))
+        code = os.environ.get("RIDEGURU_SMOKE_ACCESS_CODE")
+        if not self.check("RIDEGURU_SMOKE_ACCESS_CODE set for a gated runtime", bool(code)):
+            raise SystemExit(1)
+        s, h, _ = self.request("POST", "/gate", form={"code": code})
+        cookie = h.get("set-cookie", "")
+        ok = self.check("gate accepts the access code", s == 303 and cookie.startswith("__Host-rg_gate="), str(s))
+        self.check("gate cookie HttpOnly, Secure, SameSite=Strict",
+                   all(f in cookie for f in ("HttpOnly", "Secure", "SameSite=Strict", "Path=/")))
+        if not ok:
+            raise SystemExit(1)
+        self.gate = cookie.split(";")[0]
+        return True
+
     def run(self, expect_dataset=None):
         s, _, b = self.request("GET", "/health")
         self.check("health 200 ok", s == 200 and json.loads(b).get("status") == "ok", f"{s} {b[:80]!r}")
+        self.pass_gate()
         for path, geo in (("/app", GEO_OFF), ("/driver", GEO_DRIVER), ("/workbench", GEO_OFF)):
             s, h, b = self.request("GET", path)
             if self.check(f"{path} 200 html", s == 200 and h.get("content-type", "").startswith("text/html"), str(s)):
