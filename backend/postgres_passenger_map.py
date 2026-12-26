@@ -26,6 +26,7 @@ from .redis_geo_presence import RedisGeoPresence
 
 AIRPORT_RADIUS_M = {"IAH": 4800, "HOU": 3200}       # the same service rules as places_geo (#86)
 SERVICE_RADIUS_M = 32000
+AREA_SNAP_M = 4000                                    # an airport's area centre is on the airfield
 AREA_RADIUS_M = 1500                                  # drivers publish their service-area centre
 NEARBY_RADIUS_M = 30000                               # dispatch's discovery radius
 MIN_TRIP_M = 500
@@ -163,11 +164,11 @@ class PostgresPassengerMap:
             return None, "SEARCH_DATA_VERSION"
         return row[0], None
 
-    def _route(self, ds, a, b):
+    def _route(self, ds, a, b, snap_a=router.SNAP_M):
         if ds is None:
             return None
         try:
-            return router.route(ds, a, b)
+            return router.route(ds, a, b, snap_a=snap_a)
         except router.RouteError as exc:
             return {"unavailable": exc.reason}
 
@@ -296,7 +297,7 @@ class PostgresPassengerMap:
         if areas and ds is not None:
             best = None
             for a in sorted(areas, key=lambda a: metres((where["lat"], where["lon"]), (a["lat"], a["lon"])))[:3]:
-                r = self._route(ds, {"lat": a["lat"], "lon": a["lon"]}, where)
+                r = self._route(ds, {"lat": a["lat"], "lon": a["lon"]}, where, snap_a=AREA_SNAP_M)
                 if r and "duration_s" in r and (best is None or r["duration_s"] < best["duration_s"]):
                     best = {**r, "from_area": a["area"]}
             if best:

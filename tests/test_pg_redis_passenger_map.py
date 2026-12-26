@@ -295,11 +295,25 @@ class PassengerMapTests(dispatch.CombinedDispatchTests):
         self.assertIsNone(tiles.tile(12, 99999, 0))
 
 
+    def test_snap_is_wider_only_for_an_area_centre(self):
+        from backend.houston_map import router
+        ds = map_dataset.current()
+        off = (IAH[0] + 0.012, IAH[1])                  # about 1.3 km north of the fixture streets
+        with self.assertRaises(router.RouteError) as caught:
+            router.snap(ds, *off)                       # a passenger's own pin: 250 m at most
+        self.assertEqual(caught.exception.args[0], "NO_ROAD_NEARBY")
+        self.assertLess(router.snap(ds, *off, max_m=4000)["distance_m"], 4000)
+        route = router.route(ds, {"lat": off[0], "lon": off[1]}, {"lat": KATY[0], "lon": KATY[1]}, snap_a=4000)
+        self.assertGreater(route["distance_m"], 40000)
+        with self.assertRaises(router.RouteError):      # the far end is never widened
+            router.route(ds, {"lat": KATY[0], "lon": KATY[1]}, {"lat": off[0], "lon": off[1]}, snap_a=4000)
+
+
 def load_tests(loader, tests, pattern):
     return unittest.TestSuite(PassengerMapTests(n) for n in (
         "test_status_search_and_reverse", "test_quote_route_and_nearby_cars_follow_authority",
         "test_exact_places_lifecycle_and_who_sees_them", "test_places_refused_once_invited",
-        "test_without_map_data_everything_says_unavailable_and_booking_still_works", "test_vector_tiles"))
+        "test_without_map_data_everything_says_unavailable_and_booking_still_works", "test_vector_tiles", "test_snap_is_wider_only_for_an_area_centre"))
 
 
 if __name__ == "__main__":

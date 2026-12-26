@@ -34,15 +34,16 @@ def _metres(lat0):
     return radians(1) * EARTH_M, radians(1) * EARTH_M * cos(radians(lat0))
 
 
-def snap(ds, lat, lon):
+def snap(ds, lat, lon, max_m=SNAP_M):
     """(edge, fraction along edge, snapped lat, lon, distance m) for the nearest drivable road."""
     if not ds.inside(lat, lon):
         raise RouteError("OUTSIDE_MAP")
     grid = ds.grid()
     cy, cx = int(np.floor(lat / CELL)), int(np.floor(lon / CELL))
     candidates = set()
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
+    ring = max(1, int(np.ceil(max_m / (CELL * 96000.0))))       # cells to cover max_m (a cell is >= ~480 m)
+    for dy in range(-ring, ring + 1):
+        for dx in range(-ring, ring + 1):
             found = grid.get((cy + dy) * 100000 + (cx + dx))
             if found is not None:
                 candidates.update(int(e) for e in found)
@@ -65,7 +66,7 @@ def snap(ds, lat, lon):
             along = float(lengths[:i].sum() + t[i] * lengths[i])
             total = float(lengths.sum()) or 1.0
             best = (float(dist[i]), edge, along / total, lat + py[i] / my, lon + px[i] / mx, i, float(t[i]))
-    if best[0] > SNAP_M:
+    if best[0] > max_m:
         raise RouteError("NO_ROAD_NEARBY")
     d, edge, frac, slat, slon, seg_i, seg_t = best
     return {"edge": edge, "fraction": frac, "lat": slat, "lon": slon, "distance_m": d, "segment": seg_i,
@@ -82,11 +83,15 @@ def _partial(ds, s, forward):
     return np.vstack([here, pts[:i + 1][::-1]])
 
 
-def route(ds, a, b):
-    """Car route from point a to b ({lat, lon}). Returns geometry [[lon, lat]...], metres, seconds."""
+def route(ds, a, b, snap_a=SNAP_M):
+    """Car route from point a to b ({lat, lon}). Returns geometry [[lon, lat]...], metres, seconds.
+
+    snap_a widens the search for a's road: only for a public service-area centre (an airport centre
+    lies on the airfield), never for a passenger's own pin.
+    """
     g = ds.graph()
     r = ds.roads
-    sa, sb = snap(ds, a["lat"], a["lon"]), snap(ds, b["lat"], b["lon"])
+    sa, sb = snap(ds, a["lat"], a["lon"], snap_a), snap(ds, b["lat"], b["lon"])
     ea, eb = sa["edge"], sb["edge"]
     la, lb = float(r["edge_len"][ea]), float(r["edge_len"][eb])
     secs = g["secs"]
