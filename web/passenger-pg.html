@@ -84,6 +84,8 @@ p{margin:0}.muted{color:var(--muted)}.faint{color:var(--faint);font-size:12.5px}
 .pin-head{position:absolute;left:3px;top:0;width:24px;height:24px;border-radius:50%;background:var(--accent);border:4px solid #fff}
 .pin-stem{position:absolute;left:14px;top:24px;width:2px;height:16px;background:#fff;border-radius:2px}
 .pin-dropoff .pin-head{background:var(--drop);border-radius:6px}
+.pin-car .pin-head{background:#f5c542;border-radius:7px;width:26px;height:20px;top:2px}
+.pin-car .pin-stem{display:none}.pin-car.stale{opacity:.45}
 .maplibregl-ctrl-attrib{background:#0d141fd0!important;color:var(--muted)}.maplibregl-ctrl-attrib a{color:#c5d0e0}
 .maplibregl-ctrl-group{background:#111823;border:1px solid var(--line)}.maplibregl-ctrl-group button+button{border-top:1px solid var(--line)}
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon{filter:invert(1) opacity(.8)}
@@ -152,6 +154,11 @@ p{margin:0}.muted{color:var(--muted)}.faint{color:var(--faint);font-size:12.5px}
   <button class="primary" id="reserve" disabled>Book</button>
  </div>
 
+ <div class="card stack" id="live-box" hidden>
+  <div class="row"><h3>Where's my driver</h3><span class="chip fit" id="live-age"></span></div>
+  <p id="live-label" role="status" aria-live="polite" style="font-weight:650"></p>
+  <p class="faint" id="live-note"></p>
+ </div>
  <div class="card stack" id="vehicle-box" hidden>
   <h3>Check your car</h3>
   <div id="ride-vehicle"></div>
@@ -236,7 +243,7 @@ function setBusy(v) { busy = v; sheet.setAttribute("aria-busy", String(v)); }
 // Retried only when the connection itself fails (the server caps concurrent connections, and map tile
 // requests can fill them for a moment): reads that change nothing, and commands carrying an
 // idempotency key, which the server applies at most once however often they arrive.
-const RETRY_READS = new Set(["map_status", "place_search", "place_reverse", "nearby_cars", "trip_quote", "ride_route", "passenger_ride", "completion_status"]);
+const RETRY_READS = new Set(["driver_location", "map_status", "place_search", "place_reverse", "nearby_cars", "trip_quote", "ride_route", "passenger_ride", "completion_status"]);
 async function api(action, body = {}) {
   const headers = { "Content-Type": "application/json" };
   if (csrf) headers.Authorization = "Bearer " + csrf;
@@ -435,6 +442,31 @@ async function refresh(full) {
   const changed = !ride || ride.status !== r.status; ride = r;
   if (full || changed) { try { route = await api("ride_route", { ride_id: id }); } catch { route = null; } }
   render(changed || full);
+  await renderLive(id, changed || full);
+}
+// #249 the assigned driver's live location, only while they share it for this trip. Every value shown
+// is the server's: the label, the age and the straight-line distance. Nothing is animated or guessed.
+let liveSeen = false;
+async function renderLive(id, moved) {
+  const on = ["ASSIGNED_TEST", "ARRIVED_TEST", "IN_PROGRESS_TEST"].includes(ride.status);
+  let x = null;
+  if (on) { try { x = await api("driver_location", { ride_id: id }); } catch { x = { state: "UNAVAILABLE", label: "Live location unavailable right now." }; } }
+  if ($("ride-id").value !== id) return;
+  show("live-box", on);
+  const live = x && (x.state === "LIVE" || x.state === "STALE") && x.point;
+  if (mapView) {
+    mapView.setPoint("car", live ? x.point : null, { label: "Your driver" });
+    document.querySelector(".pin-car")?.classList.toggle("stale", x?.state === "STALE");
+    if (live && (!liveSeen || moved)) {
+      const stop = ride.status === "IN_PROGRESS_TEST" ? route?.dropoff : route?.pickup;
+      mapView.fit([[x.point.lon, x.point.lat], stop && [stop.lon, stop.lat]], fitPad());
+    }
+  }
+  liveSeen = !!live;
+  if (!on) { liveSeen = false; return; }
+  if ($("live-label").textContent !== x.label) $("live-label").textContent = x.label;   // announce changes only
+  $("live-age").textContent = live ? (x.age_s <= 5 ? "Live" : x.age_s + " s ago") + " · ±" + x.accuracy_m + " m" : "";
+  $("live-note").textContent = x.note || "";
 }
 function render(moved) {
   const s = ride.status;

@@ -237,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def respond(self, status, data, content_type="application/json", cookie=None, csp=CSP):
+    def respond(self, status, data, content_type="application/json", cookie=None, csp=CSP, geolocation=False):
         if not isinstance(data, bytes):
             data = json.dumps(data, allow_nan=False).encode()
         self.send_response(status)
@@ -247,7 +247,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", csp)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=()")
+        # Geolocation stays off everywhere except the one page that asks for it explicitly (the PostgreSQL
+        # driver app's opt-in trip sharing, #249), and then only for this origin.
+        self.send_header("Permissions-Policy", ("geolocation=(self)" if geolocation is True else "geolocation=()")
+                         + ", camera=(), microphone=(), payment=()")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if self.server.config.mode == "https-proxy":
