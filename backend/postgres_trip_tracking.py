@@ -118,6 +118,8 @@ class PostgresTripTracking:
             self._redis.eval(_SHARE, 2, consent, fix, "1" if share else "0", actor, str(CONSENT_TTL_MS))
         except Exception:
             raise ReservationError("TRACKING_UNAVAILABLE") from None
+        if share:
+            self._recheck(token, ride)
         return {"ride_id": ride, "sharing": bool(share), "synthetic": True}
 
     def post(self, token, ride, where, accuracy_m, observed_at):
@@ -142,7 +144,20 @@ class PostgresTripTracking:
         result = _s(result)
         if result != "OK":
             raise ReservationError(result if result in ("NOT_SHARING", "TOO_FREQUENT") else "TRACKING_UNAVAILABLE")
+        self._recheck(token, ride)
         return {"ride_id": ride, "accepted": True, "synthetic": True}
+
+    def _recheck(self, token, ride):
+        """After a Redis write: the trip may have ended (in this process or another) between the
+        PostgreSQL check and the write. If it is no longer this driver's active trip, delete what was
+        just written and refuse, so nothing outlives the trip."""
+        try:
+            _, _, _, status, _, _ = self._ride(token, ride, "driver")
+            if status not in ACTIVE:
+                raise ReservationError("TRIP_NOT_ACTIVE")
+        except ReservationError:
+            self.end(ride, force=True)
+            raise
 
     # --- both -------------------------------------------------------------------------------------
     def location(self, token, ride):

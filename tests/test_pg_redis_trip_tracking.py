@@ -175,6 +175,41 @@ class TripTrackingTests(pm.PassengerMapTests):
         self.assertEqual(self.redis_has(other), 0)
         self.assertEqual(self.seen(other)["state"], "ENDED")
 
+    def test_trip_end_racing_share_or_post_leaves_nothing(self):
+        tracking = self.preview._tracking
+        real = tracking._redis.eval
+
+        def race(script, transition):
+            fired = []
+
+            def eval_(lua, *args):
+                if lua == script and not fired:            # the trip ends between the check and the write
+                    fired.append(1)
+                    transition()
+                return real(lua, *args)
+            return patch.object(tracking._redis, "eval", eval_)
+
+        # Share races a release handled here: consent written after the release's delete is removed.
+        ride, _ = self.assigned(start_in=1200)
+        with race(tt._SHARE, lambda: self.run_("release_assignment",
+                                               {"ride_id": ride, "version": 3, "key": uid()}, self.driver_t)):
+            self.err("NOT_FOUND", lambda: self.share(ride))
+        self.assertEqual(self.redis_has(ride), 0)
+        # Post races a cancel handled by another process (which never saw sharing turned on, so it skips
+        # Redis): the fix written after the cancel is deleted at once, never served.
+        other, _ = self.assigned(start_in=1200)
+        self.share(other)
+        tracking._shared.clear()
+
+        def cancel():
+            self.run_("cancel_assignment", {"ride_id": other, "version": 3, "key": uid()}, self.rider_t)
+            self.assertEqual(self.redis_has(other), 1)     # the other process left the consent behind
+        with race(tt._POST, cancel):
+            self.err("NOT_FOUND", lambda: self.fix(other, NORTH["lat"] + .01, NORTH["lon"]))
+        self.assertEqual(self.redis_has(other), 0)
+        self.assertEqual(self.seen(other)["state"], "ENDED")
+        self.assertFalse(self.geo.client.overlap)
+
     def test_redis_down_is_unavailable_never_a_position(self):
         ride, _ = self.assigned()
         self.share(ride)
