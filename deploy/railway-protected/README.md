@@ -9,10 +9,56 @@ stop is unchanged. Deploying needs every gate below.
 
 | Gate | What | State |
 |---|---|---|
-| G1 | **Runtime boundary change, security-reviewed.** Today the protected profile (`STAGING_DATA_PROFILE=postgres-core-test`) accepts only loopback PostgreSQL and Redis, and only `local` or `container-local` mode. It explicitly refuses `STAGING_PROXY_CIDR` and `STAGING_RELEASE_APPROVED`, and `staging.py` refuses the PostgreSQL runtime in `https-proxy` mode. Railway needs PostgreSQL and Redis on its private network and TLS at its edge. The change must allow exactly: `https-proxy` for this profile behind the existing host/CIDR/proto checks; PostgreSQL and Redis hosts limited to `*.railway.internal` (and loopback); and the release interlock. This kit does **not** make that change | Not started; needs its own proposal |
+| G1 | **Runtime boundary change, security-reviewed: #253.** Today the protected profile accepts only loopback PostgreSQL and Redis in `local`/`container-local` mode, and `staging.py` refuses the PostgreSQL runtime in `https-proxy` mode. #253 proposes `STAGING_PG_NETWORK=railway-private`:
+  - `https-proxy` behind the existing #200 host/CIDR/proto checks
+  - PostgreSQL and Redis only at `*.railway.internal`, resolving only to private addresses
+  - a least-privilege `rideguru_test` role
+  - Redis that requires auth
+  - readiness that covers Redis and migrations
+  - a release interlock bound to the exact reviewed commit
+  This kit does **not** make that change | Proposal filed, awaiting scope review |
 | G2 | Owner authorization of paid resources (two databases, a volume, the app) and of the deployment itself | Not given |
 | G3 | The maintainer CI change on #210 (browser journeys mandatory) | Prepared; awaiting a maintainer |
-| G4 | Independent review and merge of the V1 queue (#241 → … → #249) | In review |
+| G4 | Independent review and merge of the V1 queue (#244 → #245 → #247 → #248 → #251 → #252; #241 and #242 merged) | In review |
+
+## Deployment runbook (only after G1–G4; nothing here is authorized yet)
+
+The variables marked † exist only once #253 is implemented and merged. Until then, startup refuses this configuration by design.
+
+1. **Owner authorizes in writing on #210:** the Railway project and environment (its name must not contain `prod`), the paid resources, and the release steward.
+2. **Create services:**
+   - PostgreSQL 16 (`postgres-ssl`) and Redis 7, with **no public TCP proxy** on either.
+   - The app service from this repository, with 1 replica, a volume at `/data` and **no domain yet**.
+3. **Create the least-privilege role and database once.** In the PostgreSQL service shell (`railway connect` or its console), with a generated password of 24–128 characters:
+   ```sql
+   CREATE ROLE rideguru_test LOGIN PASSWORD '<generated>' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+   CREATE DATABASE rideguru_test OWNER rideguru_test;
+   \c rideguru_test
+   CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+   ```
+   Migration 001 needs `btree_gist`, and the non-superuser role cannot create it itself.
+4. **App variables**, entered by the owner (values are never pasted into chat or issues):
+   - `STAGING_DATA_PROFILE=postgres-core-test`
+   - `STAGING_MODE=https-proxy`
+   - `STAGING_PG_NETWORK=railway-private` †
+   - `STAGING_HOST=<the generated domain>`
+   - `STAGING_PROXY_CIDR=<verified edge network>`
+   - `STAGING_PG_SCHEMA=rg_test_preview_<name>`
+   - `STAGING_PG_DSN=host=<postgres>.railway.internal port=5432 dbname=rideguru_test user=rideguru_test password=<generated> sslmode=require`
+   - `STAGING_PG_REDIS_HOST=<redis>.railway.internal` † and `STAGING_PG_REDIS_PORT=6379`
+   - `STAGING_PG_REDIS_PASSWORD`: a reference to the Redis service's password
+   - `STAGING_PG_PICKUP_KEY`, `STAGING_PG_TEST_PASSWORDS` and optionally `STAGING_PG_STAFF_TEST_PASSWORDS`
+   - `RIDEGURU_MAP_DATA_DIR=/data/houston-map`
+5. **Install the map** on the volume (see above) and check that `dataset_id` is `e2b49204fc7245768d568c8757baff08`.
+6. **Generate the domain**, then confirm the edge source network from the first requests, as in #200. If it cannot be confirmed as a private or RFC 6598 range of /24 or narrower, **stop**.
+7. **Release interlock** (the release steward, per exact commit): `STAGING_RELEASE_APPROVED=reviewed-protected-preview` and `STAGING_RELEASE_COMMIT=<40-hex reviewed commit>` †. A deployment of any other commit refuses to start.
+8. **Verify:**
+   - The Railway health check on `/health` passes.
+   - `smoke.py --base https://<domain> --expect-dataset e2b49204fc7245768d568c8757baff08` passes with a synthetic rider password from the environment.
+   - Take the first backup with `backup.py` and run the restore drill into a scratch database.
+9. **Record on #210:** the commit, the dataset id, the smoke output, the backup sha256 and the restore result. Testers use only the fixture accounts. There is no public link listing.
+
+**Stop or roll back** whenever any step fails. See "Rollback" below. Removing the interlock variable stops the next start.
 
 ## Service layout
 
