@@ -147,6 +147,7 @@ ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
 <p class="small muted" id="fin-period"></p>
 <div class="tiles" id="fin-tiles"></div>
 <p id="fin-journal" class="small"></p>
+<p id="fin-tips" class="small"></p>
 <h2>Rides</h2><ul class="rows" id="fin-rides"></ul>
 <div class="row"><button id="fin-prev" class="secondary" hidden>Previous</button><button id="fin-next" class="secondary" hidden>Next</button></div>
 <h2 style="margin-top:16px">By driver</h2><ul class="rows" id="fin-drivers"></ul>
@@ -220,6 +221,7 @@ async function rideDetail(id){const d=await api("ops_ride",{ride_id:id}),box=$("
  const as=el("ul",null,"rows");d.assignments.forEach(x=>as.append(row("Vehicle "+short(x.vehicle_id)+" · "+x.vehicle_seats+" seats","assigned "+when(x.assigned_at),money(x.fare_cents))));
  const tl=el("ul",null,"rows");d.timeline.forEach(x=>tl.append(row(x.kind.replace(/_/g," ").toLowerCase(),"v"+x.ride_version+" · "+when(x.at))));
  box.append(el("h2","Reservations"),res.children.length?res:el("p","None.","muted"),el("h2","Assignments"),as.children.length?as:el("p","None.","muted"),
+  el("p","Rating: "+(d.rating?d.rating.stars+" of 5"+(d.rating.tags.length?" · "+d.rating.tags.join(", ").replace(/_/g," ").toLowerCase():""):"not rated")+" · Tip: "+(d.tip?(d.tip.tip_cents?money(d.tip.tip_cents)+" (test, no real payment)":"no tip"):"none recorded"),"small"),
   el("p","Offers: "+d.offers.total+" ("+d.offers.unexpired+" open) · Invitations: "+d.invitations.total+" ("+d.invitations.unexpired+" open)","small"),el("h2","Timeline"),tl);
  if(d.timeline_truncated||d.reservations_truncated||d.assignments_truncated)box.append(el("p","Some lists are truncated by the server.","small muted"));
  box.scrollIntoView({block:"nearest"});}
@@ -248,7 +250,8 @@ async function holds(){const r=await api("compliance_holds",{driver:null,active_
 function period(){const q={};if($("fin-from").value)q.from=$("fin-from").value;if($("fin-to").value)q.to=$("fin-to").value;return q;}
 async function finance(){const q=period(),s=await api("finance_summary",{query:q});
  $("fin-period").textContent=s.from+" to "+s.to+" (Houston days, "+s.basis.replace(/_/g," ").toLowerCase()+") · "+s.currency+(s.complete?"":" · incomplete");
- tiles($("fin-tiles"),[["Rides",s.totals.rides],["Fares",money(s.totals.fare_cents)],["Authorized",money(s.totals.authorized_cents)],["Collected (gross)",money(s.totals.collected_cents)],["Receivable",money(s.totals.receivable_cents)],["Unallocated",money(s.totals.unallocated_cents)],["Open exceptions",s.exceptions_open]]);
+ tiles($("fin-tiles"),[["Rides",s.totals.rides],["Fares",money(s.totals.fare_cents)],["Authorized",money(s.totals.authorized_cents)],["Collected (gross)",money(s.totals.collected_cents)],["Receivable",money(s.totals.receivable_cents)],["Unallocated",money(s.totals.unallocated_cents)],["Open exceptions",s.exceptions_open],["Tips (test)",s.tips?money(s.tips.tip_cents)+" · "+s.tips.tipped_rides+" ride"+(s.tips.tipped_rides===1?"":"s"):"—"]]);
+ $("fin-tips").textContent=s.tips?(s.tips.balanced?"✓ Test tip journal balanced, separate from fares (driver tips payable, no payout)":"⚠ Test tip journal does not balance"):"";
  $("fin-journal").textContent=(s.journal.balanced&&s.agrees_with_journal?"✓ Journal balanced and agrees with ride totals":"⚠ Journal doesn't agree with ride totals")+" · debits "+money(s.journal.debit_cents)+" · credits "+money(s.journal.credit_cents)+".";
  $("fin-journal").className="small"+(s.journal.balanced&&s.agrees_with_journal?"":" status error");
  await finRides();const d=await api("finance_drivers",{query:q});

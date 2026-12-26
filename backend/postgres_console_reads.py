@@ -54,9 +54,11 @@ _DRIVER_STATEMENT = f"""
                c.reservation_id IS NOT NULL AS has_completion,
                a.status AS payment_status, a.valid_until,
                j.reservation_id IS NOT NULL AS has_journal, j.captured_at,
-               CASE WHEN c.reservation_id IS NOT NULL THEN {_CAPTURED_GROSS} END AS captured_gross_cents
+               CASE WHEN c.reservation_id IS NOT NULL THEN {_CAPTURED_GROSS} END AS captured_gross_cents,
+               COALESCE(tp.amount_cents, 0) AS tip_cents
         FROM reservation h
         LEFT JOIN trip_completion c ON c.reservation_id = h.id
+        LEFT JOIN trip_tip tp ON tp.reservation_id = h.id
         {_CAPTURE_JOINS}
         WHERE h.driver_id = %s AND h.status = 'COMPLETED_TEST'
           AND (COALESCE(c.completed_at, h.closed_at) AT TIME ZONE '{TZ}')::date
@@ -117,7 +119,7 @@ def _when(value):
 
 def _statement_item(row, now):
     (reservation, ride, fare, completed, has_completion, status, valid_until,
-     has_journal, captured_at, captured) = row
+     has_journal, captured_at, captured, tip) = row
     if not has_completion or (captured is None and (has_journal or status == "CAPTURED_TEST")):
         state = "EVIDENCE_UNAVAILABLE"
     elif captured is not None:
@@ -129,7 +131,7 @@ def _statement_item(row, now):
     return {"reservation_id": str(reservation), "ride_ref": ride_ref(ride),
             "completed_at": iso(completed), "fare_cents": fare, "payment_state": state,
             "captured_gross_cents": captured, "captured_at": iso(captured_at) if captured is not None else None,
-            "net_cents": None, "settled_cents": None}
+            "tip_cents": tip, "net_cents": None, "settled_cents": None}
 
 
 @dataclass(frozen=True)
@@ -282,11 +284,12 @@ class PostgresConsoleReads:
                 raise ReservationError("INVALID_PERIOD") from None
             params = (driver, start, end)
             cur.execute(_DRIVER_STATEMENT + """
-                SELECT count(*), COALESCE(sum(fare_cents), 0), COALESCE(sum(captured_gross_cents), 0)
+                SELECT count(*), COALESCE(sum(fare_cents), 0), COALESCE(sum(captured_gross_cents), 0),
+                       COALESCE(sum(tip_cents), 0)
                 FROM statement""", params)
-            count, fare, captured = cur.fetchone()
+            count, fare, captured, tips = cur.fetchone()
             page_sql = _DRIVER_STATEMENT + """SELECT id, ride_id, fare_cents, completed_at, has_completion,
-                     payment_status, valid_until, has_journal, captured_at, captured_gross_cents FROM statement"""
+                     payment_status, valid_until, has_journal, captured_at, captured_gross_cents, tip_cents FROM statement"""
             if cursor is not None:
                 page_sql += " WHERE (completed_at, id) < (%s,%s)"
                 params += cursor
@@ -296,6 +299,8 @@ class PostgresConsoleReads:
             "currency": "USD", "synthetic": True, "as_of": iso(now),
             "period": {"from": start.isoformat(), "to": end.isoformat(), "timezone": TZ},
             "totals": {"completed_rides": count, "fare_cents": int(fare), "captured_gross_cents": int(captured),
+                       # #246 synthetic tips, apart from fares: all to the driver, never a payout claim.
+                       "tips_cents": int(tips),
                        "net_cents": None, "settled_cents": None},
             "items": [_statement_item(row, now) for row in rows[:limit]],
             "next": f"{iso(rows[limit - 1][3])}|{rows[limit - 1][0]}" if len(rows) > limit else None,
@@ -504,7 +509,13 @@ class PostgresConsoleReads:
             cur.execute("""SELECT kind, ride_version, actor_id, occurred_at FROM audit_event WHERE ride_id = %s
                            ORDER BY occurred_at, id LIMIT %s""", (ride_id, TIMELINE_MAX + 1))
             events = cur.fetchall()
-            detail = {"as_of": iso(now), "ride_id": ride_id, "ride_ref": ride_ref(ride_id), "rider_id": str(r[0]),
+            cur.execute("SELECT stars, tags FROM trip_rating WHERE ride_id = %s", (ride_id,))
+            rating = cur.fetchone()
+            cur.execute("SELECT basis, amount_cents FROM trip_tip WHERE ride_id = %s", (ride_id,))
+            tip = cur.fetchone()
+            detail = {"as_of": iso(now), "ride_id": ride_id,
+                    "rating": {"stars": rating[0], "tags": sorted(rating[1])} if rating else None,
+                    "tip": {"basis": tip[0], "tip_cents": tip[1], "label": "Test tip, no real payment"} if tip else None, "ride_ref": ride_ref(ride_id), "rider_id": str(r[0]),
                     "status": r[1], "version": r[2], "window_start": iso(r[3]), "window_end": iso(r[4]),
                     "seats": r[5], "created_at": iso(r[6]), "service_type": r[7], "reservations": holds,
                     "offers": {"total": offers, "unexpired": live_offers},

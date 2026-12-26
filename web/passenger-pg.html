@@ -60,6 +60,8 @@ p{margin:0}.muted{color:var(--muted)}.faint{color:var(--faint);font-size:12.5px}
 .metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#0f1622;border-radius:14px;padding:10px 12px}
 .metric b{display:block;font-size:22px;letter-spacing:-.02em}.metric span{font-size:12px;color:var(--muted)}
 .seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{flex:1 0 auto;min-height:40px;padding:6px 10px;border-radius:12px;background:#0f1622;border:1px solid var(--line);font-weight:600}
+.stars button{font-size:22px;color:#4a5568}.stars button.lit{color:#f5c04a}
+.seg button[aria-checked=true]{background:#123b36;border-color:var(--accent);color:var(--accent)}
 .seg button[aria-pressed=true]{background:#123b36;border-color:var(--accent);color:var(--accent)}
 .cars{display:flex;gap:12px;align-items:center}.cars .n{width:46px;height:46px;border-radius:14px;background:#2a2416;color:var(--gold);display:grid;place-items:center;font-weight:800;font-size:19px;flex:0 0 auto}
 .cars.none .n{background:#1a2230;color:var(--faint)}
@@ -171,8 +173,30 @@ p{margin:0}.muted{color:var(--muted)}.faint{color:var(--faint);font-size:12.5px}
  <div class="card stack" id="receipt-box" hidden>
   <p class="faint">Receipt · test payment</p>
   <p class="receipt-amt" id="receipt-amount">—</p>
-  <dl class="kv"><dt>Payment</dt><dd id="receipt-payment">—</dd><dt>Completed</dt><dd id="receipt-completed">—</dd><dt>Distance</dt><dd id="receipt-distance">—</dd></dl>
+  <dl class="kv"><dt>Fare</dt><dd id="receipt-fare">—</dd><dt>Tip</dt><dd id="receipt-tip">—</dd><dt>Payment</dt><dd id="receipt-payment">—</dd><dt>Completed</dt><dd id="receipt-completed">—</dd><dt>Distance</dt><dd id="receipt-distance">—</dd></dl>
   <p class="faint" id="receipt-note"></p>
+  <div class="stack" id="rate-box" hidden>
+   <h3 id="rate-label">How was your ride?</h3>
+   <div class="seg stars" id="stars" role="radiogroup" aria-labelledby="rate-label">
+    <button type="button" role="radio" aria-checked="false" aria-label="1 star" data-stars="1">★</button><button type="button" role="radio" aria-checked="false" aria-label="2 stars" data-stars="2">★</button><button type="button" role="radio" aria-checked="false" aria-label="3 stars" data-stars="3">★</button><button type="button" role="radio" aria-checked="false" aria-label="4 stars" data-stars="4">★</button><button type="button" role="radio" aria-checked="false" aria-label="5 stars" data-stars="5">★</button>
+   </div>
+   <div class="seg tags" id="rate-tags" aria-label="What went well (up to 3)">
+    <button type="button" aria-pressed="false" data-tag="ON_TIME">On time</button><button type="button" aria-pressed="false" data-tag="SAFE_DRIVING">Safe driving</button><button type="button" aria-pressed="false" data-tag="CLEAN_CAR">Clean car</button><button type="button" aria-pressed="false" data-tag="EASY_PICKUP">Easy pickup</button><button type="button" aria-pressed="false" data-tag="FRIENDLY">Friendly</button><button type="button" aria-pressed="false" data-tag="HELPFUL_WITH_BAGS">Helped with bags</button>
+   </div>
+   <p class="faint">Your driver sees only their overall average, never this ride's rating.</p>
+   <button id="rate-send" disabled>Send rating</button>
+  </div>
+  <p id="rated" hidden></p>
+  <div class="stack" id="tip-box" hidden>
+   <h3 id="tip-label">Add a tip for your driver <span class="chip">Test tip, no real payment</span></h3>
+   <div class="seg" id="tip-seg" role="radiogroup" aria-labelledby="tip-label">
+    <button type="button" role="radio" aria-checked="false" data-choice="NONE">No tip</button><button type="button" role="radio" aria-checked="false" data-choice="AMOUNT" data-cents="300">$3</button><button type="button" role="radio" aria-checked="false" data-choice="AMOUNT" data-cents="500">$5</button><button type="button" role="radio" aria-checked="false" data-choice="PERCENT_10">10%</button><button type="button" role="radio" aria-checked="false" data-choice="PERCENT_15">15%</button><button type="button" role="radio" aria-checked="false" data-choice="PERCENT_20">20%</button><button type="button" role="radio" aria-checked="false" data-choice="OTHER">Other</button>
+   </div>
+   <label id="tip-other-row" hidden>Amount in dollars ($1 to $50)<input id="tip-other" inputmode="decimal" autocomplete="off"></label>
+   <p class="faint" id="tip-preview">All of a tip goes to your driver. You can tip once, within 72 hours.</p>
+   <button id="tip-send" disabled>Add tip</button>
+  </div>
+  <p id="tipped" hidden></p>
   <button class="ghost" id="receipt">Refresh receipt</button>
  </div>
  <div class="row"><button class="ghost" id="back">New ride</button><button class="danger" id="passenger-cancel" hidden>Cancel ride</button></div>
@@ -454,7 +478,8 @@ function renderOffers() {
     const body = document.createElement("div"); body.style.flex = "1";
     const fare = document.createElement("div"); fare.className = "fare"; fare.textContent = money(o.fare_cents);
     const info = document.createElement("div"); info.className = "faint";
-    info.textContent = (dist ? (o.fare_cents / 100 / (dist / 1609.344)).toFixed(2) + " per mile · " : "") + "Offer valid until " + time(o.expires_at);
+    info.textContent = (dist ? (o.fare_cents / 100 / (dist / 1609.344)).toFixed(2) + " per mile · " : "") + "Offer valid until " + time(o.expires_at)
+      + (o.driver_rating ? " · Driver rated " + o.driver_rating.average.toFixed(1) + "★ (" + o.driver_rating.count + " rides)" : " · New driver, not yet rated");
     body.append(fare, info); label.append(input, body); list.append(label);
   }
   if (!offers.length) { const p = document.createElement("p"); p.className = "small muted"; p.textContent = "No fare offers yet. Offers appear here as drivers respond."; list.append(p); }
@@ -471,11 +496,61 @@ async function readiness(state) { if (!ride || !["ASSIGNED_TEST", "ARRIVED_TEST"
   const fields = { ...ctx(), state }; await change("set_readiness", fields); keys.delete("set_readiness:" + JSON.stringify(fields)); await refresh(false); }
 bind("coming-out", () => readiness("COMING_OUT")); bind("at-car", () => readiness("AT_CAR"));
 bind("issue-pin", async () => { const r = await change("issue_pickup_pin", ctx()); $("pin-output").textContent = r.pin; $("pin-output").hidden = false; });
+const TAGS = { ON_TIME: "On time", SAFE_DRIVING: "Safe driving", CLEAN_CAR: "Clean car", EASY_PICKUP: "Easy pickup", FRIENDLY: "Friendly", HELPFUL_WITH_BAGS: "Helped with bags" };
+let stars = 0, tipChoice = null, lastReceipt = null;
+function tipCents() {
+  if (!tipChoice || !lastReceipt) return null;
+  if (tipChoice.choice === "NONE") return 0;
+  if (tipChoice.choice === "AMOUNT") return tipChoice.cents;
+  if (tipChoice.choice === "OTHER") { const v = $("tip-other").value.trim(); if (!/^\d{1,2}(\.\d{1,2})?$/.test(v)) return null; const c = Math.round(+v * 100); return c >= 100 && c <= 5000 ? c : null; }
+  const c = Math.min(5000, Math.round(lastReceipt.fare_cents * +tipChoice.choice.split("_")[1] / 100)); return c >= 100 ? c : -1;
+}
+function tipUpdate() {
+  const c = tipCents(), fare = lastReceipt?.fare_cents || 0;
+  $("tip-other-row").hidden = tipChoice?.choice !== "OTHER";
+  $("tip-send").disabled = c === null || c < 0;
+  $("tip-preview").textContent = c === -1 ? "That percentage is under $1. Choose an amount instead." : c === null ? "All of a tip goes to your driver. You can tip once, within 72 hours."
+    : c === 0 ? "No tip. Total stays " + money(fare) + "." : "Tip " + money(c) + " · total " + money(fare + c) + " (test, no real payment).";
+  $("tip-send").textContent = c > 0 ? "Add " + money(c) + " test tip" : c === 0 ? "Confirm no tip" : "Add tip";
+}
+function showRating(r) {
+  $("rate-box").hidden = !!r.rating; $("rated").hidden = !r.rating;
+  if (r.rating) $("rated").textContent = "You rated this ride " + "★".repeat(r.rating.stars) + "☆".repeat(5 - r.rating.stars) + " (" + r.rating.stars + " of 5)" + (r.rating.tags.length ? " · " + r.rating.tags.map(t => TAGS[t] || t).join(", ") : "") + ".";
+}
+function showTip(r) {
+  const can = !r.tip && r.payment_status === "CAPTURED_TEST";
+  $("tip-box").hidden = !can; $("tipped").hidden = !r.tip;
+  if (r.tip) $("tipped").textContent = r.tip.tip_cents ? "Test tip " + money(r.tip.tip_cents) + " added for your driver. No real payment." : "No tip added.";
+  if (!r.tip && r.payment_status !== "CAPTURED_TEST") { $("tipped").hidden = false; $("tipped").textContent = "Tipping opens once the test payment is confirmed."; }
+}
+$("stars").addEventListener("click", e => { const b = e.target.closest("button[data-stars]"); if (!b) return; stars = +b.dataset.stars;
+  $("stars").querySelectorAll("button").forEach(x => { x.setAttribute("aria-checked", String(+x.dataset.stars === stars)); x.classList.toggle("lit", +x.dataset.stars <= stars); });
+  $("rate-send").disabled = false; });
+$("rate-tags").addEventListener("click", e => { const b = e.target.closest("button[data-tag]"); if (!b) return;
+  const on = b.getAttribute("aria-pressed") === "true", count = $("rate-tags").querySelectorAll("[aria-pressed=true]").length;
+  if (!on && count >= 3) { toast("Choose up to 3.", true); return; } b.setAttribute("aria-pressed", String(!on)); });
+$("tip-seg").addEventListener("click", e => { const b = e.target.closest("button[data-choice]"); if (!b) return;
+  tipChoice = { choice: b.dataset.choice, cents: +b.dataset.cents || 0 };
+  $("tip-seg").querySelectorAll("button").forEach(x => x.setAttribute("aria-checked", String(x === b))); tipUpdate();
+  if (tipChoice.choice === "OTHER") $("tip-other").focus(); });
+$("tip-other").addEventListener("input", tipUpdate);
+bind("rate-send", async () => {
+  const tags = [...$("rate-tags").querySelectorAll("[aria-pressed=true]")].map(b => b.dataset.tag);
+  await change("rate_ride", { ride_id: ctx().ride_id, stars, tags }); toast("Thanks. Your rating is saved.", true); await receipt();
+});
+bind("tip-send", async () => {
+  const c = tipCents(); if (c === null || c < 0) return;
+  const choice = tipChoice.choice === "OTHER" ? "AMOUNT" : tipChoice.choice;
+  await change("tip_ride", { ride_id: ctx().ride_id, choice, amount_cents: choice === "AMOUNT" ? c : 0 }); await receipt();
+});
 async function receipt() {
   const c = ctx(), r = await api("completion_status", { ride_id: c.ride_id }), done = new Date(r.completed_at);
   if (r.ride_id !== c.ride_id || r.status !== "COMPLETED_TEST" || r.synthetic !== true || !Number.isSafeInteger(r.fare_cents) || r.fare_cents < 1 || r.currency !== "USD" || !Number.isFinite(+done))
     throw new Error("Receipt could not be verified for this ride.");
-  show("receipt-box", true); $("receipt-amount").textContent = money(r.fare_cents) + " " + r.currency; $("receipt-payment").textContent = r.payment_status;
+  lastReceipt = r; const tip = r.tip?.tip_cents || 0;
+  show("receipt-box", true); $("receipt-amount").textContent = money(r.fare_cents + tip) + " " + r.currency; $("receipt-payment").textContent = r.payment_status;
+  $("receipt-fare").textContent = money(r.fare_cents); $("receipt-tip").textContent = r.tip ? (tip ? money(tip) + " (test)" : "None") : "Not added";
+  showRating(r); showTip(r); tipUpdate();
   $("receipt-completed").textContent = done.toLocaleString(); payment(r);
   const d = route?.recorded?.distance_m; $("receipt-distance").textContent = d ? miles(d) + " (planned road route)" : "Not recorded";
   $("receipt-note").textContent = r.payment_status === "CAPTURED_TEST" ? "Simulated payment recorded in the test ledger. No card was charged." : "Ride completed; simulated payment capture is not confirmed yet.";

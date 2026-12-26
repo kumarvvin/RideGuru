@@ -183,6 +183,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 </div>
 <div class="row"><button id="st-show" class="secondary">Show statement</button></div>
 <dl class="statement" id="st-totals"></dl>
+<p class="muted small" id="st-rating">Your rating appears after 3 rated rides.</p>
+<p class="muted small">Tips are test records, all yours, not a payout. Passengers' ratings of single rides are never shown.</p>
 <ul class="plain" id="st-items"></ul>
 <div class="row" id="st-more-row" hidden><button id="st-more" class="secondary">Load more</button></div>
 <div class="unsupported"><b>Test money only:</b> amounts are synthetic test authorizations and captures. RideGuru has not recorded any deductions, net pay or settlement, so they show as unavailable. No payout has been made.</div>
@@ -395,15 +397,16 @@ function stTile(label,value,na){const d=document.createElement("div"),t=document
 async function loadStatement(more=false){const from=$("st-from").value||null,to=$("st-to").value||null;
  let r;try{r=await api("driver_statement",{from,to,limit:10,before:more?stNext:null});}
  catch(err){throw new Error(err.message==="INVALID_PERIOD"?"Choose a valid period: From on or before To, at most 366 days.":err.message);}
+ api("driver_rating",{}).then(g=>{$("st-rating").textContent=g.shown?"Your rating: "+g.average.toFixed(1)+"★ from "+g.count+" rated rides.":"Your rating appears after "+g.minimum+" rated rides.";}).catch(()=>{$("st-rating").textContent="Rating unavailable right now.";});
  const t=r.totals,pending=t.fare_cents-t.captured_gross_cents;
  $("st-period").textContent=r.period.from+" to "+r.period.to+" (Houston) · "+t.completed_rides+" completed ride"+(t.completed_rides===1?"":"s")+".";
  $("st-totals").replaceChildren(stTile("Booked fares (gross)",money(t.fare_cents)),stTile("Captured (test)",money(t.captured_gross_cents)),
-  stTile("Not yet captured",money(pending)),stTile("Deductions","Not recorded",true),
+  stTile("Not yet captured",money(pending)),stTile("Tips (test)",money(t.tips_cents||0)),stTile("Deductions","Not recorded",true),
   stTile("Net",t.net_cents==null?"Unavailable":money(t.net_cents),t.net_cents==null),
   stTile("Settlement",t.settled_cents==null?"No payout recorded":money(t.settled_cents),t.settled_cents==null));
  stItems=more?stItems.concat(r.items):r.items;stNext=r.next;
  $("st-items").replaceChildren(...(stItems.length?stItems.map(i=>{const l=li(i.ride_ref+" · "+stDay(i.completed_at)+" · "+(PSTATE[i.payment_state]||i.payment_state),
-   money(i.fare_cents));l.dataset.state=i.payment_state;return l;}):[li("No completed rides in this period.")]));
+   money(i.fare_cents)+(i.tip_cents?" + "+money(i.tip_cents)+" tip (test)":""));l.dataset.state=i.payment_state;return l;}):[li("No completed rides in this period.")]));
  $("st-more-row").hidden=!stNext;}
 // #236 return advisor. Server advice only; any bid goes through the ride panel's normal offer controls.
 const RDEC={CONSIDER_RETURN_OFFER:"A ride back could pay for the trip home. Open it and bid yourself if you want it.",
