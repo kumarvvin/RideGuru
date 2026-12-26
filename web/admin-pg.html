@@ -50,11 +50,11 @@ ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
 </style>
 </head>
 <body>
-<header><strong>RideGuru</strong><small>Staff console · read-only · protected PostgreSQL test</small></header>
+<header><strong>RideGuru</strong><small>Staff console · protected PostgreSQL test</small></header>
 <main>
 <section id="signin" class="card" data-screen="signin" style="max-width:460px">
 <h1>Staff sign-in</h1>
-<p class="muted small">Synthetic staff test accounts only. Every view here is read-only and comes from the PostgreSQL test runtime.</p>
+<p class="muted small">Synthetic staff test accounts only. Every view comes from the PostgreSQL test runtime. The only change staff can make is a vehicle review decision.</p>
 <form id="login">
 <label for="username">Staff account</label>
 <select id="username"><option>staff_lead</option><option>staff_operations</option><option>staff_support</option><option>staff_treasurer</option><option>staff_auditor</option></select>
@@ -66,7 +66,7 @@ ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
 <section id="app" hidden>
 <div class="card" style="margin-bottom:14px">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-<div><h1 id="role-label" style="margin:0"></h1><span class="small muted">Signed in as <b id="who"></b> · <span class="pill on">Read-only</span> <span class="pill">Synthetic data</span></span></div>
+<div><h1 id="role-label" style="margin:0"></h1><span class="small muted">Signed in as <b id="who"></b> · <span class="pill on" id="mode-pill">Read-only</span> <span class="pill">Synthetic data</span></span></div>
 <div class="row" style="margin:0;flex:0 0 auto"><button id="logout" class="secondary" style="width:auto">Sign out</button></div>
 </div>
 </div>
@@ -76,6 +76,7 @@ ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
 <button role="tab" data-tab="people" data-need="people.read">Drivers &amp; riders</button>
 <button role="tab" data-tab="support" data-need="cases.read|finance.decide">Support</button>
 <button role="tab" data-tab="compliance" data-need="drivers.read">Compliance</button>
+<button role="tab" data-tab="vehicles" data-need="drivers.verify">Vehicle review</button>
 <button role="tab" data-tab="finance" data-need="finance.read">Finance</button>
 <button role="tab" data-tab="team" data-need="audit.read">Team &amp; audit</button>
 </nav>
@@ -127,6 +128,13 @@ ul.rows li>strong,ul.rows li>button{flex:0 0 auto;width:auto;min-height:38px}
 <div class="filters"><div><label for="holds-active">Show</label><select id="holds-active"><option value="true">Active holds</option><option value="false">All holds</option></select></div><div><button id="holds-search">Show holds</button></div></div>
 <ul class="rows" id="holds"></ul>
 <p class="small muted">Placing or lifting a hold isn't available in this read-only console.</p>
+</section>
+
+<section class="card view" data-view="vehicles" role="tabpanel" hidden>
+<h2>Vehicle review</h2>
+<p class="small muted">New test vehicles and renewals from drivers, oldest first. Each is decided once, with a reason, and recorded in the staff audit. Approval grants one year of synthetic verification; it does not lift a compliance hold. No real documents are checked.</p>
+<div class="filters"><div><button id="veh-refresh" class="secondary">Refresh queue</button></div></div>
+<ul class="rows" id="veh-queue"></ul>
 </section>
 
 <section class="card view" data-view="finance" role="tabpanel" hidden>
@@ -257,7 +265,26 @@ async function team(){const r=await api("staff_roster",{limit:50,after:null});
 async function audit(more){const r=await api("staff_audit",{limit:PAGE,before:more?auditNext:null,target:null});auditNext=r.next;if(!more)$("audit").replaceChildren();
  for(const a of r.items)$("audit").append(row(a.action+(a.reason?" · "+a.reason:""),"by "+short(a.actor_id)+(a.target_id?" on "+short(a.target_id):"")+" · "+when(a.at)));
  if(!$("audit").children.length)empty($("audit"),"No audit entries.");$("audit-more").hidden=!r.next;}
-const LOAD={overview,rides:()=>rides(false),people:async()=>{await drivers(false);await riders(false);},support:()=>{caseOffset=0;return cases();},compliance:holds,finance:()=>{finOffset=0;return finance();},team};
+// #234 vehicle review: the only write in this console, for drivers.verify. One key per decision, so
+// a retry after a lost response replays the same decision instead of making a second one.
+const reviewKeys=new Map();
+const VERR={ALREADY_DECIDED:"Someone already decided this. The queue has been refreshed.",STALE_EVIDENCE:"The driver sent newer evidence. The queue has been refreshed.",
+ FIXTURE_PLATE_IN_USE:"That test plate is already on an approved vehicle.",INVALID_FIELDS:"Write a reason of 3 to 280 characters.",INVALID_REASON:"Write a reason of 3 to 280 characters."};
+async function decide(item,decision,reason){const fields={kind:item.kind,subject_id:item.subject_id,evidence_version:item.evidence_version,decision,reason:reason.trim()};
+ const sig=JSON.stringify(fields);if(!reviewKeys.has(sig))reviewKeys.set(sig,crypto.randomUUID());
+ try{await api("review_vehicle",{...fields,key:reviewKeys.get(sig)});}
+ catch(err){const code=(err.message||"").split(" ")[0];if(code==="ALREADY_DECIDED"||code==="STALE_EVIDENCE")await vehicles();throw new Error(VERR[code]||err.message);}
+ await vehicles();message((decision==="APPROVED"?"Approved ":"Not approved: ")+(item.plate||"vehicle "+short(item.vehicle_id))+".");}
+async function vehicles(){const r=await api("vehicle_reviews",{limit:32});
+ $("veh-queue").replaceChildren(...r.items.map((i,n)=>{const li=el("li"),d=el("div");li.style.flexWrap="wrap";li.dataset.kind=i.kind;
+  d.append(el("span",(i.kind==="RENEWAL"?"Renewal":"New vehicle")+" · "+(i.make?i.make+" "+i.model+" · "+i.plate:"vehicle "+short(i.vehicle_id)+" (details unavailable)")+" · "+i.seats+" seats"),
+   el("small","driver "+short(i.driver_id)+" · submitted "+when(i.submitted_at)+(i.current_verified_until?" · verified until "+when(i.current_verified_until):"")+" · evidence v"+i.evidence_version));
+  const box=el("div");box.style.cssText="display:flex;gap:6px;flex-wrap:wrap;flex:1 1 100%";
+  const lab=el("label","Reason");lab.htmlFor="veh-reason-"+n;lab.className="small";const inp=el("input");inp.id="veh-reason-"+n;inp.maxLength=280;inp.autocomplete="off";inp.style.flex="1 1 200px";
+  const ok=el("button","Approve"),no=el("button","Reject","secondary");
+  bind(ok,()=>decide(i,"APPROVED",inp.value));bind(no,()=>decide(i,"REJECTED",inp.value));box.append(lab,inp,ok,no);li.append(d,box);return li;}));
+ if(!r.items.length)empty($("veh-queue"),"Nothing waiting for review.");}
+const LOAD={overview,vehicles,rides:()=>rides(false),people:async()=>{await drivers(false);await riders(false);},support:()=>{caseOffset=0;return cases();},compliance:holds,finance:()=>{finOffset=0;return finance();},team};
 async function show(tab){document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===tab)));
  document.querySelectorAll(".view").forEach(v=>v.hidden=v.dataset.view!==tab);await LOAD[tab]();message("");}
 
@@ -266,7 +293,8 @@ bind("login",async()=>{const username=$("username").value,d=await api("login",{u
  if(d.role!=="staff"){await api("logout");reset();throw new Error("This is the staff console. Use a staff test account.");}
  const s=await api("staff_session");caps=new Set(s.capabilities);$("who").textContent=username;$("role-label").textContent=s.role_label;
  let first=null;document.querySelectorAll("nav.tabs button").forEach(b=>{b.hidden=!allowed(b.dataset.need);if(!b.hidden&&!first)first=b.dataset.tab;});
- $("signin").hidden=true;$("app").hidden=false;if(first)await show(first);$("app").dataset.ready="true";message("Signed in as "+s.role_label+". Read-only, synthetic data.");},"submit");
+ $("mode-pill").textContent=s.read_only?"Read-only":"Read-only · vehicle review";
+ $("signin").hidden=true;$("app").hidden=false;if(first)await show(first);$("app").dataset.ready="true";message("Signed in as "+s.role_label+(s.read_only?". Read-only":". Read-only except vehicle review")+", synthetic data.");},"submit");
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
 document.querySelectorAll("nav.tabs button").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();
  if(busy){nextTab=b.dataset.tab;message("Opening "+b.textContent+" when this view finishes loading.");return;}guard(()=>show(b.dataset.tab));}));
@@ -274,7 +302,7 @@ document.querySelectorAll(".refresh").forEach(b=>bind(b,overview));
 bind("ride-search",()=>rides(false));bind("rides-more",()=>rides(true));
 bind("drv-search",()=>drivers(false));bind("drivers-more",()=>drivers(true));bind("riders-more",()=>riders(true));
 bind("case-search",()=>{caseOffset=0;return cases();});bind("cases-prev",()=>{caseOffset=Math.max(0,caseOffset-PAGE);return cases();});bind("cases-next",()=>{caseOffset+=PAGE;return cases();});
-bind("holds-search",holds);bind("fin-search",()=>{finOffset=0;return finance();});
+bind("holds-search",holds);bind("veh-refresh",vehicles);bind("fin-search",()=>{finOffset=0;return finance();});
 bind("fin-prev",()=>{finOffset=Math.max(0,finOffset-PAGE);return finRides();});bind("fin-next",()=>{finOffset+=PAGE;return finRides();});
 bind("audit-more",()=>audit(true));
 </script>
