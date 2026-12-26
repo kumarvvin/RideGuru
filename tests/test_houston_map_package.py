@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 import unittest
 
-import map_fixture
+import gzip
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import houston_map_package as pkg  # noqa: E402
@@ -22,9 +22,24 @@ import houston_map_package as pkg  # noqa: E402
 class MapPackageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # A small synthetic dataset folder (standard library only, so this runs in the basic test job):
+        # the package tool checks files and the dataset id, not the map content.
         cls.tmp = tempfile.mkdtemp(prefix="rg-pkg-")
-        map_fixture.dataset(cls.tmp)
         cls.data = os.path.join(cls.tmp, "data")
+        os.makedirs(os.path.join(cls.data, "tiles", "10"))
+        with open(os.path.join(cls.data, "graph.bin"), "wb") as f:
+            f.write(bytes(range(256)) * 64)
+        with open(os.path.join(cls.data, "places.tsv.gz"), "wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as f:
+                f.write("Synthetic Test Place\t29.75\t-95.36\n".encode())
+        with open(os.path.join(cls.data, "tiles", "10", "240-421.mvt"), "wb") as f:
+            f.write(b"synthetic tile")
+        meta = {"format": pkg.FORMAT, "dataset_id": pkg.dataset_id(cls.data),
+                "source": {"name": "SYNTHETIC TEST FIXTURE (not real streets)", "file": "synthetic.osm.pbf",
+                           "sha256": "0" * 64, "osm_timestamp": None},
+                "built_at": "2026-12-26T00:00:00Z", "bbox": [29.2, -96.1, 30.3, -94.7]}
+        with open(os.path.join(cls.data, "manifest.json"), "w") as f:
+            json.dump(meta, f)
 
     @classmethod
     def tearDownClass(cls):

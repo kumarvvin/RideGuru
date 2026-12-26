@@ -7,7 +7,7 @@
   digest   --dsn-env VAR --schema S                 prints the ledger digests (before/after a deploy)
 
 The connection string is read from the environment variable named by --dsn-env, never from the
-command line, and never printed. Uses pg_dump/pg_restore 16 from PATH. Nothing else is contacted.
+command line, and never printed. Uses pg_dump, pg_restore and psql (16 or newer) from PATH. Nothing else is contacted.
 """
 import argparse
 from datetime import datetime, timezone
@@ -24,6 +24,7 @@ import sys
 LEDGER = ("schema_migration", "pilot_principal", "ride", "reservation", "offer", "trip_completion",
           "test_payment_authorization", "capture_journal", "trip_tip", "trip_rating", "ride_place")
 _SCHEMA = re.compile(r"rg_test_[a-z0-9_]{1,40}")
+_NEWER_SETTING = re.compile(r"SET transaction_timeout = 0;$")
 
 
 def _dsn(var):
@@ -39,7 +40,7 @@ def _schema(value):
     return value
 
 
-def _pg(tool, dsn, *args):
+def _pg(tool, dsn, *args, stdin=None):
     """Run pg_dump/pg_restore with the password in the child's environment only: never on a command line
     (visible to other processes) and never in an error message."""
     from psycopg.conninfo import conninfo_to_dict
@@ -48,10 +49,11 @@ def _pg(tool, dsn, *args):
     env["PGPASSWORD"] = c.get("password") or ""
     conn = [f"--host={c.get('host', '127.0.0.1')}", f"--port={c.get('port', '5432')}",
             f"--username={c['user']}", f"--dbname={c['dbname']}", "--no-password"]
-    r = subprocess.run([tool, *conn, *args], env=env, capture_output=True, text=True)
+    r = subprocess.run([tool, *conn, *args], env=env, input=stdin, capture_output=True, text=True)
     if r.returncode != 0:
         detail = (r.stderr or "").replace(env["PGPASSWORD"], "***") if env["PGPASSWORD"] else (r.stderr or "")
         raise SystemExit(f"{tool} failed: " + detail.strip()[-600:])
+    return r.stdout
 
 
 def sha256_file(path):
@@ -101,7 +103,13 @@ def restore(dsn, dump, manifest_path):
             raise SystemExit("refused: the target already has this schema; restore only into an empty target")
         # Migration 001 creates btree_gist in public; a single-schema dump does not carry extensions.
         conn.execute("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public")
-    _pg("pg_restore", dsn, "--no-owner", "--no-privileges", "--exit-on-error", str(dump))
+    # pg_restore to SQL, then psql in one transaction that stops at the first error. A newer client
+    # than the server writes settings the server does not know (pg_restore 17 sets transaction_timeout
+    # on PostgreSQL 16); only those session settings are dropped, nothing else.
+    sql = subprocess.run(["pg_restore", "--no-owner", "--no-privileges", "--file=-", str(dump)],
+                         capture_output=True, text=True, check=True).stdout
+    sql = "\n".join(line for line in sql.split("\n") if not _NEWER_SETTING.match(line))
+    _pg("psql", dsn, "--quiet", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=-", stdin=sql)
     after = digests(dsn, m["schema"])
     if after != m["ledger"]:
         changed = sorted(t for t in m["ledger"] if after.get(t) != m["ledger"][t])

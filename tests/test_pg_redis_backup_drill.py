@@ -11,7 +11,10 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-import psycopg
+try:
+    import psycopg
+except ImportError:  # the basic test job has no PostgreSQL client; the parent class skips there
+    psycopg = None
 
 import test_pg_redis_ratings_tips as rt
 import test_pg_redis_dispatch as dispatch
