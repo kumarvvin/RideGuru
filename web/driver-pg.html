@@ -149,6 +149,29 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 <div class="row" id="more-row" hidden><button id="more-trips" class="secondary">Load more trips</button></div>
 </section>
 
+<section class="card" data-screen="return" style="margin-top:14px">
+<h2>Return trip advisor</h2>
+<p class="muted small">For a ride that ends at IAH or HOU: wait for a ride back, or leave empty? This is advice only. It books, bids and changes nothing.</p>
+<label for="rt-anchor">Your ride to the airport</label><select id="rt-anchor"></select>
+<div class="row">
+<div style="flex:1 1 150px"><label for="rt-dest">Heading back to</label><select id="rt-dest"><option>Clear Lake</option><option>Cypress</option><option>Downtown</option><option selected>Galveston</option><option>Katy</option><option>League City</option><option>Sugar Land</option><option>Texas City</option><option>West Houston</option></select></div>
+<div style="flex:1 1 150px"><label for="rt-deadline">Home within</label><select id="rt-deadline"><option value="120">2 hours</option><option value="240">4 hours</option><option value="360">6 hours</option><option value="600" selected>10 hours</option><option value="720">12 hours</option></select></div>
+</div>
+<div class="row">
+<div style="flex:1 1 150px"><label for="rt-wait">Longest wait</label><select id="rt-wait"><option value="0">Don't wait</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="180" selected>3 hours</option></select></div>
+<div style="flex:1 1 150px"><label for="rt-fare">Fare you'd bid ($, optional)</label><input id="rt-fare" inputmode="decimal" maxlength="7" autocomplete="off" placeholder="e.g. 90"></div>
+</div>
+<div class="row">
+<div style="flex:1 1 150px"><label for="rt-cost">Your car cost (¢ per mile)</label><input id="rt-cost" inputmode="numeric" maxlength="3" value="30" autocomplete="off"></div>
+<div style="flex:1 1 150px"><label for="rt-time">Your time ($ per hour, optional)</label><input id="rt-time" inputmode="decimal" maxlength="6" value="0" autocomplete="off"></div>
+</div>
+<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="rt-here" style="width:auto"> I've finished that ride and I'm still at the airport</label>
+<div class="row"><button id="rt-advise" class="secondary">Get advice</button></div>
+<p id="rt-decision" role="status"></p>
+<ul class="plain" id="rt-options"></ul>
+<p class="small muted" id="rt-notes"></p>
+</section>
+
 <section class="card" data-screen="statement" style="margin-top:14px">
 <h2>Earnings statement</h2>
 <p class="muted small" id="st-period">Completed rides by Houston calendar day. Default: the last 30 days.</p>
@@ -229,7 +252,7 @@ function change(action,fields){const sig=action+":"+JSON.stringify(fields);if(!k
 async function run(fn,e){if(busy){message("Still working on the last action. Try again in a moment.");return;}
  busy=true;document.querySelector("main").setAttribute("aria-busy","true");try{await fn(e);}catch(err){message(err.message||"Request failed",true);}finally{busy=false;document.querySelector("main").removeAttribute("aria-busy");}}
 function bind(id,fn){$(id).addEventListener(id==="login"?"submit":"click",e=>{e.preventDefault();return run(fn,e);});}
-function reset(){delete $("app").dataset.ready;$("st-totals").replaceChildren();$("st-items").replaceChildren();stItems=[];stNext=null;$("garage").replaceChildren();$("registrations").replaceChildren();$("ride-vehicle-row").hidden=true;$("nav").hidden=true;$("nav-label").hidden=true;$("nav-google").removeAttribute("href");$("nav-apple").removeAttribute("href");bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
+function reset(){delete $("app").dataset.ready;$("rt-options").replaceChildren();$("rt-decision").textContent="";$("rt-notes").textContent="";$("st-totals").replaceChildren();$("st-items").replaceChildren();stItems=[];stNext=null;$("garage").replaceChildren();$("registrations").replaceChildren();$("ride-vehicle-row").hidden=true;$("nav").hidden=true;$("nav-label").hidden=true;$("nav-google").removeAttribute("href");$("nav-apple").removeAttribute("href");bizVersion=0;customers=[];customersNext=null;["customers","proposals","upcoming"].forEach(x=>$(x).replaceChildren());$("biz-more").hidden=true;$("invite-code").hidden=true;$("invite-code").textContent="";$("invite-note").textContent="";csrf=null;ride=null;keys.clear();mine.clear();completeCmd.clear();trips=[];tripsNext=null;$("schedule").replaceChildren();$("vehicle-status").replaceChildren();$("driver-status").textContent="";$("recover-note").textContent="";$("app").hidden=true;$("signin").hidden=false;$("password").value="";$("ride-card").hidden=true;$("invites").replaceChildren();renderTrips();setOnline(null);}
 // The badge follows the server's lease end: when it passes, the page says Offline without a new read.
 function setOnline(until,status){clearTimeout(leaseTimer);leaseTimer=null;const ms=until?new Date(until)-Date.now():0,on=ms>0;
  $("online-pill").textContent=on?"Online":"Offline";$("online-pill").className="pill"+(on?" on":"");
@@ -269,6 +292,7 @@ bind("add-vehicle",async()=>{const make=$("veh-make").value.trim(),model=$("veh-
  if(!make||!model||!plate)throw new Error("Enter the make, model and test plate.");
  await garageCall("add_vehicle",{make,model,plate,seats:Number($("veh-seats").value)});
  for(const f of ["veh-make","veh-model","veh-plate"])$(f).value="";message("Submitted "+plate+" for review. You can't drive it until it's approved.");await loadGarage();});
+bind("rt-advise",advise);
 bind("st-show",()=>loadStatement(false));bind("st-more",()=>loadStatement(true));
 bind("logout",async()=>{await api("logout");reset();message("Signed out.");});
 // Online status is the server's (#229): durable lease plus a bounded check of this driver's own published
@@ -284,7 +308,7 @@ bind("go-online",async()=>{const lease=await api("enable",{consent_seconds:120,o
  message(on?"You're online.":"Couldn't confirm you're online ("+p.cache_status+", "+o.state+").",!on);});
 bind("go-offline",async()=>{await api("revoke");await onlineStatus();message("You're offline.");});
 bind("check-online",async()=>{const o=await onlineStatus();message("Status: "+$("online-pill").textContent+".");});
-function remember(id,label){mine.set(id,label);const sel=$("my-rides"),old=sel.value;sel.replaceChildren(...[...mine].map(([k,v])=>new Option(v,k)));sel.value=mine.has(old)?old:id;$("ride-card").hidden=mine.size===0;}
+function remember(id,label){mine.set(id,label);const sel=$("my-rides"),old=sel.value;sel.replaceChildren(...[...mine].map(([k,v])=>new Option(v,k)));sel.value=mine.has(old)?old:id;$("ride-card").hidden=mine.size===0;fillAnchors();}
 // Recover active offers and held rides from PostgreSQL (held first), not from page memory.
 async function recover(){const r=await api("driver_current_rides",{limit:32});
  for(const x of r.rides)remember(x.ride_id,x.pickup+" · "+time(x.start));
@@ -347,7 +371,7 @@ const STATUS={COMPLETED_TEST:"Completed",RELEASED:"Released",CANCELED:"Cancelled
 const PAY={CAPTURED_TEST:"payment captured (test)",AUTHORIZED_TEST:"payment authorized, not captured",CAPTURE_REQUIRED:"capture pending"};
 const li=(text,right,onclick)=>{const l=document.createElement("li"),a=document.createElement("span");a.textContent=text;l.append(a);
  if(right!=null){const b=document.createElement(onclick?"button":"strong");b.textContent=right;if(onclick){b.className="secondary";b.style.flex="0 0 auto";b.addEventListener("click",onclick);}l.append(b);}return l;};
-function renderTrips(total){$("earned").textContent=money(trips.reduce((t,c)=>t+(c.captured_gross_cents||0),0));
+function renderTrips(total){queueMicrotask(fillAnchors);$("earned").textContent=money(trips.reduce((t,c)=>t+(c.captured_gross_cents||0),0));
  $("trips").replaceChildren(...trips.map(c=>li((STATUS[c.status]||c.status)+" · "+new Date(c.closed_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+
    (c.status==="COMPLETED_TEST"?" · "+(PAY[c.payment_status]||"payment not recorded"):""),money(c.fare_cents))));
  if(total!==undefined)$("history-summary").textContent=trips.length?"Showing "+trips.length+" of "+total+" closed booking"+(total===1?"":"s")+", newest first.":"No closed bookings yet.";
@@ -371,6 +395,42 @@ async function loadStatement(more=false){const from=$("st-from").value||null,to=
  $("st-items").replaceChildren(...(stItems.length?stItems.map(i=>{const l=li(i.ride_ref+" · "+stDay(i.completed_at)+" · "+(PSTATE[i.payment_state]||i.payment_state),
    money(i.fare_cents));l.dataset.state=i.payment_state;return l;}):[li("No completed rides in this period.")]));
  $("st-more-row").hidden=!stNext;}
+// #236 return advisor. Server advice only; any bid goes through the ride panel's normal offer controls.
+const RDEC={CONSIDER_RETURN_OFFER:"A ride back could pay for the trip home. Open it and bid yourself if you want it.",
+ LEAVE_IF_NO_MATCH:"Nothing here beats leaving now. Leave when you're ready.",KEEP_CONFIRMED:"Keep your booked ride back.",
+ DEADLINE_UNREACHABLE:"You can't get home by that time from here.",ROUTE_UNAVAILABLE:"No route is available for that trip."};
+const RKIND={LEAVE_EMPTY:"Leave empty now",FULL_RETURN:"Ride all the way back",PARTIAL_RETURN:"Ride part of the way back"};
+const RCERT={HYPOTHETICAL_FARE:"at the fare you entered",OWN_OFFER_PENDING:"your bid, waiting for the passenger",CONFIRMED:"booked",BASELINE:"no passenger"};
+const RERR={NOT_FOUND:"That ride isn't yours or isn't current. Open your ride to the airport again.",INVALID_DESTINATION:"That place isn't served from this airport."};
+const dollars=v=>{const t=String(v).trim();if(!t)return 0;if(!/^\d{1,4}(\.\d{1,2})?$/.test(t))throw new Error("Enter dollars, e.g. 90 or 90.50.");return Math.round(Number(t)*100);};
+const hhmm=time;   // same clock as the rest of the page
+const signed=c=>(c<0?"−":"+")+money(Math.abs(c));
+// Choices: current booked rides, and rides completed in the last 2 hours (the server checks which end at an airport).
+function fillAnchors(){const old=$("rt-anchor").value,recent=Date.now()-2*3600e3,opts=[];
+ for(const [id,label] of mine)opts.push(new Option(label,id));
+ for(const c of trips)if(c.status==="COMPLETED_TEST"&&new Date(c.closed_at)>recent&&!mine.has(c.ride_id))opts.push(new Option("Completed "+time(c.closed_at)+" · "+c.ride_ref,c.ride_id));
+ $("rt-anchor").replaceChildren(...(opts.length?opts:[new Option("No current or recent ride","")]));if([...$("rt-anchor").options].some(o=>o.value===old))$("rt-anchor").value=old;}
+async function advise(){const anchor=$("rt-anchor").value;if(!anchor)throw new Error("You need a current ride, or one completed in the last 2 hours.");
+ const cost=Number($("rt-cost").value);if(!Number.isInteger(cost)||cost<0||cost>300)throw new Error("Car cost is 0 to 300 cents per mile.");
+ const body={anchor_ride_id:anchor,destination:$("rt-dest").value,deadline_minutes:Number($("rt-deadline").value),
+  max_wait_minutes:Number($("rt-wait").value),cost_cents_per_mile:cost,time_cents_per_hour:dollars($("rt-time").value),min_value_cents:0,
+  hypothetical_fare_cents:dollars($("rt-fare").value),at_airport:$("rt-here").checked};
+ let a;try{a=await api("return_advisory",body);}catch(err){throw new Error(RERR[err.message]||err.message);}
+ $("rt-decision").textContent=RDEC[a.decision]||a.notice;$("rt-decision").dataset.decision=a.decision;
+ $("rt-options").replaceChildren(...a.options.map(o=>{const pick=a.recommended&&o.kind===a.recommended.kind&&o.ride_id===a.recommended.ride_id&&o.booked_ride_id===a.recommended.booked_ride_id;
+  const parts=[(pick?"Suggested: ":"")+(RKIND[o.kind]||o.kind)+(o.dropoff_zone?" · drop-off "+o.dropoff_zone:"")];
+  if(o.pickup_window_start)parts.push("pickup "+hhmm(o.pickup_window_start)+"–"+hhmm(o.pickup_window_end));
+  if(o.wait_min_range&&o.kind!=="LEAVE_EMPTY")parts.push("wait "+o.wait_min_range[0]+"–"+o.wait_min_range[1]+" min");
+  parts.push("home by "+hhmm(o.arrive_by));
+  if(o.kind!=="LEAVE_EMPTY")parts.push("fare "+money(o.projected_driver_fare_cents)+" ("+(RCERT[o.certainty]||o.certainty)+")");
+  parts.push("your car cost about "+money(o.projected_vehicle_cost_cents),"net "+signed(o.projected_return_net_cents));
+  if(o.kind!=="LEAVE_EMPTY")parts.push(signed(o.incremental_net_cents)+" vs leaving empty");
+  const l=li(parts.join(" · "),o.ride_id?"Open request":null,o.ride_id?()=>run(async()=>{await openRide(o.ride_id);message("Opened the request. Bid from the ride panel if you want it.");}):null);
+  l.style.flexWrap="wrap";l.dataset.kind=o.kind;if(pick)l.dataset.suggested="true";return l;}));
+ const notes=[a.pricing?.basis,a.skipped&&Object.keys(a.skipped).length?"Not shown: "+Object.entries(a.skipped).map(([k,v])=>v+" "+({daily_limit:"over your daily ride limit",buffer:"inside your buffer time",seats:"too many seats",route:"no supported route",no_fare:"no fare to compare (enter one or bid)"}[k]||k)).join(", ")+".":"",
+  a.business?"Your business rules: "+a.business.buffer_minutes+" min buffer, "+a.business.remaining_today+" of "+a.business.max_rides_per_day+" rides left today.":"",
+  a.solver?"Optimizer check: "+a.solver.status.toLowerCase().replace(/_/g," ")+".":"",a.notice].filter(Boolean);
+ $("rt-notes").textContent=notes.join(" ");}
 // Server dashboard (#221): vehicle and driver verification, schedule, closed-trip history with captured gross.
 async function loadDashboard(more=false){const d=await api("driver_dashboard",{closed_limit:10,closed_before:more?tripsNext:null});
  trips=more?trips.concat(d.closed):d.closed;tripsNext=d.closed_next;renderTrips(d.counts.closed);
