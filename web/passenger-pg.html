@@ -31,7 +31,7 @@ p{margin:0}.muted{color:var(--muted)}.faint{color:var(--faint);font-size:12.5px}
 .mark{width:28px;height:28px;border-radius:50%;background:conic-gradient(from 200deg,var(--accent),#38bdf8,var(--accent));display:grid;place-items:center;color:var(--accent-ink);font-size:13px;font-weight:800}
 .who{white-space:nowrap;display:flex;gap:8px;align-items:center;background:#0d141fe6;border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 12px;font-size:13px}
 .who button{min-height:32px;padding:4px 12px;border-radius:999px;font-size:13px}
-#sheet{position:fixed;z-index:4;background:var(--sheet);border:1px solid var(--line);box-shadow:0 20px 60px #0009;overflow:auto;overscroll-behavior:contain}
+#sheet{position:fixed;z-index:4;background:#111823fe;border:1px solid var(--line);box-shadow:0 20px 60px #0009;overflow:auto;overscroll-behavior:contain}
 @media(min-width:900px){#sheet{top:72px;left:14px;bottom:14px;width:410px;border-radius:24px;padding:20px}}
 @media(max-width:899px){#sheet{left:0;right:0;bottom:0;max-height:62vh;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom))}
  #sheet::before{content:"";display:block;width:40px;height:5px;border-radius:9px;background:#334158;margin:0 auto 12px}
@@ -202,15 +202,26 @@ const money = c => "$" + (c / 100).toFixed(2);
 const miles = m => (m / 1609.344).toFixed(m < 16093 ? 1 : 0) + " mi";
 const mins = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; };
 const time = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const ROUTE_WHY = { NO_ROAD_NEARBY: "That pin is more than 250 m from a road a car can use. Move it onto a street.",
+  OUTSIDE_MAP: "That point is outside the Houston street map.", NO_ROUTE: "No road connects these two points on the map.",
+  ROUTE_SEARCH_LIMIT: "That trip is too long to plan here.", MAP_DATA_MISSING: "No street map data is installed.",
+  MAP_DATA_NOT_CONFIGURED: "No street map data is installed.", MAP_RUNTIME_MISSING: "The street map is not available on this server." };
 function toast(text, info) { $("toast").textContent = text || ""; $("toast").className = info ? "alert info" : "alert"; }
 function setBusy(v) { busy = v; sheet.setAttribute("aria-busy", String(v)); }
 
+// Retried only when the connection itself fails (the server caps concurrent connections, and map tile
+// requests can fill them for a moment): reads that change nothing, and commands carrying an
+// idempotency key, which the server applies at most once however often they arrive.
+const RETRY_READS = new Set(["map_status", "place_search", "place_reverse", "nearby_cars", "trip_quote", "ride_route", "passenger_ride", "completion_status"]);
 async function api(action, body = {}) {
   const headers = { "Content-Type": "application/json" };
   if (csrf) headers.Authorization = "Bearer " + csrf;
   let r, data;
-  try { r = await fetch("/pg-preview/" + action, { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(body), cache: "no-store" }); }
-  catch { throw new Error("Server unavailable. Check your connection, then refresh to confirm."); }
+  for (let attempt = 0; ; attempt++) {
+    try { r = await fetch("/pg-preview/" + action, { method: "POST", credentials: "same-origin", headers, body: JSON.stringify(body), cache: "no-store" }); break; }
+    catch { if (!(RETRY_READS.has(action) || body.key) || attempt >= 3) throw new Error("Server unavailable. Check your connection, then refresh to confirm.");
+      await new Promise(done => setTimeout(done, 250 * 2 ** attempt)); }
+  }
   try { data = await r.json(); } catch { throw new Error("Unexpected server response. Refresh to confirm."); }
   if (!r.ok) { if (r.status === 401 && action !== "login") signedOut(); const e = new Error(ERR[data.error] || data.error || "Request failed"); e.code = data.error; throw e; }
   return data;
@@ -285,21 +296,28 @@ async function setPoint(which, p, reverse) {
   }
   drawPlan(); await quote();
 }
+let quoteSeq = 0;      // only the latest pickup/drop-off pair may fill the trip card
 async function quote() {
-  if (plan.from) refreshNearby(plan.from);
+  const seq = ++quoteSeq;
+  if (plan.from) refreshNearby(plan.from, seq);
   if (!plan.from || !plan.to) { show("trip", false); return; }
+  $("trip-distance").textContent = "…"; $("trip-time").textContent = "…"; $("trip-basis").textContent = "Planning the road route…";
   try {
     const q = await api("trip_quote", { pickup: { lat: plan.from.lat, lon: plan.from.lon }, dropoff: { lat: plan.to.lat, lon: plan.to.lon }, seats: plan.seats });
+    if (seq !== quoteSeq) return;
     plan.quote = q; show("trip", true);
     if (q.route?.distance_m) { $("trip-distance").textContent = miles(q.route.distance_m); $("trip-time").textContent = mins(q.route.duration_s);
       $("trip-basis").textContent = q.route.basis; }
     else { $("trip-distance").textContent = "—"; $("trip-time").textContent = "—";
-      $("trip-basis").textContent = "Road route unavailable (" + (q.route?.unavailable || "no data") + "). Drivers still see your service areas."; }
+      $("trip-basis").textContent = (ROUTE_WHY[q.route?.unavailable] || "No road route is available right now.") + " You can still request: drivers see your service areas."; }
     renderNearby(q.nearby);
-  } catch (err) { plan.quote = null; show("trip", false); toast(err.message); }
+  } catch (err) { if (seq !== quoteSeq) return; plan.quote = null; show("trip", false); toast(err.message); }
   drawPlan(); ready();
 }
-async function refreshNearby(p) { try { renderNearby(await api("nearby_cars", { point: { lat: p.lat, lon: p.lon }, seats: plan.seats })); } catch { renderNearby(null); } }
+async function refreshNearby(p, seq) {
+  let n = null; try { n = await api("nearby_cars", { point: { lat: p.lat, lon: p.lon }, seats: plan.seats }); } catch {}
+  if (seq === undefined || seq === quoteSeq) renderNearby(n);
+}
 function renderNearby(n) {
   const box = $("nearby");
   if (!n || (!n.available && !n.total)) { box.className = "card cars none"; $("nearby-count").textContent = "?"; $("nearby-text").textContent = "Nearby cars unavailable right now."; $("nearby-eta").textContent = "Your request still goes to dispatch."; mapView?.setAreas([]); return; }

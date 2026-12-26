@@ -159,7 +159,10 @@ class PassengerMapBrowser(StaffConsoleBrowser):
         self.assertEqual((status, headers["Content-Type"]), (200, "application/vnd.mapbox-vector-tile"))
         self.assertGreater(len(body), 100)
         self.assertEqual(headers["Cross-Origin-Resource-Policy"], "same-origin")
-        self.assertEqual(get("/map/tiles/14/0/0.mvt")[0], 404)                      # outside the dataset
+        status, _, body = get("/map/tiles/14/0/0.mvt")                         # outside the dataset: empty
+        self.assertEqual((status, body), (204, b""))
+        self.assertEqual(get("/map/tiles/17/0/0.mvt")[0], 404)                      # outside the tile grid
+        self.assertEqual(get("/map/tiles/9/512/0.mvt")[0], 404)
         self.assertEqual(get("/map/fonts/Inter-Regular/0-255.pbf")[0], 200)
         status, headers, _ = get("/vendor/maplibre-gl/maplibre-gl-worker.mjs?v=6.23.1")
         self.assertEqual(status, 200)

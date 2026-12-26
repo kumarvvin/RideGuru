@@ -15,12 +15,12 @@ except ImportError:          # map features then answer MAP_RUNTIME_MISSING; the
     np = None
 
 EXTENT = 4096
-MIN_Z, MAX_Z = 9, 16
+MIN_Z, MAX_Z = 8, 16
 CACHE = 4096
 TILE_CELL = 0.02
 ROAD_CLASS = {1: "motorway", 2: "trunk", 3: "primary", 4: "secondary", 5: "tertiary", 6: "minor", 7: "minor",
               8: "minor", 9: "service"}
-ROAD_MIN_Z = {1: 0, 2: 0, 3: 10, 4: 11, 5: 12, 6: 13, 7: 13, 8: 14, 9: 14}
+ROAD_MIN_Z = {1: 0, 2: 0, 3: 11, 4: 12, 5: 13, 6: 14, 7: 14, 8: 15, 9: 15}
 SHAPE_LAYER = {1: "water", 2: "park", 3: "airport", 4: "waterway", 5: "runway", 6: "runway"}
 SHAPE_POLY = {1, 2, 3}
 POI_GROUPS = (("aeroway=", "airport"), ("amenity=hospital", "hospital"), ("amenity=university", "education"),
@@ -117,6 +117,7 @@ class Tiles:
         self._lock = threading.Lock()
         self._cache = OrderedDict()
         self._index = None
+        self._min_z = None
 
     def _build_index(self):
         r, s = self.ds.roads, self.ds.shapes
@@ -146,6 +147,7 @@ class Tiles:
                 for cy in range(int(np.floor(so / TILE_CELL)), int(np.floor(no / TILE_CELL)) + 1):
                     for cx in range(int(np.floor(w / TILE_CELL)), int(np.floor(e / TILE_CELL)) + 1):
                         shapes.setdefault(cy * 100000 + cx, []).append(i)
+        self._min_z = np.array([ROAD_MIN_Z.get(c, 14) for c in range(16)], np.int64)
         self._index = {"roads": roads, "shapes": shapes, "shape_bbox": shape_bbox, "pois": self._pois()}
 
     @staticmethod
@@ -193,13 +195,13 @@ class Tiles:
                 self._cache.popitem(last=False)
         return data
 
-    def _project(self, latlon, z, x, y):
-        """(lat, lon) rows -> tile pixel ints, consecutive duplicates removed."""
+    def _project(self, latlon, z, x, y, grid=1):
+        """(lat, lon) rows -> tile pixel ints on a `grid`-unit lattice, consecutive duplicates removed."""
         n = 2 ** z
         lat = np.radians(latlon[:, 0])
         px = ((latlon[:, 1] + 180) / 360 * n - x) * EXTENT
         py = ((1 - np.log(np.tan(lat) + 1 / np.cos(lat)) / pi) / 2 * n - y) * EXTENT
-        pts = np.stack([np.round(px), np.round(py)], 1).astype(np.int64)
+        pts = (np.stack([np.round(px / grid), np.round(py / grid)], 1) * grid).astype(np.int64)
         keep = np.ones(len(pts), bool)
         keep[1:] = np.any(np.diff(pts, axis=0) != 0, axis=1)
         return pts[keep]
@@ -212,6 +214,9 @@ class Tiles:
                  for cx in range(int(np.floor(w / TILE_CELL)), int(np.floor(e / TILE_CELL)) + 1)]
         idx, ds = self._index, self.ds
         r = ds.roads
+        # A 4096-unit tile is drawn at 512 px: below z14, half a display pixel is the finest detail kept.
+        grid = 1 if z >= 14 else 4
+        min_span = (e - w) / 256 if z < 14 else 0      # polygons under two display pixels are not drawn
         layers = []
         # Polygons and lines first, so roads draw over them.
         shp = ds.shapes
@@ -222,13 +227,16 @@ class Tiles:
         for i in sorted(found):
             k = int(shp["kind"][i])
             name = SHAPE_LAYER[k]
-            if k in (5, 6) and z < 12:
+            if k in (4, 5, 6) and z < 12:                 # streams and runways once zoomed in
+                continue
+            bb = idx["shape_bbox"][i]
+            if min_span and k in SHAPE_POLY and max(bb[2] - bb[0], bb[3] - bb[1]) < min_span:
                 continue
             layer = by_layer.setdefault(name, _Layer(name))
             rings = []
             for ri in range(int(shp["ring_index"][i]), int(shp["ring_index"][i + 1])):
                 a, b = int(shp["ring_off"][ri]), int(shp["ring_off"][ri + 1])
-                pts = self._project(np.asarray(shp["coords"][a:b], np.float64) / 1e6, z, x, y)
+                pts = self._project(np.asarray(shp["coords"][a:b], np.float64) / 1e6, z, x, y, grid)
                 if k in SHAPE_POLY:
                     if len(pts) < 4:
                         continue
@@ -248,12 +256,14 @@ class Tiles:
             hit = idx["roads"].get(c)
             if hit is not None:
                 found.update(hit.tolist())
-        for edge in sorted(found):
+        found = np.array(sorted(found), np.int64)
+        if len(found):
+            base_all = np.asarray(r["edge_class"])[found] & 0x0F
+            found = found[self._min_z[base_all] <= z]                     # classes shown at this zoom only
+        for edge in found.tolist():
             code = int(r["edge_class"][edge])
             base = code & 0x0F
-            if z < ROAD_MIN_Z.get(base, 14):
-                continue
-            pts = self._project(ds.edge_coords(edge), z, x, y)
+            pts = self._project(ds.edge_coords(edge), z, x, y, grid)
             if len(pts) < 2:
                 continue
             roads.add(2, _commands([pts], False),

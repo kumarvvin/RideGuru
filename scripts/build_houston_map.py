@@ -109,7 +109,9 @@ def collect(path):
             if base in CLASSES and tags.get("area") != "yes":
                 if tags.get("access") in NO_ACCESS or tags.get("motor_vehicle") in NO_ACCESS:
                     return
-                if base == "service" and (tags.get("service") in NO_SERVICE or not tags.get("name")):
+                # Unnamed service roads stay: airport terminal curbs and pickup loops are usually unnamed.
+                # Driveways, parking aisles, drive-throughs and emergency lanes never carry a ride.
+                if base == "service" and tags.get("service") in NO_SERVICE:
                     return
                 try:
                     nodes = [(n.ref, n.location.lat, n.location.lon) for n in w.nodes]

@@ -16,6 +16,8 @@ import os
 from types import MappingProxyType
 from uuid import NAMESPACE_URL, uuid5
 import re
+import threading
+import time
 
 from .h3_candidates import Observation
 from .local_routing import POINTS
@@ -1009,7 +1011,48 @@ def _load_map_places(preview):
         ds = current()
     except MapUnavailable:
         return False            # map features answer UNAVAILABLE; booking by service area still works
-    return load_places(preview._db, ds)
+    loaded = load_places(preview._db, ds)
+    # Build the road snap grid, graph and tile index off the request path, so the first passenger
+    # does not wait for them. Read-only work on the immutable dataset; a failure only means it
+    # happens on first use instead.
+    map_warm.clear()
+    threading.Thread(target=_warm_map, args=(ds,), name="map-warm", daemon=True).start()
+    return loaded
+
+
+def _tiles_for(ds):
+    from .houston_map.tiles import Tiles
+    with _tiles_lock:
+        tiles = _tiles.get(ds.id)
+        if tiles is None:
+            _tiles.clear()
+            tiles = _tiles[ds.id] = Tiles(ds)
+        return tiles
+
+
+def _warm_map(ds):
+    try:
+        ds.graph()
+        ds.grid()
+        tiles = _tiles_for(ds)
+        if tiles._index is None:
+            with tiles._lock:
+                if tiles._index is None:
+                    tiles._build_index()
+        # City-wide zooms are the slowest tiles to cut and the first a passenger sees.
+        from .houston_map.tiles import lonlat_to_tile
+        w, s_, e, n = ds.bbox
+        for z in range(8, 13):
+            x0, y0 = map(int, lonlat_to_tile(w, n, z))
+            x1, y1 = map(int, lonlat_to_tile(e, s_, z))
+            for x in range(x0, x1 + 1):
+                for y in range(y0, y1 + 1):
+                    tiles.tile(z, x, y)
+                    time.sleep(0.01)             # yield to requests between tiles
+    except Exception:
+        pass
+    finally:
+        map_warm.set()
 
 
 _TILE = re.compile(r"/map/tiles/([0-9]{1,2})/([0-9]{1,6})/([0-9]{1,6})\.mvt")
@@ -1018,6 +1061,8 @@ _MAP_FILES = {"/vendor/maplibre-gl/maplibre-gl.mjs", "/vendor/maplibre-gl/maplib
               "/vendor/maplibre-gl/maplibre-gl.css", "/vendor/maplibre-gl/LICENSE.txt", "/map/fonts/LICENSE.txt",
               "/map/passenger-map.mjs"}
 _tiles = {}
+_tiles_lock = threading.Lock()
+map_warm = threading.Event()     # set once the background warm-up has finished (or failed)
 
 
 def _map_get(handler, path):
@@ -1025,7 +1070,6 @@ def _map_get(handler, path):
     from urllib.parse import unquote
     from . import map_assets
     from .houston_map import MapUnavailable, current
-    from .houston_map.tiles import Tiles
     web = Path(__file__).resolve().parents[1] / "web"
     if path in _MAP_FILES:
         if path == "/map/fonts/LICENSE.txt":
@@ -1043,13 +1087,12 @@ def _map_get(handler, path):
             ds = current()
         except MapUnavailable as exc:
             raise Problem(503, exc.reason)
-        tiles = _tiles.get(ds.id)
-        if tiles is None:
-            _tiles.clear()
-            tiles = _tiles[ds.id] = Tiles(ds)
-        data = tiles.tile(int(tile[1]), int(tile[2]), int(tile[3]))
-        if data is None:
+        z, x, y = int(tile[1]), int(tile[2]), int(tile[3])
+        if not (8 <= z <= 16 and x < 2 ** z and y < 2 ** z):
             raise Problem(404, "No tile")
+        data = _tiles_for(ds).tile(z, x, y)
+        if data is None:                     # inside the tile grid, outside the dataset: nothing drawn there
+            return handler.respond(204, b"", "application/vnd.mapbox-vector-tile")
         return handler.respond(200, data, "application/vnd.mapbox-vector-tile")
     return None
 

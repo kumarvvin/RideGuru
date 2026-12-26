@@ -210,9 +210,13 @@ class PostgresPassengerMap:
                                LIMIT 5000)
                              AND p.search LIKE ALL(%s)
                            ORDER BY (p.precision='ADDRESS') <> %s,
+                                    -- a place whose name starts with the words typed comes before one that only
+                                    -- mentions them ("Hotel near ... Airport"), then the nearest
+                                    p.search NOT LIKE %s,
                                     (p.lat-%s)^2 + ((p.lon-%s)*0.87)^2, length(p.name), p.id
                            LIMIT %s""",
                         (active, active, anchor.replace("%", "") + "%", [f"% {w}%" for w in words], numeric,
+                         " " + " ".join(w.replace("%", "") for w in words) + "%",
                          near["lat"], near["lon"], SEARCH_LIMIT))
             rows = cur.fetchall()
         results = []
