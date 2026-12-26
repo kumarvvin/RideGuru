@@ -1,0 +1,5 @@
+# Runtime packages for the protected PostgreSQL + Redis test profile (#253) in the container image.
+# Exact versions, the same ones the integration tests and CI run.
+psycopg[binary]==3.2.13
+redis==5.2.1
+numpy==2.5.3

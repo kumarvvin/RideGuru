@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>RideGuru protected test</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1017;
+         color: #e8eef6; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { box-sizing: border-box; width: min(92vw, 380px); padding: 28px; border-radius: 16px; background: #111823;
+         border: 1px solid #223044; }
+  h1 { margin: 0 0 4px; font-size: 1.25rem; }
+  p { margin: 0 0 18px; color: #9fb0c4; font-size: .95rem; }
+  label { display: block; margin-bottom: 6px; font-size: .9rem; }
+  input { box-sizing: border-box; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2c3d55;
+          background: #0b1017; color: inherit; font: inherit; }
+  button { margin-top: 14px; width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #3b82f6;
+           color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .error { margin-top: 12px; color: #fca5a5; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>RideGuru protected test</h1>
+  <p>Synthetic test environment. Enter the access code you were given, then sign in with a test account.</p>
+  <form method="post" action="/gate" autocomplete="off">
+    <label for="code">Access code</label>
+    <input id="code" name="code" type="password" required minlength="1" maxlength="128" autocomplete="off">
+    <button type="submit">Continue</button>
+  </form>
+  <!--gate-error-->
+</main>
+</body>
+</html>

@@ -19,6 +19,7 @@ The map shows that attribution; this repository does not commit the data.
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -274,7 +275,11 @@ def build(pbf, out, bbox=BBOX, extract=True, source_name=None):
     lo, la = bbox[0] * 1e6, bbox[1] * 1e6
     hi, ha = bbox[2] * 1e6, bbox[3] * 1e6
     places = sorted({p for p in data.places if lo <= p[8] * 1e6 <= hi and la <= p[7] * 1e6 <= ha})
-    with gzip.open(stage / "places.tsv.gz", "wt", encoding="utf-8") as f:
+    # A fixed gzip header (no file name or time), so the same extract always builds the same bytes and
+    # the same dataset_id (#250 reproducible packaging).
+    with open(stage / "places.tsv.gz", "wb") as raw, \
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz, \
+            io.TextIOWrapper(gz, encoding="utf-8") as f:
         for p in places:
             f.write("\t".join(str(v) for v in p) + "\n")
     digest = hashlib.sha256()

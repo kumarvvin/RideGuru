@@ -10,14 +10,17 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from hmac import compare_digest
+import ipaddress
 from pathlib import Path
 import json
 import os
 from types import MappingProxyType
 from uuid import NAMESPACE_URL, uuid5
 import re
+import socket
 import threading
 import time
+from urllib.parse import parse_qs
 
 from .h3_candidates import Observation
 from .local_routing import POINTS
@@ -25,7 +28,7 @@ from .postgres_dispatch_presence import MAX_INVITATIONS, PostgresDispatchPresenc
 from .postgres_console_reads import DASHBOARD_MAX, LIST_MAX, PostgresConsoleReads, _cursor
 from .postgres_driver_business import (CODE_HOURS, NOTE_MAX, PAGE_MAX, POLICIES, REASONS,
                                        PostgresDriverBusiness, settings as business_settings)
-from . import pilot_accounts
+from . import pilot_accounts, staging_gate
 from .app import Problem
 from .postgres_pilot_accounts import _digest, _principal
 from .postgres_finance_reconcile import EXCEPTIONS, PAYMENT_STATES, PostgresFinanceReconcile
@@ -34,6 +37,7 @@ from .postgres_staff_access import PostgresStaffAccess, capabilities
 from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
 from .postgres_return_advisory import PostgresReturnAdvisory
 from .postgres_passenger_map import PostgresPassengerMap, load_places, point as _map_point
+from .postgres_trip_tracking import PostgresTripTracking
 from .postgres_ratings_tips import OFFER_MIN_RATINGS, TAGS as _RATING_TAGS, TIP_CHOICES, PostgresRatingsTips, averages
 from .postgres_vehicle_garage import DECISIONS as GARAGE_DECISIONS, KINDS as GARAGE_KINDS, PostgresVehicleGarage
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
@@ -120,6 +124,13 @@ def _rating_tags(value):
     if type(value) is not list or len(value) > 3 or any(type(t) is not str or t not in _RATING_TAGS for t in value):
         raise ReservationError("INVALID_TAGS")
     return value
+
+
+def _accuracy(value):
+    # A browser reports accuracy in metres as a float; keep whole metres, rounded up.
+    if type(value) not in (int, float) or value != value or not 0 < value <= 10_000:
+        raise ReservationError("INVALID_NUMBER")
+    return -int(-value // 1)
 
 
 def _strict_bool(value):
@@ -315,6 +326,11 @@ _FIELDS = MappingProxyType({
     "trip_quote": (("pickup", _map_point), ("dropoff", _map_point), ("seats", _number(1, 6))),
     "set_places": _ride + (("pickup", _labelled_point), ("dropoff", _labelled_point)),
     "ride_route": (("ride_id", _id),),
+    # #249 assigned-driver live location, bound to one trip.
+    "share_location": (("ride_id", _id), ("share", _strict_bool)),
+    "post_location": (("ride_id", _id), ("point", _map_point), ("accuracy_m", _accuracy),
+                      ("observed_at", _when)),
+    "driver_location": (("ride_id", _id),),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
@@ -322,6 +338,11 @@ _FIELDS = MappingProxyType({
     **_GARAGE_FIELDS,
     **_GARAGE_STAFF_FIELDS,
 })
+
+
+# Commands after which a ride has no assigned, active trip: live location is deleted.
+# ("cancel" and "release" act only before assignment, when no trip location can exist.)
+_TRIP_ENDS = frozenset({"release_assignment", "cancel_assignment", "complete_ride"})
 
 
 def parse_preview_command(action, body):
@@ -367,6 +388,7 @@ class PostgresProtectedPreview:
         self._returns = PostgresReturnAdvisory(connect, schema)
         self._map = PostgresPassengerMap(connect, schema, presence)
         self._ratings = PostgresRatingsTips(connect, schema)
+        self._tracking = PostgresTripTracking(connect, schema, presence)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -388,6 +410,8 @@ class PostgresProtectedPreview:
             "map_status": self._map.status, "place_search": self._map.search, "place_reverse": self._map.reverse,
             "nearby_cars": self._map.nearby, "trip_quote": self._map.quote, "set_places": self._map.set_places,
             "ride_route": self._map.ride_route,
+            "share_location": self._tracking.share, "post_location": self._tracking.post,
+            "driver_location": self._tracking.location,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
             "business": self._business.business, "configure": self._business.configure,
@@ -440,6 +464,8 @@ class PostgresProtectedPreview:
             result = self._dispatch.discover(token, args[0], args[1], limit=args[2])
         else:
             result = self._commands[action](token, *args)
+            if action in _TRIP_ENDS:
+                self._tracking.end(args[1])        # #249: nothing of a trip's location outlives it
         return _json_safe(result)
 
     def _staff_session(self, token):
@@ -827,6 +853,48 @@ def _fixture_passwords(raw, expected):
     return passwords
 
 
+# --- #253 Railway private network ------------------------------------------------------------------
+NETWORKS = ("loopback", "railway-private")
+RELEASE_APPROVAL = "reviewed-protected-preview"
+_INTERNAL_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.railway\.internal")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_ENVIRONMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}")
+# Railway's private network: RFC 1918, RFC 6598 shared space and IPv6 unique-local. Nothing else.
+_PRIVATE_NETS = tuple(ipaddress.ip_network(n) for n in
+                      ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"))
+# Refused alongside the railway-private profile: production switches, the CIDR model (#253 rev. 2),
+# the SQLite profile's settings and container-local's port flag.
+_RAILWAY_REFUSED = ("RIDEGURU_MODE", "PRODUCTION_ENABLED", "STAGING_PROXY_CIDR", "STAGING_TEST_PASSWORDS",
+                    "STAGING_DATA_DIR", "STAGING_LOCAL_PORT_ONLY")
+
+
+def _resolve(host):
+    """Every address the name resolves to. Module-level so tests can inject a resolver."""
+    return [info[4][0] for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)]
+
+
+def _private_address(host):
+    """Resolve once; every answer must be private. Returns the address to pin (IPv4 preferred)."""
+    try:
+        answers = [ipaddress.ip_address(a.split("%", 1)[0]) for a in _resolve(host)]
+    except (OSError, ValueError):
+        raise PreviewStartupError("PREVIEW_NETWORK_REJECTED") from None
+    if not answers or any(not any(ip.version == n.version and ip in n for n in _PRIVATE_NETS) for ip in answers):
+        raise PreviewStartupError("PREVIEW_NETWORK_REJECTED")
+    return str(sorted(answers, key=lambda ip: ip.version)[0])
+
+
+def _release_interlock(env):
+    """The release steward's approval, bound to the exact running commit (Railway sets
+    RAILWAY_GIT_COMMIT_SHA for GitHub deployments), never in a production-named environment."""
+    commit, running = env.get("STAGING_RELEASE_COMMIT", ""), env.get("RAILWAY_GIT_COMMIT_SHA", "")
+    name = env.get("RAILWAY_ENVIRONMENT_NAME", "")
+    if (env.get("STAGING_RELEASE_APPROVED") != RELEASE_APPROVAL or not _COMMIT.fullmatch(commit)
+            or not isinstance(running, str) or not compare_digest(commit.encode(), running.encode())
+            or not _ENVIRONMENT.fullmatch(name) or "prod" in name.casefold()):
+        raise ValueError()
+
+
 @dataclass(frozen=True, repr=False)
 class PreviewSettings:
     schema: str
@@ -836,22 +904,42 @@ class PreviewSettings:
     pickup_key: bytes
     passwords: object
     staff_passwords: object
+    network: str = "loopback"
+    redis_host: str = "127.0.0.1"
 
     @classmethod
     def load(cls, env):
         try:
             if env.get("STAGING_DATA_PROFILE") != PREVIEW_PROFILE:
                 raise ValueError()
+            network = env.get("STAGING_PG_NETWORK", "loopback")
             mode = env.get("STAGING_MODE", "local")
-            if mode not in ("local", "container-local"):
-                raise ValueError()
-            if mode == "container-local" and env.get("STAGING_LOCAL_PORT_ONLY") != "yes":
-                raise ValueError()
-            # No release flags, parity mode, ordinary staging credentials or
-            # ambient libpq settings can be mixed into this profile.
-            if any(k in env for k in ("RIDEGURU_MODE", "STAGING_RELEASE_APPROVED",
-                                      "STAGING_PROXY_CIDR", "STAGING_TEST_PASSWORDS",
-                                      "STAGING_DATA_DIR")) or any(k.startswith("PG") for k in env):
+            secrets_ = []
+            if network == "loopback":
+                if mode not in ("local", "container-local"):
+                    raise ValueError()
+                if mode == "container-local" and env.get("STAGING_LOCAL_PORT_ONLY") != "yes":
+                    raise ValueError()
+                # No release flags, parity mode, ordinary staging credentials or
+                # ambient libpq settings can be mixed into this profile.
+                if any(k in env for k in ("RIDEGURU_MODE", "STAGING_RELEASE_APPROVED",
+                                          "STAGING_PROXY_CIDR", "STAGING_TEST_PASSWORDS",
+                                          "STAGING_DATA_DIR", "STAGING_PG_REDIS_HOST", "STAGING_ACCESS_CODE",
+                                          "STAGING_RELEASE_COMMIT")) or any(k.startswith("PG") for k in env):
+                    raise ValueError()
+                redis_host = "127.0.0.1"
+            elif network == "railway-private":
+                # #253: only behind the application's own authenticated ingress, with the commit-bound
+                # release interlock. No CIDR, no production switch, no ambient libpq settings.
+                if mode != "railway-edge" or any(k in env for k in _RAILWAY_REFUSED) or any(
+                        k.startswith("PG") for k in env):
+                    raise ValueError()
+                _release_interlock(env)
+                redis_host = env["STAGING_PG_REDIS_HOST"]
+                if not isinstance(redis_host, str) or not _INTERNAL_HOST.fullmatch(redis_host):
+                    raise ValueError()
+                secrets_.append(staging_gate.code(env["STAGING_ACCESS_CODE"]))
+            else:
                 raise ValueError()
             schema = env["STAGING_PG_SCHEMA"]
             dsn = env["STAGING_PG_DSN"]
@@ -869,17 +957,36 @@ class PreviewSettings:
                 staff_passwords = _fixture_passwords(env["STAGING_PG_STAFF_TEST_PASSWORDS"], STAFF_FIXTURE_ROLES)
             if set(staff_passwords.values()) & {redis_password, *passwords.values()}:
                 raise ValueError()
+            # The access code is distinct from every other secret.
+            if set(secrets_) & {redis_password, key, *passwords.values(), *staff_passwords.values()}:
+                raise ValueError()
             return cls(schema, dsn, int(redis_port), redis_password, bytes.fromhex(key),
-                       MappingProxyType(passwords), MappingProxyType(staff_passwords))
+                       MappingProxyType(passwords), MappingProxyType(staff_passwords), network, redis_host)
         except (KeyError, TypeError, ValueError, Problem, RecursionError):
             raise PreviewStartupError("PREVIEW_CONFIG_REJECTED") from None
 
 
-def _pg_parameters(dsn):
+def _pg_parameters(dsn, network="loopback"):
     # Parse via libpq, then rebuild from a positive allowlist. Never forward
     # hostaddr, service, options, multiple hosts, or ambient credential files.
     from psycopg.conninfo import conninfo_to_dict
     params = conninfo_to_dict(dsn)
+    if network == "railway-private":
+        # #253: exactly one *.railway.internal host, resolved once to private addresses only and
+        # pinned; TLS required or explicitly off, never a silent downgrade (prefer/allow).
+        host, sslmode = params.get("host"), params.get("sslmode", "require")
+        if (set(params) - {"host", "port", "dbname", "user", "password", "sslmode"}
+                or not isinstance(host, str) or not _INTERNAL_HOST.fullmatch(host)
+                or params.get("dbname") != "rideguru_test" or params.get("user") != "rideguru_test"
+                or not params.get("password") or sslmode not in ("require", "disable")
+                or not re.fullmatch(r"[0-9]{1,5}", params.get("port", "5432"))
+                or not 1 <= int(params.get("port", "5432")) <= 65535):
+            raise PreviewStartupError("PREVIEW_DATABASE_REJECTED")
+        return dict(host=host, hostaddr=_private_address(host), port=int(params.get("port", "5432")),
+                    dbname="rideguru_test", user="rideguru_test", password=params["password"], sslmode=sslmode,
+                    connect_timeout=5)
+    if network != "loopback":
+        raise PreviewStartupError("PREVIEW_DATABASE_REJECTED")
     if (set(params) - {"host", "port", "dbname", "user", "password", "sslmode"}
             or params.get("host") not in ("localhost", "127.0.0.1")
             or params.get("dbname") != "rideguru_test" or params.get("user") != "rideguru_test"
@@ -1007,12 +1114,30 @@ def _bootstrap_schema(db, settings, preview, *, cache_empty):
         guard.close()
 
 
+def _migration_names():
+    from .postgres_reservations import MIGRATIONS
+    return sorted(p.name for p in Path(MIGRATIONS).glob("*.sql"))
+
+
+def _role_privileges(cur):
+    """The connected role's elevated rights; all must be false for railway-private (#253)."""
+    cur.execute("""SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls
+                   FROM pg_catalog.pg_roles WHERE rolname = current_user""")
+    return tuple(cur.fetchone() or (True,))
+
+
 class PreviewRuntime:
     """Ready local composition and redacted DB-only readiness; no listener."""
-    def __init__(self, preview, client, schema_marker):
+    HEALTH_CACHE_S = 2.0
+
+    def __init__(self, preview, client, schema_marker, network="loopback"):
         self.preview = preview
         self._client = client
         self._marker = schema_marker
+        self.network = network
+        self._migrations = _migration_names()
+        self._health = (0.0, False)
+        self._health_lock = threading.Lock()
 
     def ready(self):
         try:
@@ -1021,9 +1146,27 @@ class PreviewRuntime:
                 if _schema_info(cur, db.schema) != (self._marker,True):
                     return False
                 cur.execute("SELECT count(*) FROM pilot_principal")
-                return cur.fetchone()[0] == len(FIXTURE_ROLES) + (len(STAFF_FIXTURE_ROLES) if self.preview.staff_enabled else 0)
+                fixtures = cur.fetchone()[0] == len(FIXTURE_ROLES) + (len(STAFF_FIXTURE_ROLES) if self.preview.staff_enabled else 0)
+                if self.network == "railway-private" and fixtures:
+                    # #253: the applied migration set is exactly the shipped one.
+                    cur.execute("SELECT name FROM schema_migration ORDER BY name")
+                    fixtures = [r[0] for r in cur.fetchall()] == self._migrations
+            if self.network == "railway-private" and fixtures:
+                return bool(self._client.ping())     # Redis too; after, never inside, the DB transaction
+            return fixtures
         except Exception:
             return False  # no database details or false healthy fallback
+
+    def ready_cached(self):
+        """For the unauthenticated railway-edge health check: at most one real check per 2 s, so a
+        flood of /health cannot become database or Redis load."""
+        with self._health_lock:
+            at, value = self._health
+            now = time.monotonic()
+            if now - at >= self.HEALTH_CACHE_S:
+                value = self.ready()
+                self._health = (time.monotonic(), value)
+            return value
 
     def close(self):
         self._client.close()
@@ -1137,10 +1280,30 @@ def open_preview_runtime(env):
             raise PreviewStartupError("PREVIEW_CONFIG_REJECTED")
         import psycopg
         import redis
-        params = _pg_parameters(settings.dsn)
+        params = _pg_parameters(settings.dsn, settings.network)
         def connect():
             return psycopg.connect(**params)
-        client = redis.Redis(host="127.0.0.1",port=settings.redis_port,db=0,
+        private = settings.network == "railway-private"
+        if private:
+            # #253: a least-privilege role only, checked before any schema work.
+            with connect() as conn, conn.cursor() as cur:
+                if any(_role_privileges(cur)):
+                    raise PreviewStartupError("PREVIEW_DATABASE_REJECTED")
+        redis_host = _private_address(settings.redis_host) if private else "127.0.0.1"
+        if private:
+            # Redis must refuse a client without the password.
+            probe = redis.Redis(host=redis_host, port=settings.redis_port, db=0, socket_timeout=2,
+                                socket_connect_timeout=2)
+            try:
+                probe.ping()
+                raise PreviewStartupError("PREVIEW_CACHE_UNPROTECTED")
+            except (redis.exceptions.AuthenticationError, redis.exceptions.ResponseError):
+                pass
+            except redis.exceptions.ConnectionError:
+                raise PreviewStartupError("PREVIEW_CACHE_UNAVAILABLE") from None
+            finally:
+                probe.close()
+        client = redis.Redis(host=redis_host,port=settings.redis_port,db=0,
                              password=settings.redis_password,socket_timeout=2,socket_connect_timeout=2,
                              max_connections=16)
         presence = RedisGeoPresence(client,scope=settings.schema)
@@ -1151,7 +1314,7 @@ def open_preview_runtime(env):
                                            staff_enabled=bool(settings.staff_passwords))
         _bootstrap_schema(preview._db,settings,preview,cache_empty=cache_empty)
         _load_map_places(preview)
-        runtime = PreviewRuntime(preview,client,_schema_marker(settings))
+        runtime = PreviewRuntime(preview,client,_schema_marker(settings),settings.network)
         if not runtime.ready():
             raise PreviewStartupError("PREVIEW_DATABASE_UNAVAILABLE")
         return runtime
@@ -1164,6 +1327,44 @@ def open_preview_runtime(env):
         if isinstance(exc, PreviewStartupError):
             raise
         raise PreviewStartupError("PREVIEW_STARTUP_REJECTED") from None
+
+
+_GATED_PAGES = frozenset({"/", "/app", "/pg-preview", "/workbench", "/driver", "/admin"})
+_GATE_PAGE = Path(__file__).resolve().parents[1] / "web" / "gate.html"
+
+
+def _gate_page(handler, status, error=False):
+    html = _GATE_PAGE.read_text(encoding="utf-8")
+    if error:
+        html = html.replace("<!--gate-error-->", '<p class="error" role="alert">That code was not accepted.</p>', 1)
+    return handler.respond(status, html.encode(), "text/html; charset=utf-8")
+
+
+def _gate(handler):
+    """GET shows the gate; POST checks the access code (same-origin is enforced by validate())."""
+    if handler.command == "GET":
+        _http_body(handler)
+        return _gate_page(handler, 200)
+    if handler.command != "POST":
+        raise Problem(405, "Method not allowed")
+    # Shares the global sign-in budget: never keyed by a client address or a forwarded header.
+    if not handler.server.login_budget.take():
+        raise Problem(429, "Login rate limited")
+    length = handler.headers.get("Content-Length", "0")
+    if (not re.fullmatch(r"[0-9]{1,3}", length) or not 1 <= int(length) <= 256
+            or handler.headers.get_content_type() != "application/x-www-form-urlencoded"):
+        raise Problem(400, "Invalid gate request")
+    raw = handler.rfile.read(int(length))
+    try:
+        form = parse_qs(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+    except (UnicodeDecodeError, ValueError):
+        raise Problem(400, "Invalid gate request") from None
+    config = handler.server.config
+    submitted = form.get("code", [None])
+    if set(form) != {"code"} or len(submitted) != 1 or not staging_gate.accepts(config.gate, submitted[0]):
+        return _gate_page(handler, 401, error=True)            # one answer for every failure; nothing logged
+    return handler.respond(303, b"", "text/plain; charset=utf-8", location="/",
+                           cookie=staging_gate.set_cookie(staging_gate.mint(config.gate, config.host)))
 
 
 def _http_body(handler):
@@ -1200,9 +1401,24 @@ def serve_preview_request(handler, runtime):
     """
     action = None
     try:
-        if handler.server.config.mode not in ("local","container-local"):
+        mode = handler.server.config.mode
+        edge = mode == "railway-edge"
+        if not (mode in ("local","container-local") or (edge and runtime.network == "railway-private")):
             raise Problem(403,"PostgreSQL core preview is local only")
         parts = handler.validate()
+        if edge:
+            # #253 authenticated ingress. Only readiness and the gate itself answer without a valid gate
+            # cookie, and this runs before any session lookup, database or Redis access.
+            if handler.command == "GET" and parts.path == "/health" and not parts.query:
+                _http_body(handler)
+                ready = runtime.ready_cached()
+                return handler.respond(200 if ready else 503,{"status":"ok" if ready else "unavailable","synthetic":True})
+            if parts.path == "/gate" and not parts.query:
+                return _gate(handler)
+            if not handler.gate_ok():
+                if handler.command == "GET" and parts.path in _GATED_PAGES:
+                    return _gate_page(handler, 401)
+                raise Problem(401,"GATE_REQUIRED")
         # The vendored MapLibre runtime names its own worker with its version: the one query allowed.
         if parts.query and not (handler.command=="GET" and parts.path=="/vendor/maplibre-gl/maplibre-gl-worker.mjs"
                                 and parts.query=="v=6.23.1"):
@@ -1229,7 +1445,8 @@ def serve_preview_request(handler, runtime):
             if path == "/driver":
                 # Claude #210 driver app: same origin, cookie, CSRF and action allowlist.
                 page = Path(__file__).resolve().parents[1]/"web"/"driver-pg.html"
-                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+                # #249: the driver may opt in to share device location for an assigned trip.
+                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8",geolocation=True)
             if path == "/admin" and runtime.preview.staff_enabled:
                 page = Path(__file__).resolve().parents[1]/"web"/"admin-pg.html"
                 if not page.is_file():

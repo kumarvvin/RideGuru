@@ -70,6 +70,81 @@ These values come from the Railway Test Env, using Railway's own network-flow an
 - **Railway dashboard:** this works only with the service's own builder set to Dockerfile and its start command set to `python staging.py`. New services ignore `railway.toml`.
 - **If Railway changes these values,** the site fails closed with 403s. Measure again before changing anything.
 
+## Railway private network: `railway-edge` (#253)
+
+The `https-proxy` model above trusts a proxy address range and forwarded headers. On Railway that
+trust can't be established: the edge's peer range isn't published or stable, and peers on the
+private network reach the app without the edge's header handling. So the protected PostgreSQL
+profile on Railway uses a different boundary. The application authenticates every request itself,
+and no decision depends on a client address or a forwarded header.
+
+**Configuration.** `STAGING_MODE=railway-edge` and `STAGING_PG_NETWORK=railway-private` are only valid
+together, and only with `STAGING_DATA_PROFILE=postgres-core-test`; the SQLite profile is never served
+this way. Startup refuses:
+- `STAGING_PROXY_CIDR`, `STAGING_LOCAL_PORT_ONLY`, `RIDEGURU_MODE`, `PRODUCTION_ENABLED`, any `PG*`
+  variable and the SQLite profile's settings
+- a Railway environment name that is missing or contains `prod` (any case)
+- a missing or wrong release interlock: `STAGING_RELEASE_APPROVED=reviewed-protected-preview` and
+  `STAGING_RELEASE_COMMIT`, 40 lowercase hex, equal to the running `RAILWAY_GIT_COMMIT_SHA`. A deploy
+  of any other commit, or one not built from GitHub, does not start
+- an access code (`STAGING_ACCESS_CODE`) shorter than 32 or longer than 128 characters, with spaces
+  or non-ASCII characters, with fewer than 16 different characters, or equal to any other secret
+
+The loopback profile (`local`, `container-local`) is unchanged and refuses all of the new settings.
+
+**Ingress gate** (`backend/staging_gate.py`). Every request except `GET /health` and the gate page
+needs the `__Host-rg_gate` cookie (HttpOnly, Secure, SameSite=Strict, Path=/). The cookie is
+`v1.<expiry>.<nonce>.<mac>`: an HMAC-SHA256 over the exact host, the expiry and a random nonce, under
+a key derived from the access code. It lasts at most 12 hours, and changing the access code revokes
+every gate at once. The check runs before any session lookup, body parsing, database or Redis access.
+Without it, pages get the gate page (401) and everything else gets 401 `{"error":"GATE_REQUIRED"}`.
+`POST /gate`:
+- takes a form body of at most 256 bytes, with exactly one `code` field
+- is subject to the exact Host and Origin checks and the cross-site fetch refusal
+- is compared in constant time
+- shares the global sign-in budget (20 a minute)
+- gives one answer for every wrong code and logs nothing
+
+The gate is in addition to the existing sign-in, session cookie, CSRF marker and role checks, not a
+replacement for them.
+
+**Headers.** The exact `Host` is still required, except on `/health`, which answers any Host because
+Railway's health check uses its own. `X-Forwarded-*` and `Forwarded` are neither required nor
+read: a request with spoofed copies gets exactly the same answer as one without them. TLS is
+Railway's; the app sends HSTS and uses the `__Host-`, Secure cookies.
+
+**PostgreSQL and Redis.**
+- Hosts must match `^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.railway\.internal$`, with no IP
+  literals, public proxies or multiple hosts. Each name is resolved once at startup, every answer must
+  be private (10/8, 172.16/12, 192.168/16, 100.64/10 or fc00::/7), and the connection is pinned to the
+  resolved address.
+- PostgreSQL: database and user exactly `rideguru_test`, `sslmode` `require` (the default) or
+  `disable`, never `prefer` or `allow`. The connected role must have no superuser, create-role,
+  create-database, replication or bypass-RLS rights.
+- Redis must refuse an unauthenticated PING, and then answer with the password.
+
+**Readiness.** `/health` returns only `{"status","synthetic"}`, with 200 when the schema marker, the
+exact shipped migration set, the exact fixture accounts and a Redis PING (2-second timeout) all pass,
+and 503 otherwise. One real check runs at most every 2 seconds, and other requests get the cached
+answer.
+
+**Residual risks** (the scope approval requires independent security review of these):
+- **DNS trust.** Private addresses are checked against Railway's resolver at startup. An attacker
+  who controls that resolver, or another service in the same project, is inside the trust boundary.
+- **TLS to PostgreSQL is not verified.** `sslmode=require` encrypts but does not authenticate the
+  server: there is no CA to pin for Railway's generated certificate. Its protection rests on the
+  private network.
+- **Gate flooding.** The gate and `/health` are public. The global sign-in budget means a flood of
+  wrong codes can lock out real testers' gate and sign-in attempts until it stops. It cannot reveal
+  the code or reach data. With 12 connection slots and a 5-second socket timeout, a determined flood
+  can also deny service. Railway's edge does not filter this. This is test staging only, not
+  internet-grade.
+- **`/health` is unauthenticated.** It reveals only whether the service is ready.
+- **Sharing.** The access code is shared out of band, and anyone holding it reaches the sign-in page.
+  It is not identity. Testers still need a fixture account's password.
+
+Tests: `tests/test_pg_redis_railway_boundary.py`.
+
 ## Security boundary and review gates
 
 - Explicit four named synthetic accounts with independently supplied high-entropy passwords, preprovisioned on startup; domain's server-side hashed session store and role/resource checks. Session credential is HttpOnly, SameSite=Strict and Secure with HTTPS. The client receives only an HMAC marker tied to that cookie/process; APIs require both. No public API routes except login and minimal readiness. Public login shells/static synthetic assets contain no user/ride data; admin page and APIs require reviewer identity.
