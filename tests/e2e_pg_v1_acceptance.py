@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""V1 integrated acceptance (#215): passenger, driver and staff in three Chromium sessions on ONE runtime.
+
+Real PostgreSQL 16, Redis 7 and Chromium; desktop and 390px. No mocked API, intercepted response,
+direct SQL write or test clock: every step is a click in the page that the person in that role uses.
+
+    passenger /app    request -> discover -> choose offer -> reserve -> coming out -> PIN -> receipt
+    driver    /driver online -> offer -> confirm vehicle -> arrive -> PIN start -> complete -> earnings
+    staff     /admin  the same ride completed, captured fare in finance, audit-safe read-only role
+
+Every browser request must stay on the runtime's own origin.
+"""
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import time
+import unittest
+from urllib.parse import urlsplit
+
+from backend.postgres_console_reads import ride_ref
+from e2e_pg_admin_console import LAYOUTS, StaffConsoleBrowser
+
+
+class V1Acceptance(StaffConsoleBrowser):
+    def test_passenger_driver_and_staff_on_one_runtime(self):
+        from playwright.sync_api import sync_playwright, expect
+        runtime, host, port, pw = self.runtime()
+        origin = "http://" + host
+        shots = os.environ.get("RIDEGURU_E2E_SHOTS")
+        launch = {"executable_path": os.environ["RIDEGURU_TEST_CHROMIUM_BIN"]} \
+            if os.environ.get("RIDEGURU_TEST_CHROMIUM_BIN") else {}
+        captured = 0
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(**launch)
+            for layout in ("desktop", "mobile"):
+                with self.subTest(layout=layout):
+                    outside, errors, contexts = [], [], []
+
+                    def open_page(path):
+                        context = browser.new_context(viewport=LAYOUTS[layout], service_workers="block")
+                        contexts.append(context)
+
+                        def local_only(route):
+                            u = urlsplit(route.request.url)
+                            if u.scheme == "http" and u.netloc == host:
+                                route.continue_()
+                            else:
+                                outside.append(route.request.url)
+                                route.abort()
+                        context.route("**/*", local_only)
+                        page = context.new_page()
+                        page.on("pageerror", lambda e: errors.append(f"{path}: {e}"))
+                        page.goto(origin + path)
+                        return page
+
+                    def check(page, name):
+                        width = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
+                        self.assertLessEqual(width[0], width[1], f"{layout} {name}: horizontal overflow")
+                        if shots:
+                            Path(shots).mkdir(parents=True, exist_ok=True)
+                            page.screenshot(path=f"{shots}/{layout}-{name}.png", full_page=True)
+
+                    rider, driver, staff = open_page("/app"), open_page("/driver"), open_page("/admin")
+
+                    # Sign-in: each app takes only its own role, and keeps nothing in browser storage.
+                    rider.select_option("#username", "rider_one")
+                    rider.fill("#password", pw["rider_one"])
+                    rider.click("#login button")
+                    expect(rider.locator("#identity")).to_have_text("rider_one · passenger")
+                    expect(rider.locator("#session")).to_have_attribute("aria-busy", "false")
+                    expect(rider.locator("#driver")).to_be_hidden()          # no driver controls for a passenger
+                    driver.select_option("#username", "driver_one")
+                    driver.fill("#password", pw["driver_one"])
+                    driver.click("button[type=submit]")
+                    expect(driver.locator("#app")).to_have_attribute("data-ready", "true")
+                    self.sign_in(staff, "staff_lead", pw["staff_lead"])
+                    for page in (rider, driver, staff):
+                        self.assertTrue(page.evaluate("localStorage.length === 0 && sessionStorage.length === 0"))
+
+                    # 1. Passenger requests IAH -> Katy, a minute from now.
+                    rider.select_option("#pickup", "IAH")
+                    rider.select_option("#dropoff", "Katy")
+                    rider.fill("#delay", "1")
+                    requested_at = datetime.now(timezone.utc)
+                    rider.click("#request")
+                    expect(rider.locator("#ride-status")).to_have_text("REQUESTED")
+                    ride = rider.locator("#ride-id").input_value()
+                    self.assertTrue(ride)
+                    check(rider, "01-passenger-requested")
+
+                    # 2. Driver goes online at IAH; the passenger's discovery invites that driver.
+                    driver.select_option("#location", "IAH")
+                    driver.click("#go-online")
+                    expect(driver.locator("#online-pill")).to_have_text("Online")
+                    rider.click("#discover")
+                    expect(rider.locator("#message")).to_contain_text("1 invitations")
+                    driver.click("#refresh-invites")
+                    card = driver.locator(f".invite[data-ride='{ride}']")
+                    expect(card).to_contain_text("Drop-off: Katy")
+                    card.locator(".fare").fill("76.00")
+                    card.locator(".offer").click()
+                    expect(driver.locator("#ride-state")).to_have_text("Offer sent")
+                    check(driver, "02-driver-offer")
+
+                    # 3. Passenger chooses that driver's offer and reserves (synthetic authorization).
+                    rider.click("#refresh")
+                    expect(rider.locator("#offers option")).to_have_count(2)
+                    rider.locator("#offers").select_option(index=1)
+                    expect(rider.locator("#offer-summary")).to_contain_text("Selected fare: $76.00 USD")
+                    rider.click("#reserve")
+                    expect(rider.locator("#payment-status")).to_have_text("AUTHORIZED_TEST")
+                    check(rider, "03-passenger-reserved")
+
+                    # 4. Driver confirms the vehicle; the passenger sees it and says they are coming out.
+                    driver.click("#refresh-ride")
+                    expect(driver.locator("#ride-state")).to_have_text("Booked by passenger")
+                    driver.click("#assign")
+                    expect(driver.locator("#ride-state")).to_have_text("Heading to pickup")
+                    rider.click("#refresh")
+                    expect(rider.locator("#ride-vehicle-row")).to_be_visible()
+                    expect(rider.locator("#ride-vehicle")).to_have_text("4-seat test vehicle (details unavailable)")
+                    expect(rider.locator("#readiness-panel")).to_be_visible()
+                    rider.click("#coming-out")
+                    expect(rider.locator("#readiness-state")).to_contain_text("Coming out")
+                    driver.click("#refresh-ride")
+                    expect(driver.locator("#ride-readiness")).to_contain_text("Coming out")
+
+                    # 5. Arrival, PIN from the passenger's page into the driver's, start at the booked time.
+                    driver.click("#arrive")
+                    expect(driver.locator("#ride-state")).to_have_text("At pickup")
+                    rider.click("#refresh")
+                    expect(rider.locator("#ride-status")).to_have_text("ARRIVED_TEST")
+                    rider.click("#issue-pin")
+                    expect(rider.locator("#pin-output")).to_be_visible()
+                    pin = rider.locator("#pin-output").text_content().strip()
+                    self.assertRegex(pin, r"^\d{6}$")
+                    start = requested_at + timedelta(minutes=1)
+                    time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + 2)
+                    driver.fill("#pin", pin)
+                    driver.click("#start")
+                    expect(driver.locator("#ride-state")).to_have_text("Trip in progress")
+                    expect(driver.locator("#nav-label")).to_have_text("Next stop: drop-off · Katy (test area).")
+                    check(driver, "04-driver-trip")
+                    driver.click("#complete")
+                    expect(driver.locator("#ride-state")).to_have_text("Trip completed")
+                    expect(driver.locator("#receipt-fare")).to_have_text("You earned $76.00")
+                    captured += 7600
+
+                    # 6. Passenger's persisted receipt.
+                    rider.click("#refresh")
+                    expect(rider.locator("#ride-status")).to_have_text("COMPLETED_TEST")
+                    rider.click("#receipt")
+                    expect(rider.locator("#receipt-amount")).to_have_text("$76.00 USD")
+                    expect(rider.locator("#receipt-payment")).to_have_text("CAPTURED_TEST")
+                    expect(rider.locator("#receipt-note")).to_contain_text("Simulated payment recorded")
+                    check(rider, "05-passenger-receipt")
+
+                    # 7. Staff see the same ride and the captured fare; the lead's console is read-only.
+                    staff.click("nav.tabs >> text=Rides")
+                    row = staff.locator("#rides li", has_text=ride_ref(ride))
+                    expect(row).to_contain_text("Completed")
+                    row.locator("button").click()                # closed bookings show their fare in detail
+                    expect(staff.locator("#ride-detail")).to_contain_text("$76.00")
+                    staff.click("nav.tabs >> text=Finance")
+                    expect(staff.locator("#fin-tiles")).to_contain_text(f"${captured / 100:,.2f}")
+                    check(staff, "06-staff-finance")
+                    self.assertNotEqual(self.refused(staff, "complete_ride",
+                                                     {"ride_id": ride, "version": 5, "key": ride}), "allowed")
+
+                    # 8. The passenger and driver are refused each other's actions by the server.
+                    for page, action, body in ((rider, "driver_dashboard", {}),
+                                               (driver, "passenger_ride", {"ride_id": ride})):
+                        self.assertNotEqual(self.refused(page, action, body), "allowed")
+
+                    self.assertEqual(outside, [])
+                    self.assertEqual(errors, [])
+                    for context in contexts:
+                        context.close()
+            browser.close()
+
+        with runtime.preview._db.transaction() as c:
+            # Two rides, each with exactly one offer, completion and balanced capture.
+            self.assertEqual(c.execute("SELECT count(*) FROM ride WHERE status='COMPLETED_TEST'").fetchone(), (2,))
+            self.assertEqual(c.execute("SELECT count(*) FROM trip_completion").fetchone(), (2,))
+            self.assertEqual(c.execute("SELECT side, sum(cents) FROM capture_journal_entry GROUP BY side ORDER BY side")
+                             .fetchall(), [("CREDIT", captured), ("DEBIT", captured)])
+
+
+def load_tests(loader, tests, pattern):
+    return unittest.TestSuite([V1Acceptance("test_passenger_driver_and_staff_on_one_runtime")])
+
+
+if __name__ == "__main__":
+    unittest.main()
