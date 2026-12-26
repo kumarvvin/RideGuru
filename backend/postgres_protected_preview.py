@@ -90,6 +90,15 @@ _mutate = (("key", _id),) + _ride
 _catalog = _choice(POINTS)
 
 
+def _statement_day(value):
+    # An inclusive Houston calendar day, YYYY-MM-DD, or omitted (the finance default period).
+    if value is None:
+        return None
+    if type(value) is not str or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ReservationError("INVALID_PERIOD")
+    return value
+
+
 def _optional_id(value):
     return None if value is None else _id(value)
 
@@ -267,6 +276,9 @@ _FIELDS = MappingProxyType({
     "driver_ride": (("ride_id", _id),),
     "driver_current_rides": (("limit", _number(1, 32)),),
     "driver_vehicles": (),
+    # #235 earnings statement: the driver's own completed rides and test capture evidence.
+    "driver_statement": (("from", _statement_day), ("to", _statement_day),
+                         ("limit", _number(1, DASHBOARD_MAX)), ("before", _dashboard_cursor)),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
@@ -331,6 +343,7 @@ class PostgresProtectedPreview:
             "history": self._rides.history, "set_pickup": self._dispatch.set_pickup,
             "revoke": self._dispatch.revoke, "passenger_ride": self._passenger_ride,
             "driver_invitations": self._driver_invitations, "driver_vehicles": self._driver_vehicles,
+            "driver_statement": self._driver_statement,
             "driver_ride": self._driver_ride,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
@@ -440,6 +453,9 @@ class PostgresProtectedPreview:
 
     def _passenger_proposals(self, token):
         return self._business.proposals(token, "passenger")
+
+    def _driver_statement(self, token, date_from, date_to, limit, before):
+        return self._console.driver_statement(token, date_from=date_from, date_to=date_to, limit=limit, before=before)
 
     def _driver_dashboard(self, token, closed_limit, closed_before):
         return self._console.driver_dashboard(token, closed_limit, closed_before, include_payments=True, include_declines=True)
