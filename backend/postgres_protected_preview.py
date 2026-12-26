@@ -34,6 +34,7 @@ from .postgres_staff_access import PostgresStaffAccess, capabilities
 from .postgres_support_compliance import CATEGORIES, PRIORITY_DUE, STATES, PostgresSupportCompliance
 from .postgres_return_advisory import PostgresReturnAdvisory
 from .postgres_passenger_map import PostgresPassengerMap, load_places, point as _map_point
+from .postgres_trip_tracking import PostgresTripTracking
 from .postgres_ratings_tips import OFFER_MIN_RATINGS, TAGS as _RATING_TAGS, TIP_CHOICES, PostgresRatingsTips, averages
 from .postgres_vehicle_garage import DECISIONS as GARAGE_DECISIONS, KINDS as GARAGE_KINDS, PostgresVehicleGarage
 from .postgres_trip_completion import PostgresTripCompletion, TestCaptureEvidence, TestCaptureEvidenceStore
@@ -120,6 +121,13 @@ def _rating_tags(value):
     if type(value) is not list or len(value) > 3 or any(type(t) is not str or t not in _RATING_TAGS for t in value):
         raise ReservationError("INVALID_TAGS")
     return value
+
+
+def _accuracy(value):
+    # A browser reports accuracy in metres as a float; keep whole metres, rounded up.
+    if type(value) not in (int, float) or value != value or not 0 < value <= 10_000:
+        raise ReservationError("INVALID_NUMBER")
+    return -int(-value // 1)
 
 
 def _strict_bool(value):
@@ -315,6 +323,11 @@ _FIELDS = MappingProxyType({
     "trip_quote": (("pickup", _map_point), ("dropoff", _map_point), ("seats", _number(1, 6))),
     "set_places": _ride + (("pickup", _labelled_point), ("dropoff", _labelled_point)),
     "ride_route": (("ride_id", _id),),
+    # #249 assigned-driver live location, bound to one trip.
+    "share_location": (("ride_id", _id), ("share", _strict_bool)),
+    "post_location": (("ride_id", _id), ("point", _map_point), ("accuracy_m", _accuracy),
+                      ("observed_at", _when)),
+    "driver_location": (("ride_id", _id),),
     "driver_dashboard": (("closed_limit", _number(1, DASHBOARD_MAX)),
                          ("closed_before", _dashboard_cursor)),
     **_BUSINESS_FIELDS,
@@ -322,6 +335,11 @@ _FIELDS = MappingProxyType({
     **_GARAGE_FIELDS,
     **_GARAGE_STAFF_FIELDS,
 })
+
+
+# Commands after which a ride has no assigned, active trip: live location is deleted.
+# ("cancel" and "release" act only before assignment, when no trip location can exist.)
+_TRIP_ENDS = frozenset({"release_assignment", "cancel_assignment", "complete_ride"})
 
 
 def parse_preview_command(action, body):
@@ -367,6 +385,7 @@ class PostgresProtectedPreview:
         self._returns = PostgresReturnAdvisory(connect, schema)
         self._map = PostgresPassengerMap(connect, schema, presence)
         self._ratings = PostgresRatingsTips(connect, schema)
+        self._tracking = PostgresTripTracking(connect, schema, presence)
         # Static bound method map, never dispatch by arbitrary caller attribute.
         self._commands = MappingProxyType({
             "request": self._rides.request, "offer": self._rides.offer,
@@ -388,6 +407,8 @@ class PostgresProtectedPreview:
             "map_status": self._map.status, "place_search": self._map.search, "place_reverse": self._map.reverse,
             "nearby_cars": self._map.nearby, "trip_quote": self._map.quote, "set_places": self._map.set_places,
             "ride_route": self._map.ride_route,
+            "share_location": self._tracking.share, "post_location": self._tracking.post,
+            "driver_location": self._tracking.location,
             "driver_current_rides": self._driver_current_rides,
             "driver_dashboard": self._driver_dashboard,
             "business": self._business.business, "configure": self._business.configure,
@@ -440,6 +461,8 @@ class PostgresProtectedPreview:
             result = self._dispatch.discover(token, args[0], args[1], limit=args[2])
         else:
             result = self._commands[action](token, *args)
+            if action in _TRIP_ENDS:
+                self._tracking.end(args[1])        # #249: nothing of a trip's location outlives it
         return _json_safe(result)
 
     def _staff_session(self, token):
@@ -1229,7 +1252,8 @@ def serve_preview_request(handler, runtime):
             if path == "/driver":
                 # Claude #210 driver app: same origin, cookie, CSRF and action allowlist.
                 page = Path(__file__).resolve().parents[1]/"web"/"driver-pg.html"
-                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8")
+                # #249: the driver may opt in to share device location for an assigned trip.
+                return handler.respond(200,page.read_bytes(),"text/html; charset=utf-8",geolocation=True)
             if path == "/admin" and runtime.preview.staff_enabled:
                 page = Path(__file__).resolve().parents[1]/"web"/"admin-pg.html"
                 if not page.is_file():
