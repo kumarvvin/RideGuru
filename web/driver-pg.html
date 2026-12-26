@@ -379,12 +379,15 @@ async function openRide(id){ride=null;$("ride").hidden=true;$("nav").hidden=true
 // #249 live location for the assigned passenger: opt-in per trip, real device fixes only (nothing is
 // guessed or moved for you), at most one every 5 s, and it stops by itself when the trip ends.
 const SHARE_ON=["ASSIGNED_TEST","ARRIVED_TEST","IN_PROGRESS_TEST"];
-let shareRide=null,watchId=null,lastSent=0;
+let shareRide=null,watchId=null,lastSent=0,pendingFix=null,fixTimer=null;
 const SHARE_WHY={FIX_TOO_INACCURATE:"Your location is too imprecise (over 200 m). Waiting for a better fix.",OUTSIDE_SERVICE_AREA:"You're outside the Houston service area, so nothing was shared.",FIX_TOO_OLD:"Your device's location was too old. Waiting for a fresh fix.",FIX_IN_FUTURE:"Your device clock is ahead. Nothing was shared.",TRACKING_UNAVAILABLE:"Live location is unavailable right now. Your passenger sees that."};
-function stopShare(note){if(watchId!=null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId);watchId=null;shareRide=null;$("share-on").checked=false;if(note)$("share-state").textContent=note;}
+function stopShare(note){if(watchId!=null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId);watchId=null;shareRide=null;clearTimeout(fixTimer);fixTimer=null;pendingFix=null;$("share-on").checked=false;if(note)$("share-state").textContent=note;}
 function syncShare(id,s){const on=SHARE_ON.includes(s);show("share",on);
  if(shareRide&&(shareRide!==id||!on))stopShare(on?"Off. Your passenger sees that you aren't sharing.":"Trip ended. Location sharing stopped.");}
-async function sendFix(pos){const id=shareRide;if(!id||Date.now()-lastSent<5000)return;lastSent=Date.now();
+// The newest position is never dropped: one that arrives inside the 5 s window is sent when it opens.
+function queueFix(pos){pendingFix=pos;if(fixTimer)return;const wait=Math.max(0,5000-(Date.now()-lastSent));
+ fixTimer=setTimeout(()=>{fixTimer=null;const p=pendingFix;pendingFix=null;if(p)sendFix(p);},wait);}
+async function sendFix(pos){const id=shareRide;if(!id)return;lastSent=Date.now();
  const c=pos.coords;
  try{await api("post_location",{ride_id:id,point:{lat:+c.latitude.toFixed(6),lon:+c.longitude.toFixed(6)},accuracy_m:Math.max(1,c.accuracy),observed_at:new Date(pos.timestamp).toISOString()});
   if(shareRide===id)$("share-state").textContent="Sharing with your passenger. Last sent "+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"})+" (accuracy ±"+Math.round(c.accuracy)+" m).";}
@@ -396,7 +399,7 @@ $("share-on").addEventListener("change",async e=>{const id=ride&&ride.ride_id;if
   await api("share_location",{ride_id:id,share:on});
   if(!on){stopShare("Off. Your passenger sees that you aren't sharing.");return;}
   shareRide=id;lastSent=0;$("share-state").textContent="Sharing on. Waiting for your device's location…";
-  watchId=navigator.geolocation.watchPosition(sendFix,err=>{const denied=err.code===1;
+  watchId=navigator.geolocation.watchPosition(queueFix,err=>{const denied=err.code===1;
    if(denied){api("share_location",{ride_id:id,share:false}).catch(()=>{});stopShare("Location permission is off in your browser, so nothing is shared.");}
    else $("share-state").textContent="Waiting for your device's location…";},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});}
  catch(err){e.target.checked=false;$("share-state").textContent=SHARE_WHY[Object.keys(SHARE_WHY).find(k=>err.message.includes(k))]||err.message;}});
