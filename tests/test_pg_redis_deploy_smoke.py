@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """#250 the protected test-deployment smoke script passes against a real local runtime (PostgreSQL 16,
 Redis 7, the SYNTHETIC fixture map) and fails when the runtime is unhealthy."""
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import shutil
@@ -35,12 +37,26 @@ class DeploySmokeTests(StaffConsoleBrowser):
         manifest = self.fixture_map()
         runtime, host, port, pw = self.runtime()
         base = "http://127.0.0.1:%d" % port
+        def run(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):          # keep the CI report's last line unittest's own
+                code = smoke.main(["--base", base, "--host", host, *args])
+            return code, out.getvalue()
+
         with patch.dict(os.environ, {"RIDEGURU_SMOKE_RIDER_PASSWORD": pw["rider_one"]}):
-            self.assertEqual(smoke.main(["--base", base, "--host", host,
-                                         "--expect-dataset", manifest["dataset_id"]]), 0)
-            self.assertEqual(smoke.main(["--base", base, "--host", host, "--expect-dataset", "0" * 32]), 1)
+            code, out = run("--expect-dataset", manifest["dataset_id"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("SMOKE OK", out)
+            self.assertNotIn("FAIL", out)
+            self.assertIn("PASS map dataset is the published one", out)
+            self.assertNotIn(pw["rider_one"], out)
+            code, out = run("--expect-dataset", "0" * 32)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL map dataset is the published one", out)
         with patch.object(runtime, "ready", return_value=False):
-            self.assertEqual(smoke.main(["--base", base, "--host", host]), 1)
+            code, out = run()
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL health", out)
 
 
 def load_tests(loader, tests, pattern):
